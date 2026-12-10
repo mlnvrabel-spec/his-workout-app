@@ -126,6 +126,7 @@
         import { SettingsPanel } from '/src/ui/SettingsPanel.js';
         import { HistoryPanel } from '/src/ui/HistoryPanel.js';
         import { TrainingAgenda } from '/src/ui/TrainingAgenda.js';
+        import { ViewNavigation } from '/src/ui/ViewNavigation.js';
 
         const syncVisualViewportInset = () => {
             const viewport = window.visualViewport;
@@ -181,24 +182,20 @@
             const kai = new Kai(engine, chat);
             const agendaElement = document.getElementById('training-agenda');
             const agenda = new TrainingAgenda(agendaElement, engine);
-            const setView = view => {
-                document.body.dataset.view = view;
-                document.getElementById('app').scrollTop = 0;
-                for (const [id, active] of [['agenda-home-btn', view === 'agenda'], ['workout-nav-btn', view === 'workout']]) {
-                    const button = document.getElementById(id);
-                    if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
-                }
-            };
+            const navigation = new ViewNavigation(document.getElementById('app'), document.body, {
+                agenda: document.getElementById('agenda-home-btn'), workout: document.getElementById('workout-nav-btn')
+            });
+            const setView = (view, options) => navigation.show(view, options);
             document.getElementById('agenda-home-btn').addEventListener('click', () => {
                 setView('agenda');
-                agenda.show();
+                agenda.render();
             });
             document.getElementById('workout-nav-btn').addEventListener('click', () => setView('workout'));
             agendaElement.addEventListener('agenda:open-workout', async event => {
                 const { day, cycleId } = event.detail;
                 if (cycleId && cycleId !== engine.cycleId) return;
                 if (!await engine.setDay(Number.isInteger(day) ? day : engine.state.activeDay)) return;
-                setView('workout');
+                setView('workout', { reset: true });
                 document.getElementById('workout-nav-btn').focus({ preventScroll: true });
             });
 

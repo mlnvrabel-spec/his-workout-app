@@ -148,6 +148,7 @@ export class Kai {
      */
     render(state) {
         if (!state) return;
+        this.els.cards?.classList.remove('just-finished');
 
         const focused = document.activeElement;
         const focusedForm = focused?.closest?.('.set-form');
@@ -354,7 +355,10 @@ export class Kai {
             const finishBtn = e.target.closest('#finish-workout-btn');
             if (finishBtn) {
                 const finished = await this.engine?.finishSession?.();
-                if (finished) triggerHaptic('bulkCompleted');
+                if (finished) {
+                    triggerHaptic('bulkCompleted');
+                    this.els.cards?.classList.add('just-finished');
+                }
                 return;
             }
 
@@ -401,6 +405,8 @@ export class Kai {
             form.dataset.saving = 'true';
             const button = form.querySelector('button[type="submit"]');
             button.disabled = true;
+            button.textContent = 'Saving…';
+            form.setAttribute('aria-busy', 'true');
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
             const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value);
             const currentForm = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise);
@@ -410,7 +416,18 @@ export class Kai {
                 currentFeedback.classList.toggle('is-error', !saved);
                 currentFeedback.textContent = saved ? 'Set saved on this device' : (document.getElementById('session-feedback')?.textContent || 'Set not saved. Your previous sets are preserved. Try again.');
             }
-            if (saved) triggerHaptic('setSaved');
+            if (saved) {
+                triggerHaptic('setSaved');
+                currentForm?.closest('.card-wrapper')?.querySelector('.logged-sets li:last-child')?.classList.add('just-saved');
+            }
+            if (currentForm) {
+                currentForm.removeAttribute('aria-busy');
+                delete currentForm.dataset.saving;
+                const currentButton = currentForm.querySelector('button[type="submit"]');
+                currentButton.disabled = false;
+                currentButton.textContent = `Log set ${(this.engine.getExerciseLogs?.(form.dataset.exercise)?.length || 0) + 1}`;
+            }
+            form.removeAttribute('aria-busy');
             button.disabled = false;
             delete form.dataset.saving;
         });
