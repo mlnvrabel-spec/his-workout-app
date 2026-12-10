@@ -2029,6 +2029,7 @@
         }
 
         .card-wrapper.done .ex-num {
+            border-radius: 50%;
             background: var(--green-dim);
             color: var(--green);
             border-color: transparent;
