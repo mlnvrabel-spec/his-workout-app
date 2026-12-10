@@ -174,8 +174,6 @@ export class Kai {
         const workout = this.engine?.protocolData?.[state.day] || state.currentDayOpts;
         if (!workout) return;
 
-        this.heroHeader.renderDay(workout);
-
         const doneIds = state.done?.[state.day]
             ? Object.keys(state.done[state.day]).filter(id => state.done[state.day][id])
             : (this.engine?.getDoneArray ? this.engine.getDoneArray(state.day) : []);
@@ -712,7 +710,9 @@ export class Kai {
     }
 
     updateNavState(activeDay) {
+        this.heroHeader.renderDay(this.engine.protocolData[activeDay], this.engine.getCompletionSummary(activeDay));
         if (!this.els.navDock) return;
+        this.els.navDock.style.setProperty('--selected-index', activeDay);
         this.els.navDock.querySelectorAll('.nav-item').forEach((n) => {
             const day = parseInt(n.dataset.day);
             const completed = this.engine?.isDayCompleted?.(day);

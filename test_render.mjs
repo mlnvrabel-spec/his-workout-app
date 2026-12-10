@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { environment, engine } from './test_helpers.mjs';
+import { HeroHeader } from './src/ui/HeroHeader.js';
 import { ExerciseCards } from './src/ui/ExerciseCards.js';
 
 environment();
 const workout = await engine();
+const header = Object.assign(Object.create(HeroHeader.prototype), { progress: { textContent: '' } });
+await workout.toggleComplete('ex-0-0', 0);
+for (const day of [0, 1, 0]) {
+    header.renderDay(workout.protocolData[day], workout.getCompletionSummary(day));
+    assert.equal(header.progress.textContent, `${workout.protocolData[day].title} · ${day === 0 ? 1 : 0} of ${workout.protocolData[day].exercises.length} checked`);
+}
+await workout.toggleComplete('ex-0-0', 0);
 globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '' }) };
 const cards = new ExerciseCards(null, workout, 'ease');
 for (let day = 0; day < workout.protocolData.length; day++) {

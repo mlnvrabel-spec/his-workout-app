@@ -1182,10 +1182,10 @@
         .check-box svg {
             width: 14px;
             height: 14px;
-            fill: #fff;
+            fill: var(--bg);
             opacity: 0;
-            transform: scale(0) rotate(-45deg);
-            transition: all .4s cubic-bezier(0.34, 1.56, 0.64, 1)
+            transform: scale(.65);
+            transition: transform var(--ui-state) var(--ui-ease), opacity var(--ui-fast) ease
         }
 
         .card-wrapper.done .check-box svg {
@@ -2345,122 +2345,10 @@
         .dock-veil {
             position: fixed;
             z-index: 950;
-            right: 0;
-            bottom: var(--visual-viewport-bottom);
-            left: 0;
-            height: calc(136px + env(safe-area-inset-bottom));
+            inset: auto 0 var(--visual-viewport-bottom);
+            height: calc(86px + env(safe-area-inset-bottom));
             pointer-events: none;
-            -webkit-backdrop-filter: blur(16.8px) saturate(112%);
-            backdrop-filter: blur(16.8px) saturate(112%);
-            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.14) 24%, rgba(0, 0, 0, 0.58) 54%, #000 100%);
-            mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.14) 24%, rgba(0, 0, 0, 0.58) 54%, #000 100%);
-        }
-
-        body[data-theme="dark"] .dock-veil {
-            background: linear-gradient(to bottom, transparent 0%, rgba(23, 25, 28, 0.12) 46%, rgba(23, 25, 28, 0.58) 100%);
-        }
-
-        body[data-theme="light"] .dock-veil {
-            background: linear-gradient(to bottom, transparent 0%, rgba(241, 240, 235, 0.12) 46%, rgba(241, 240, 235, 0.68) 100%);
-        }
-
-        .nav-dock {
-            -webkit-backdrop-filter: blur(22px) saturate(125%);
-            backdrop-filter: blur(22px) saturate(125%);
-        }
-
-        body[data-theme="dark"] .nav-dock {
-            background: rgba(32, 35, 39, 0.72);
-        }
-
-        body[data-theme="light"] .nav-dock {
-            background: rgba(250, 249, 245, 0.76);
-        }
-
-        /* â”€â”€ Liquid dock â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-           A single, restrained glass surface: its top rim catches light while
-           the selected split rises slightly above the material. */
-        .nav-dock {
-            isolation: isolate;
-            overflow: hidden;
-            background:
-                linear-gradient(135deg, rgba(255, 255, 255, 0.13), transparent 38%),
-                var(--nav-bg);
-            box-shadow:
-                0 18px 42px rgba(4, 6, 8, 0.26),
-                inset 0 1px 0 rgba(255, 255, 255, 0.16),
-                inset 0 -1px 0 rgba(0, 0, 0, 0.14);
-        }
-
-        .nav-dock::before {
-            content: '';
-            position: absolute;
-            z-index: 0;
-            top: 0;
-            right: 18px;
-            left: 18px;
-            height: 1px;
-            pointer-events: none;
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
-            opacity: 0.72;
-        }
-
-        .nav-item {
-            transition:
-                transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-                color 180ms ease,
-                background-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
-                box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
-            transform: translateZ(0);
-        }
-
-        .nav-item.active {
-            transform: translateY(-1px) translateZ(0);
-            background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.045));
-            box-shadow:
-                0 7px 14px rgba(4, 6, 8, 0.14),
-                inset 0 1px 0 rgba(255, 255, 255, 0.16);
-        }
-
-        .nav-item:active {
-            transform: translateY(1px) scale(0.965) translateZ(0);
-        }
-
-        body[data-theme="light"] .nav-dock {
-            background:
-                linear-gradient(135deg, rgba(255, 255, 255, 0.78), transparent 42%),
-                rgba(250, 249, 245, 0.76);
-            box-shadow:
-                0 16px 34px rgba(35, 37, 35, 0.12),
-                inset 0 1px 0 rgba(255, 255, 255, 0.9),
-                inset 0 -1px 0 rgba(35, 37, 35, 0.06);
-        }
-
-        body[data-theme="light"] .nav-item.active {
-            background: linear-gradient(145deg, rgba(255, 255, 255, 0.86), rgba(232, 231, 225, 0.62));
-            box-shadow:
-                0 6px 12px rgba(35, 37, 35, 0.09),
-                inset 0 1px 0 rgba(255, 255, 255, 0.9);
-        }
-
-        @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-            .dock-veil {
-                display: none;
-            }
-
-            .nav-dock {
-                background: var(--surface2);
-                -webkit-backdrop-filter: none;
-                backdrop-filter: none;
-            }
-
-            .nav-dock::before {
-                display: none;
-            }
-
-            .nav-item.active {
-                background: var(--surface3);
-            }
+            background: linear-gradient(transparent, var(--bg) 90%);
         }
 
         /* Exercise cards share the Hero's molded, quietly lit surfaceâ€”not its color. */
@@ -2476,17 +2364,6 @@
 
         .card::before {
             content: none;
-        }
-
-        body[data-theme="light"] .card-wrapper.active .card {
-            background: var(--surface2);
-            box-shadow: none;
-        }
-
-        body[data-theme="dark"] .card-wrapper.active .card,
-        body[data-theme="dark"] .card-wrapper.custom .card {
-            background: var(--surface2);
-            box-shadow: none;
         }
 
         @media (prefers-reduced-motion: no-preference) {
@@ -2768,11 +2645,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 /* Match content gutters to the shared header and keep settings controls legible. */
 .cards { max-width: 832px; margin-inline: auto; padding: 12px 24px 24px; gap: 10px; }
 .cards .card-wrapper, .cards .card, .cards .swipe-bg { border-radius: 18px; }
-.cards .card-wrapper.custom.active .card { box-shadow: none; }
 .appearance-switch { position: relative; display: inline-flex; align-items: center; flex: 0 0 48px; width: 48px; height: 48px; }
 .appearance-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
-.appearance-switch-track { width: 48px; height: 28px; border-radius: 14px; background: var(--text2); pointer-events: none; }
-.appearance-switch-track::before { content: ''; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: var(--bg); transform: translateX(0); transition: transform 180ms ease; }
+.appearance-switch-track { width: 48px; height: 28px; border-radius: 14px; background: var(--text2); pointer-events: none; box-shadow: inset 0 2px 4px #0003; }
+.appearance-switch-track::before { content: ''; display: block; width: 22px; height: 22px; margin: 3px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 1px 0 #ffffff60, 0 2px 5px #0004; transform: translateX(0); transition: transform var(--ui-state) var(--ui-ease); }
 .appearance-switch input:checked + .appearance-switch-track { background: var(--accent); }
 .appearance-switch input:checked + .appearance-switch-track::before { transform: translateX(20px); }
 .appearance-switch input:focus-visible + .appearance-switch-track { outline: 2px solid var(--text1); outline-offset: 4px; }
@@ -2813,11 +2689,9 @@ body[data-theme="light"] { --card-gradient: linear-gradient(145deg, #fffefa, #fa
 .history-panel .export-history { margin-top: 4px; }
 .history-panel > .history-intro:last-child { font-size: 12px; line-height: 1.6; max-width: 55ch; }
 .history-panel .history-intro, .history-list summary { max-width: 65ch; }
-.header-controls .network-status { flex: 0 0 44px; width: 44px; height: 48px; margin-right: 0; border: 0; padding: 0; background: transparent; color: var(--text2); }
 .network-description { position: absolute; right: 20px; top: 64px; max-width: min(310px, calc(100vw - 40px)); margin: 0; padding: 14px 16px; border-radius: 14px; background: var(--surface2); box-shadow: var(--shadow2); color: var(--text1); font-size: 13px; line-height: 1.5; z-index: 110; }
 .finish-btn { text-transform: none; letter-spacing: 0; font-weight: 550; }
 .card, .check-wrap, .check-box, .nav-item, .save-set-btn { transition-property: transform, opacity, background-color, color, box-shadow; transition-duration: var(--dur); transition-timing-function: var(--ease); }
-body[data-theme="dark"] .dock-veil { background: linear-gradient(to bottom, transparent, rgba(23,25,28,.88)); }
 
 /* Shared visual hierarchy: functional labels remain readable on every surface. */
 .app-title, .settings-title, .history-head h2, .agenda-dialog h2 {
@@ -2851,14 +2725,15 @@ body[data-view="workout"] .header-top { max-width: 744px; }
     margin: 0; font-size: 12px; line-height: 1.5; color: var(--text2);
 }
 .set-form input { min-height: 48px; }
+.set-form input:focus:not([aria-invalid="true"]) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+@media (prefers-reduced-motion: no-preference) {
+    .appearance-switch input:active + .appearance-switch-track::before { scale: .94; }
+}
 .set-form label { font-size: 12px; }
 .logged-sets { grid-template-columns: 1fr; max-width: none; gap: 4px; }
 .logged-sets li { flex-direction: row; align-items: center; padding: 4px 0; gap: 12px; background: transparent; }
 .logged-sets li > span { font-size: 12px; }
-.logged-sets strong { margin-left: auto; }
+.logged-sets strong { font-weight: 600; margin-left: auto; }
 .logged-sets .edit-set-btn { width: auto; min-width: 44px; text-align: right; }
 .logged-sets .edit-set-btn::after { content: none; }
-.dock-veil { height: calc(100px + env(safe-area-inset-bottom)); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-body[data-theme="dark"] .dock-veil { background: linear-gradient(to bottom, transparent, rgba(23,25,28,.65)); }
-body[data-theme="light"] .dock-veil { background: linear-gradient(to bottom, transparent, rgba(241,240,235,.65)); }
 @media (max-width: 480px) { .app-title { font-size: 28px; } }
