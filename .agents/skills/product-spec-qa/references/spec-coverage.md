@@ -8,6 +8,7 @@ Keep this matrix synchronized with `PRODUCT_SPEC.md` and the executable checks. 
 | §3.1 Workout header | No redundant Last → Today Hero or weekly strip; completion feedback remains accessible | `test_render.mjs`; browser evidence in `REVIEW_VERIFICATION.md` | Automated + browser |
 | §3.1 Connection status | Icon-only header controls, explicit accessible LIVE/CACHED/SYNCING descriptions, safe unknown-state fallback | `test_render.mjs`; browser evidence in `REVIEW_VERIFICATION.md` | Automated + browser |
 | §3.1 Completion | 50% automatic completion, same-day edits, calendar-day advance, explicit Finish, four-day reset, latest undo | `test_product_spec.mjs`, `test_core.mjs`, `test_schedule.mjs` | Automated |
+| Workout restart | Confirm a blank Push A cycle while retaining saved summaries, sets, substitutions, order and fixed dates. Reject stale, conflicting and failed writes. | `test_scheduler_engine.mjs`; Preferences and History flow on a synthetic browser origin | Automated + browser |
 | §3.1 Live progress | Checklist is the only current-workout progress surface | PWA DOM snapshot | Browser required |
 | §3.2 Bridge | Frontend bridge defaults to `localhost:8001`; FastAPI accepts durable queue payloads | `test_product_spec.mjs`, `backend/test_api.py` | Automated + backend |
 | §3.2 Offline-first | Local set write precedes events/sync; failed sync returns `CACHED` without mutating the payload | `test_product_spec.mjs` | Automated |

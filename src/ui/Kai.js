@@ -92,7 +92,11 @@ export class Kai {
                     this.showFeedback(`${this.engine.protocolData[state.day].title} reopened · Exercise checks cleared; saved sets and later progress kept`);
                     if (this.els.completionAnnouncement) this.els.completionAnnouncement.textContent = '';
                 }
-                if (type === 'day_change' || type === 'day_reopened') {
+                if (type === 'cycle_restarted') {
+                    this.showFeedback('Workout cycle restarted. Saved history and sets are unchanged.');
+                    if (this.els.completionAnnouncement) this.els.completionAnnouncement.textContent = '';
+                }
+                if (type === 'day_change' || type === 'day_reopened' || type === 'cycle_restarted') {
                     this.expandedCardId = null;
                     const app = document.getElementById('app');
                     if (app) app.scrollTop = 0;

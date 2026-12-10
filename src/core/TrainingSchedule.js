@@ -27,6 +27,7 @@ const weekday = date => new Date(`${date}T12:00:00Z`).getUTCDay();
 const latest = (...dates) => dates.filter(Boolean).sort().at(-1);
 const sessionId = (cycleId, day) => `${cycleId}:${day}`;
 const isProtected = entry => entry.status === 'started' || entry.status === 'completed';
+const isInProgress = entry => entry.status === 'started' && !entry.archivedByRestart;
 
 function contextValues(context) {
     const today = dateKey(context.today);
@@ -85,6 +86,35 @@ export function firstScheduleDay(schedule, cycleId) {
     return schedule?.cycleOrders?.[cycleId]?.[0] ?? 0;
 }
 
+export function restartGymSchedule(saved, context) {
+    const { today } = contextValues(context);
+    const schedule = structuredClone(saved);
+    const pins = gymEntries(schedule).filter(entry => entry.status === 'planned' && entry.pinnedDate >= today);
+    const savedSetIds = new Set(context.logs.filter(log => log.sets?.length).map(log => log.session_id));
+    schedule.entries = schedule.entries.filter(entry =>
+        entry.kind !== 'gym' || entry.status === 'completed' || savedSetIds.has(entry.id));
+    const historicalCycles = new Set();
+    for (const entry of gymEntries(schedule)) {
+        historicalCycles.add(entry.cycleId);
+        if (entry.status === 'started') entry.archivedByRestart = true;
+    }
+    schedule.cycleIds = schedule.cycleIds.filter(id => historicalCycles.has(id));
+    schedule.cycleOrders = Object.fromEntries(Object.entries(schedule.cycleOrders || {}).filter(([id]) => historicalCycles.has(id)));
+    const cycleId = nextCycle(schedule);
+    delete schedule.cycleOrders[cycleId];
+
+    // Keep an explicitly pinned split on its date in the new sequence. The
+    // normal planner rejects the entire restart if those dates cannot fit.
+    let pinnedCycle = cycleId;
+    let previousDay = -1;
+    for (const entry of pins) {
+        if (entry.day <= previousDay) pinnedCycle = nextCycle(schedule);
+        schedule.entries.push({ ...entry, id: sessionId(pinnedCycle, entry.day), cycleId: pinnedCycle });
+        previousDay = entry.day;
+    }
+    return { schedule, cycleId };
+}
+
 export function scheduleDaySkipped(schedule, cycleId, day) {
     return Boolean(schedule?.skippedSessionIds?.includes(sessionId(cycleId, day)));
 }
@@ -129,7 +159,7 @@ function placeGyms(schedule, today, { exactId = null, exactDate = null, strict =
             // Actual history may contain legacy sessions completed out of order. Never rewrite it.
             // An unfinished session begun earlier still needs today's opportunity
             // to resume; do not schedule its successor ahead of that work.
-            previous = latest(previous, entry.date, entry.status === 'started' ? today : null);
+            previous = latest(previous, entry.date, isInProgress(entry) ? today : null);
             continue;
         }
         if (entry.date && entry.date < today) entry.missedDate ||= entry.date;
@@ -293,6 +323,7 @@ export function reconcileSchedule(saved, context) {
 export function movableReason(entry, context) {
     if (entry.recovery) return 'Recovery follows its run. Change the run to change this day.';
     if (entry.status === 'completed') return 'Completed sessions stay in history.';
+    if (entry.archivedByRestart) return 'Saved sets stay on this date.';
     if (entry.status === 'started') return 'This workout has started. Its checks and sets stay on this date.';
     return '';
 }
@@ -475,7 +506,7 @@ export function proposeSchedule(saved, intent, context) {
                 || Object.entries(context.workout?.completedDays || {}).some(([day, done]) => done && Number(day) !== entry.day)
                 || Object.values(context.workout?.nextCycleDraft?.done || {}).some(checks => Object.values(checks).some(Boolean))
                 || (context.logs || []).some(log => log.sets?.length && schedule.cycleIds.indexOf(log.session_id?.split(':')[0]) >= schedule.cycleIds.indexOf(context.cycleId));
-            if (!hasProgress && !schedule.entries.some(value => value.kind === 'gym' && value.status === 'started')) {
+            if (!hasProgress && !gymEntries(schedule).some(isInProgress)) {
                 const remaining = schedule.entries.filter(value => value.kind === 'gym' && value.status === 'completed')
                     .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
                 schedule.entries = schedule.entries.filter(value => value.kind !== 'gym' || isProtected(value));
@@ -488,7 +519,7 @@ export function proposeSchedule(saved, intent, context) {
         }
     } else if (intent.type === 'recordGym') {
         const date = dateKey(intent.date);
-        const next = gymEntries(schedule).find(entry => entry.status !== 'completed');
+        const next = gymEntries(schedule).find(entry => entry.status !== 'completed' && !entry.archivedByRestart);
         if (schedule.entries.some(entry => entry.date === date && ((entry.kind === 'rest' && isProtected(entry)) || (entry.kind === 'gym' && isProtected(entry))))) throw new Error('This date already has recorded training or rest. Keep its history unchanged.');
         const { protocol } = contextValues(context);
         const chosen = Object.hasOwn(intent, 'day');
@@ -497,7 +528,7 @@ export function proposeSchedule(saved, intent, context) {
             && completed.every(entry => entry.date < date && gymOrder(schedule, entry, next) < 0);
         if (chosen && !followsPlan) {
             const draftStarted = Object.values(context.workout?.nextCycleDraft?.done || {}).some(checks => Object.values(checks).some(Boolean));
-            if (draftStarted || gymEntries(schedule).some(entry => entry.status === 'started')) throw new Error('A workout has already started. Finish it before changing the future split; its saved checks and sets stay unchanged.');
+            if (draftStarted || gymEntries(schedule).some(isInProgress)) throw new Error('A workout has already started. Finish it before changing the future split; its saved checks and sets stay unchanged.');
             // Retire only unstarted plans. Actual records keep their identities and dates.
             schedule.entries = schedule.entries.filter(entry => entry.kind !== 'gym' || isProtected(entry));
             const historyCycleId = nextCycle(schedule);

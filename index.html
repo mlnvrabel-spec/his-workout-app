@@ -186,6 +186,9 @@
                 agenda: document.getElementById('agenda-home-btn'), workout: document.getElementById('workout-nav-btn')
             });
             const setView = (view, options) => navigation.show(view, options);
+            window.addEventListener('engine:state_updated', event => {
+                if (event.detail.type === 'cycle_restarted') setView('workout', { reset: true });
+            });
             document.getElementById('agenda-home-btn').addEventListener('click', () => {
                 setView('agenda');
                 agenda.render();
@@ -203,7 +206,7 @@
             import('./src/ui/AuthUI.js').then(module => {
                 const authUI = new module.AuthUI(garmin);
                 import('./src/ui/SettingsPanel.js').then(settingsModule => {
-                    new settingsModule.SettingsPanel(garmin, authUI);
+                    new settingsModule.SettingsPanel(garmin, authUI, engine);
                 });
             });
 

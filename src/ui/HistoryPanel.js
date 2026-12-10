@@ -6,7 +6,7 @@ export class HistoryPanel {
         this.engine = engine;
         this.panel = document.createElement('section');
         this.panel.className = 'history-panel';
-        this.panel.innerHTML = `<div class="history-head"><h2>Training history</h2><button aria-label="Close history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><p class="history-intro">Sessions counted toward training, saved on this device. Finish confirms every exercise; a counted session may still be editable today.</p><button class="export-history">Export history</button><div class="history-list"></div>`;
+        this.panel.innerHTML = `<div class="history-head"><h2>Training history</h2><button aria-label="Close history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><p class="history-intro">Sessions and sets saved on this device. Finish confirms every exercise; a counted session may still be editable today.</p><button class="export-history">Export history</button><div class="history-list"></div>`;
         const privacy = document.createElement('p');
         privacy.className = 'history-intro';
         privacy.textContent = 'Export downloads a readable JSON file with workout dates, sets and your schedule. Keep it private. It excludes Coach messages, API keys and connection credentials.';
@@ -36,7 +36,9 @@ export class HistoryPanel {
         try {
             const data = await this.engine.exportHistory();
             list.replaceChildren();
-            if (!data.workouts.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
+            const archived = (data.active?.schedule?.entries || []).filter(entry => entry.archivedByRestart && entry.status === 'started')
+                .sort((a, b) => b.date.localeCompare(a.date));
+            if (!data.workouts.length && !archived.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
             for (const workout of data.workouts) {
                 const details = document.createElement('details');
                 const summary = document.createElement('summary');
@@ -53,6 +55,19 @@ export class HistoryPanel {
                     const checked = workout.done?.[workout.day]?.[`ex-${workout.day}-${index}`];
                     const log = data.logs.find(l => l.workout_id === `${workout.cycleId}:${workout.day}` && l.exercise_id === exercise._exerciseId);
                     row.textContent = `${checked ? '✓ ' : ''}${exercise.name} · ${log?.sets.map(describeSet).join(' / ') || 'No sets logged'}`;
+                    details.append(row);
+                }
+                list.append(details);
+            }
+            for (const entry of archived) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = `${entry.title} · ${new Date(`${entry.date}T12:00:00`).toLocaleDateString()} · Saved sets`;
+                details.append(summary);
+                for (const log of data.logs.filter(log => log.session_id === entry.id && log.sets.length)) {
+                    const row = document.createElement('p');
+                    const name = this.engine.exerciseLibrary?.[log.exercise_id]?.name || log.exercise_id;
+                    row.textContent = `${name} · ${log.sets.map(describeSet).join(' / ')}`;
                     details.append(row);
                 }
                 list.append(details);

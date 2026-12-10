@@ -101,7 +101,7 @@ export class TrainingAgenda {
     entryHTML(entry, includeDate = false, compact = false) {
         const movable = Boolean(entry.movable);
         const recorded = entry.status === 'completed';
-        const label = recorded ? (entry.kind === 'gym' ? (this.engine.getSessionStatus?.(entry.day, entry.cycleId) || 'Recorded') : 'Recorded') : entry.status === 'started' ? 'In progress' : entry.kind === 'rest' ? (entry.recovery ? 'Recovery after run' : entry.recurring ? 'Repeats weekly' : 'Manual Rest') : entry.date < this.view.today ? (entry.kind === 'gym' ? 'Unfinished' : 'Scheduled · not recorded') : 'Planned';
+        const label = entry.archivedByRestart ? 'Saved sets' : recorded ? (entry.kind === 'gym' ? (this.engine.getSessionStatus?.(entry.day, entry.cycleId) || 'Recorded') : 'Recorded') : entry.status === 'started' ? 'In progress' : entry.kind === 'rest' ? (entry.recovery ? 'Recovery after run' : entry.recurring ? 'Repeats weekly' : 'Manual Rest') : entry.date < this.view.today ? (entry.kind === 'gym' ? 'Unfinished' : 'Scheduled · not recorded') : 'Planned';
         const title = entry.recovery && !entry.recurring ? 'Recovery' : entry.kind === 'rest' ? 'Rest' : entry.title;
         const source = entry.recovery ? (entry.recurring ? 'Weekly rest · recovery after run' : 'Day after running') : entry.recurring ? 'Repeats weekly'
             : entry.kind === 'rest' ? 'This date only' : entry.status !== 'planned' ? label : entry.source === 'planner' ? 'Run · cadence plan' : entry.kind === 'gym' ? (entry.pinnedDate ? 'Workout · chosen date' : 'Workout · flexible date') : `${entry.kind === 'run' ? 'Run' : 'Activity'} · chosen date`;

@@ -411,6 +411,14 @@
 
         .settings-action-btn:active { transform: scale(0.95); }
 
+        #restart-cycle, .settings-restart-actions button { min-height: 44px; color: var(--text1); }
+        #restart-cycle:focus-visible, .settings-restart-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        #confirm-cycle-restart { border-color: var(--accent); }
+        .settings-restart-confirmation { flex-basis: 100%; color: var(--text2); font-size: 13px; }
+        .settings-restart-confirmation p { margin: 0 0 10px; }
+        .settings-restart-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        #cycle-restart-status { margin: 8px 0 0; }
+
         .settings-action-btn.connect {
             color: var(--teal);
             border-color: var(--teal-dim);

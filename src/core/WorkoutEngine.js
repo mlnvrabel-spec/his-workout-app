@@ -10,7 +10,7 @@ import { trainingAverages } from './TrainingStats.js';
 import { recordCalendarEdit, calendarUndoFor, undoCalendarEdit } from './CalendarEdits.js';
 import { planningSummary, schedulePreferences } from './TrainingSchedule.js';
 import { arrangeExercises, sequenceConflict } from './ExerciseOrder.js';
-import { reconcileSchedule, proposeSchedule, scheduleEntries, nextScheduleCycleId, firstScheduleDay, scheduleDaySkipped, suggestedRunDate } from './TrainingSchedule.js';
+import { reconcileSchedule, proposeSchedule, restartGymSchedule, scheduleEntries, nextScheduleCycleId, firstScheduleDay, scheduleDaySkipped, suggestedRunDate } from './TrainingSchedule.js';
 
 export class WorkoutEngine {
     constructor() {
@@ -281,7 +281,7 @@ export class WorkoutEngine {
             && schedule.cycleIds.indexOf(summary.cycleId) < cycleIndex)
             .sort((a, b) => String(a.sessionId || a.completedAt).localeCompare(String(b.sessionId || b.completedAt))
                 || String(a.completedAt).localeCompare(String(b.completedAt))).at(-1);
-        if (!hasProgress && pending.length && cycleIndex >= 0) {
+        if (workout.manualRestartCycleId !== workout.cycleId && !hasProgress && pending.length && cycleIndex >= 0) {
             const successor = previous ? (previous.day + 1) % this.protocolData.length : 0;
             if (firstScheduleDay(schedule, workout.cycleId) !== successor) {
                 const oldPosition = entry => schedule.cycleOrders?.[entry.cycleId]?.indexOf(entry.day) ?? entry.day;
@@ -676,6 +676,28 @@ export class WorkoutEngine {
             workout.activeDay = day;
             return true;
         });
+    }
+
+    async restartCycle(expectedCycle = this.cycleId) {
+        if (this.pending || !expectedCycle) return false;
+        this.pending = true;
+        try {
+            return await this._commit('cycle_restarted', (workout, summaries, logs) => {
+                if (workout.cycleId !== expectedCycle) throw new Error('The active cycle changed. Open the restart confirmation again.');
+                const { schedule, cycleId } = restartGymSchedule(workout.schedule, this._scheduleContext(workout, summaries, logs));
+                Object.assign(workout, {
+                    schedule, cycleId, manualRestartCycleId: cycleId, day: 0, activeDay: 0,
+                    done: {}, completedDays: {}, autoCompletedDays: {}, orderUndo: {},
+                    lastCompletedSummaryId: null, workoutDate: this.storage.getDateKey()
+                });
+                delete workout.nextCycleDraft;
+                delete workout.scheduleUndo;
+                return true;
+            });
+        } finally {
+            this.pending = false;
+            this._emit('saved');
+        }
     }
 
     getCompletionSummary(day = this.state.day) {

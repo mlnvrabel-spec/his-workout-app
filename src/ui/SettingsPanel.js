@@ -7,9 +7,10 @@ import { Modal } from './Modal.js';
  */
 
 export class SettingsPanel {
-    constructor(garminSync, authUI) {
+    constructor(garminSync, authUI, engine) {
         this.garminSync = garminSync;
         this.authUI = authUI;
+        this.engine = engine;
         this.isOpen = false;
         this.isLive = false;
 
@@ -40,6 +41,19 @@ export class SettingsPanel {
                         <span class="appearance-switch-track" aria-hidden="true"></span>
                     </span>
                 </div>
+                <div class="settings-section-label">Workout</div>
+                <div class="settings-row">
+                    <span class="settings-row-label">Workout cycle</span>
+                    <button class="settings-action-btn" id="restart-cycle" type="button" aria-expanded="false" aria-controls="restart-cycle-confirmation">Restart cycle</button>
+                    <div class="settings-restart-confirmation" id="restart-cycle-confirmation" hidden>
+                        <p>Start again at Push A with a blank checklist. Your saved workouts, sets and split setup stay intact. Flexible gym dates are replanned.</p>
+                        <div class="settings-restart-actions">
+                            <button class="settings-action-btn" id="cancel-cycle-restart" type="button">Cancel</button>
+                            <button class="settings-action-btn" id="confirm-cycle-restart" type="button">Restart at Push A</button>
+                        </div>
+                        <p id="cycle-restart-status" role="status"></p>
+                    </div>
+                </div>
                 <div class="settings-section-label">Garmin Sync</div>
                 <div class="settings-row" id="garmin-settings-row">
                     <div class="settings-row-info">
@@ -68,6 +82,11 @@ export class SettingsPanel {
             actionBtn: document.getElementById('garmin-action-btn'),
             sub: document.getElementById('garmin-settings-sub'),
             appearance: document.getElementById('dark-mode-toggle'),
+            restart: document.getElementById('restart-cycle'),
+            confirmation: document.getElementById('restart-cycle-confirmation'),
+            cancelRestart: document.getElementById('cancel-cycle-restart'),
+            confirmRestart: document.getElementById('confirm-cycle-restart'),
+            restartStatus: document.getElementById('cycle-restart-status'),
         };
     }
 
@@ -80,6 +99,19 @@ export class SettingsPanel {
         // Close via × or backdrop
         this.els.close.addEventListener('click', () => this.close());
         this.els.backdrop.addEventListener('click', () => this.close());
+
+        this.els.restart.disabled = !this.engine.cycleId;
+        window.addEventListener('engine:ready', () => { this.els.restart.disabled = false; });
+        this.els.restart.addEventListener('click', () => {
+            this.restartCycleId = this.engine.cycleId;
+            this.setRestartConfirmation(true);
+            this.els.cancelRestart.focus();
+        });
+        this.els.cancelRestart.addEventListener('click', () => {
+            this.setRestartConfirmation(false);
+            this.els.restart.focus();
+        });
+        this.els.confirmRestart.addEventListener('click', () => this.confirmCycleRestart());
 
         // Connect / Disconnect action
         this.els.actionBtn.addEventListener('click', () => {
@@ -111,6 +143,31 @@ export class SettingsPanel {
         this.isOpen = false;
         this.els.backdrop.classList.remove('open');
         this.els.panel.classList.remove('open');
+        this.setRestartConfirmation(false);
+    }
+
+    setRestartConfirmation(open) {
+        this.els.confirmation.hidden = !open;
+        this.els.restart.setAttribute('aria-expanded', String(open));
+        this.els.restartStatus.textContent = '';
+    }
+
+    async confirmCycleRestart() {
+        const { restart, cancelRestart, confirmRestart, restartStatus } = this.els;
+        restart.disabled = cancelRestart.disabled = confirmRestart.disabled = true;
+        restartStatus.textContent = 'Restarting workout cycle…';
+        const reportError = event => { restartStatus.textContent = event.detail.message; };
+        window.addEventListener('engine:error', reportError);
+        try {
+            if (await this.engine.restartCycle(this.restartCycleId)) this.close();
+            else if (restartStatus.textContent === 'Restarting workout cycle…') {
+                restartStatus.textContent = 'Could not restart. Your saved workouts are unchanged.';
+            }
+        } finally {
+            window.removeEventListener('engine:error', reportError);
+            restart.disabled = cancelRestart.disabled = confirmRestart.disabled = false;
+            if (this.isOpen && !this.els.confirmation.hidden) confirmRestart.focus();
+        }
     }
 
     updateRow(live) {
