@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { TrainingAgenda } from './src/ui/TrainingAgenda.js';
+import { WorkoutEngine } from './src/core/WorkoutEngine.js';
 
 const realTimeout = globalThis.setTimeout, realClear = globalThis.clearTimeout;
 const timers = new Map();
@@ -157,6 +158,47 @@ try {
     assert.doesNotMatch(calendar.element.innerHTML, /data-agenda-action="undo"/);
     assert.doesNotMatch(calendar.element.innerHTML, /<details|<summary/);
     assert.match(calendar.element.innerHTML, />3.5<.*>1.8</s);
+    calendar.engine.garminActivities = [
+        { kind: 'run', started: '2026-11-03T23:45:00-05:00' },
+        { id: '1234', kind: 'strength', started: '2026-11-03T18:30:00+01:00' }
+    ];
+    calendar.engine.garminWorkoutLinks = {};
+    calendar.engine.getGarminWorkoutMatches = WorkoutEngine.prototype.getGarminWorkoutMatches;
+    calendar.render();
+    calendar.render();
+    const recordedDay = calendar.element.innerHTML.split('<section class="agenda-day ')
+        .find(section => section.includes('data-date="2026-11-03"'));
+    assert.match(recordedDay, /Garmin run.*23:45<\/time>/s, 'Use the watch-local day and time');
+    assert.match(recordedDay, /Push A/, 'Keep the existing session on the same day');
+    assert.match(recordedDay, /Push A.*Garmin matched to plan at 18:30/s);
+    assert.doesNotMatch(recordedDay, />Garmin strength</, 'A single same-day plan and its recording use one card');
+    assert.equal(calendar.element.innerHTML.match(/>Garmin run</g).length, 1);
+    calendar.engine.garminWorkoutLinks = { '1234': entry.id };
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /Push A.*Garmin recorded at 18:30/s);
+    assert.doesNotMatch(calendar.element.innerHTML, />Garmin strength</);
+    calendar.engine.getScheduleView = () => ({ today: '2026-11-03', entries: [{ ...entry, status: 'completed' }] });
+    calendar.engine.garminWorkoutLinks = {};
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /Push A.*Garmin recorded at 18:30/s);
+    assert.doesNotMatch(calendar.element.innerHTML, />Garmin strength</, 'One completed workout auto-matches');
+    calendar.engine.garminActivities.push({ id: '5678', kind: 'strength', started: '2026-11-03T19:30:00+01:00' });
+    calendar.render();
+    assert.equal(calendar.element.innerHTML.match(/<strong>Review match<\/strong>/g).length, 2, 'Multiple recordings need confirmation');
+    calendar.engine.garminActivities.pop();
+    calendar.engine.garminWorkoutLinks = { '1234': null };
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /Garmin strength.*Kept separate/s, 'Unlinking suppresses the automatic match');
+    const splits = ['Push A', 'Pull A', 'Push B', 'Pull B'].map((title, day) => ({ title, day }));
+    calendar.engine.protocolData = splits;
+    calendar.engine.getScheduleView = () => ({ today: '2026-11-03', workouts: splits,
+        entries: [{ ...entry, title: 'Pull A', day: 1, date: '2026-11-02', status: 'completed' }] });
+    calendar.engine.garminWorkoutLinks = {};
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /data-agenda-action="garmin-link" data-entry-id="1234"[^>]*>.*Push B.*Inferred from split/s);
+    calendar.engine.garminWorkoutLinks = { '1234': 'split:3' };
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /Pull B.*Split selected/s, 'A manually chosen split takes precedence');
     // PRODUCT_SPEC §8.1: earlier dates can expand repeatedly and return to the recent range.
     const range = Object.create(TrainingAgenda.prototype);
     const rangeButtons = Object.fromEntries(['earlier', 'hide-earlier', 'later', 'hide-later'].map(action => [action, {

@@ -8,7 +8,7 @@ import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
 
-export function renderNetworkStatus(element, requested = 'CACHED') {
+export function renderNetworkStatus(element, requested = 'CACHED', personalGarmin = false) {
     if (!element) return;
     const states = {
         LIVE: 'Garmin bridge connected',
@@ -16,7 +16,11 @@ export function renderNetworkStatus(element, requested = 'CACHED') {
         SYNCING: 'Saving locally and syncing with the Garmin bridge'
     };
     const state = Object.hasOwn(states, requested) ? requested : 'CACHED';
-    const description = states[state];
+    const description = personalGarmin ? {
+        LIVE: 'Garmin activities up to date',
+        CACHED: 'Garmin sync unavailable. Showing saved activities.',
+        SYNCING: 'Syncing Garmin activities'
+    }[state] : states[state];
     element.dataset.state = state;
     element.setAttribute('aria-label', `${state}: ${description}`);
     element.setAttribute('title', description);
@@ -107,7 +111,7 @@ export class Kai {
         window.addEventListener('set:logged', (e) => this.onSetLogged(e.detail));
         window.addEventListener('engine:error', event => this.showFeedback(event.detail.message, true));
         window.addEventListener('network:state_change', event => {
-            renderNetworkStatus(document.getElementById('network-status'), event.detail?.state);
+            renderNetworkStatus(document.getElementById('network-status'), event.detail?.state, event.detail?.personalGarmin);
             const description = document.getElementById('network-description');
             if (description && !description.hidden) description.textContent = document.getElementById('network-status').getAttribute('aria-label');
         });

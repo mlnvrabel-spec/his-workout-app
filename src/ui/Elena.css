@@ -397,6 +397,21 @@
             color: var(--text2);
         }
 
+        [data-phone-sync] { width: 100%; gap: 12px; }
+        [data-phone-sync] label { display: grid; gap: 5px; font-size: 13px; color: var(--text2); }
+        [data-phone-sync] input {
+            width: 100%;
+            min-height: 44px;
+            padding: 8px 10px;
+            border: 1px solid var(--border2);
+            border-radius: 12px;
+            background: var(--surface3);
+            color: var(--text1);
+            font: inherit;
+        }
+        [data-phone-sync] button { min-height: 44px; color: var(--text1); }
+        [data-phone-sync] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
         .settings-action-btn {
             padding: 9px 18px;
             border-radius: 12px;

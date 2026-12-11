@@ -113,8 +113,10 @@ export class StorageManager {
     setLightState(key, value) {
         try {
             localStorage.setItem(key, JSON.stringify(value));
+            return true;
         } catch (error) {
             console.error(`StorageManager: Failed to save light state for key "${key}"`, error);
+            return false;
         }
     }
 

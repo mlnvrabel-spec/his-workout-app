@@ -12,6 +12,8 @@ import { planningSummary, schedulePreferences } from './TrainingSchedule.js';
 import { arrangeExercises, sequenceConflict } from './ExerciseOrder.js';
 import { reconcileSchedule, proposeSchedule, restartGymSchedule, scheduleEntries, nextScheduleCycleId, firstScheduleDay, scheduleDaySkipped, suggestedRunDate } from './TrainingSchedule.js';
 
+const GARMIN_LINKS_KEY = 'hv3_garmin_workout_links';
+
 export class WorkoutEngine {
     constructor() {
         this.storage = new StorageManager();
@@ -41,6 +43,7 @@ export class WorkoutEngine {
         this._operations = Promise.resolve();
         this.summaries = [];
         this.logs = [];
+        this.garminActivities = [];
         if (typeof window.BroadcastChannel === 'function') {
             this.channel = new window.BroadcastChannel('hypertrophy-workout');
             this.channel.onmessage = () => this.refresh();
@@ -48,10 +51,88 @@ export class WorkoutEngine {
         window.addEventListener('focus', () => this.refresh());
 
         window.addEventListener('workout:sync_completed', () => this.refresh());
+        window.addEventListener('storage', event => {
+            if (event.key === GARMIN_LINKS_KEY) window.dispatchEvent(new Event('garmin:activities_updated'));
+        });
     }
 
     get StorageManager() {
         return this.storage;
+    }
+
+    setGarminActivities(activities) {
+        this.garminActivities = activities.slice();
+        window.dispatchEvent(new Event('garmin:activities_updated'));
+    }
+
+    get garminWorkoutLinks() {
+        return this.storage.getLightState(GARMIN_LINKS_KEY) || {};
+    }
+
+    getGarminWorkoutMatches(entries) {
+        const links = this.garminWorkoutLinks;
+        const matches = new Map();
+        const strength = this.garminActivities.filter(activity => activity.kind === 'strength');
+        const workouts = entries.filter(entry => entry.kind === 'gym');
+        for (const activity of strength) {
+            if (!/^\d+$/.test(activity.id || '')) continue;
+            const date = activity.started.slice(0, 10);
+            if (Object.hasOwn(links, activity.id)) {
+                if (typeof links[activity.id] === 'string' && links[activity.id].startsWith('split:')) {
+                    matches.set(activity.id, links[activity.id]);
+                    continue;
+                }
+                const workout = workouts.find(entry => entry.id === links[activity.id] && entry.date === date);
+                if (workout) matches.set(activity.id, workout.id);
+                continue;
+            }
+            if (strength.filter(recording => recording.started.slice(0, 10) === date).length !== 1) continue;
+            const sameDay = workouts.filter(entry => entry.date === date);
+            const actuals = sameDay.filter(entry => ['started', 'completed'].includes(entry.status));
+            const candidates = actuals.length ? actuals : sameDay;
+            if (candidates.length === 1 && !Object.values(links).includes(candidates[0].id)) {
+                matches.set(activity.id, candidates[0].id);
+            } else if (!sameDay.length) {
+                const earlier = workouts.filter(entry => entry.status === 'completed' && entry.date < date);
+                const lastDate = earlier.map(entry => entry.date).sort().at(-1);
+                const last = earlier.filter(entry => entry.date === lastDate);
+                if (last.length !== 1 || !this.protocolData?.length || !Number.isInteger(last[0].day)) continue;
+                // A second Garmin-only session between the last confirmed workout and this one makes the split uncertain.
+                const intervening = strength.some(recording => {
+                    const recordedDate = recording.started.slice(0, 10);
+                    return recordedDate > lastDate && recordedDate < date;
+                });
+                if (!intervening) matches.set(activity.id, `split:${(last[0].day + 1) % this.protocolData.length}`);
+            }
+        }
+        return matches;
+    }
+
+    linkGarminWorkout(activityId, workoutId) {
+        const activity = this.garminActivities.find(item => item.id === activityId && item.kind === 'strength');
+        if (!activity || !/^\d+$/.test(activityId)) throw new Error('Refresh your Garmin activities and try again.');
+        const links = this.garminWorkoutLinks;
+        if (workoutId?.startsWith('split:')) {
+            const day = Number(workoutId.slice(6));
+            if (workoutId !== `split:${day}` || !Number.isInteger(day) || !this.protocolData?.[day]) {
+                throw new Error('Choose a workout from your split.');
+            }
+            links[activityId] = workoutId;
+        } else if (workoutId) {
+            const date = activity.started.slice(0, 10);
+            const workout = this.getScheduleView(date).entries.find(entry => entry.id === workoutId);
+            if (!workout || workout.kind !== 'gym' || workout.date !== date) {
+                throw new Error('Choose a gym workout on the same calendar date.');
+            }
+            if (Object.entries(links).some(([id, linkedWorkout]) => id !== activityId && linkedWorkout === workoutId)) {
+                throw new Error('That workout already has a Garmin recording.');
+            }
+            links[activityId] = workoutId;
+        } else {
+            links[activityId] = null;
+        }
+        if (!this.storage.setLightState(GARMIN_LINKS_KEY, links)) throw new Error('Could not save your Garmin link.');
+        window.dispatchEvent(new Event('garmin:activities_updated'));
     }
 
     getExerciseOrder(day = this.state.day, workout = this.state) {

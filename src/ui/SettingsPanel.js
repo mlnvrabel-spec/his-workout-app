@@ -1,4 +1,5 @@
 import { Modal } from './Modal.js';
+import { PHONE_GARMIN_CACHE_KEY, setupPhoneGarmin } from './PhoneGarmin.js';
 /**
  * SettingsPanel.js
  *
@@ -11,12 +12,84 @@ export class SettingsPanel {
         this.garminSync = garminSync;
         this.authUI = authUI;
         this.engine = engine;
+        this.personalGarmin = location.origin === 'http://127.0.0.1:8031';
+        this.phoneGarmin = location.protocol === 'https:' && (
+            new URLSearchParams(location.search).get('garmin') === 'phone'
+            || Boolean(engine.StorageManager.getLightState(PHONE_GARMIN_CACHE_KEY))
+        );
         this.isOpen = false;
         this.isLive = false;
 
         this.render();
         this.modal = new Modal(this.els.panel, () => this.close(), 'Preferences', () => this.open());
         this.attachListeners();
+        if (this.personalGarmin) this.setupPersonalActivities();
+        if (this.phoneGarmin) setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
+    }
+
+    setupPersonalActivities() {
+        const row = document.getElementById('garmin-settings-row');
+        row.innerHTML = `<div class="settings-row-info"><div class="settings-row-label">Garmin activities</div>
+            <div class="settings-row-sub" data-activities></div><div role="status"></div></div>
+            <button type="button" class="settings-action-btn" data-sync>Sync activities</button>`;
+        const button = row.querySelector('[data-sync]');
+        const status = row.querySelector('[role=status]');
+        const loadActivities = async () => {
+            const response = await fetch('/personal/activities', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Restart the updated laptop helper to load Garmin activities.');
+            const activities = await response.json();
+            this.engine.setGarminActivities(activities);
+            row.querySelector('[data-activities]').textContent = activities.length
+                ? `${activities.length} imported · Latest ${activities[0].started.replace('T', ' ')}`
+                : 'No imports yet';
+        };
+        const showSyncState = state => window.dispatchEvent(new CustomEvent('network:state_change', {
+            detail: { state, personalGarmin: true }
+        }));
+        const syncActivities = async () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            showSyncState('SYNCING');
+            status.textContent = 'Checking Garmin…';
+            let added = 0;
+            let found = false;
+            let failure = '';
+            try {
+                for (const type of ['runs', 'strength']) {
+                    const response = await fetch('/personal/' + type, { method: 'POST' });
+                    const result = await response.json();
+                    if (response.status === 404 && result.detail?.startsWith('No recent ')) continue;
+                    if (!response.ok) throw new Error(result.detail || 'Sync failed.');
+                    found = true;
+                    added += Number(result.added);
+                }
+            } catch (error) {
+                failure = error.message;
+            }
+            try {
+                await loadActivities();
+                const summary = added ? `Imported ${added} new ${added === 1 ? 'activity' : 'activities'}.` : '';
+                status.textContent = [summary, failure].filter(Boolean).join(' ')
+                    || (found ? 'Already up to date.' : 'No recent runs or strength sessions found.');
+                showSyncState(failure ? 'CACHED' : 'LIVE');
+            } catch (error) {
+                status.textContent = [failure, error.message].filter(Boolean).join(' ');
+                showSyncState('CACHED');
+            } finally {
+                button.disabled = false;
+            }
+        };
+        button.addEventListener('click', syncActivities);
+        // Show saved activities while Garmin is syncing on startup.
+        button.disabled = true;
+        loadActivities().then(() => {
+            button.disabled = false;
+            return syncActivities();
+        }).catch(error => {
+            status.textContent = error.message;
+            showSyncState('CACHED');
+            button.disabled = false;
+        });
     }
 
     render() {
@@ -54,14 +127,14 @@ export class SettingsPanel {
                         <p id="cycle-restart-status" role="status"></p>
                     </div>
                 </div>
-                <div class="settings-section-label">Garmin Sync</div>
+                ${this.personalGarmin || this.phoneGarmin || this.garminSync ? `<div class="settings-section-label">Garmin Sync</div>
                 <div class="settings-row" id="garmin-settings-row">
-                    <div class="settings-row-info">
+                    ${this.garminSync ? `<div class="settings-row-info">
                         <div class="settings-row-label">Garmin Connect</div>
                         <div class="settings-row-sub" id="garmin-settings-sub">Not connected</div>
                     </div>
-                    <button class="settings-action-btn connect" id="garmin-action-btn">Connect</button>
-                </div>
+                    <button class="settings-action-btn connect" id="garmin-action-btn">Connect</button>` : ''}
+                </div>` : ''}
 
                 <div class="settings-section-label">About</div>
                 <div class="settings-row">
@@ -114,7 +187,7 @@ export class SettingsPanel {
         this.els.confirmRestart.addEventListener('click', () => this.confirmCycleRestart());
 
         // Connect / Disconnect action
-        this.els.actionBtn.addEventListener('click', () => {
+        this.els.actionBtn?.addEventListener('click', () => {
             if (this.isLive) {
                 this.garminSync.disconnect();
             } else {
@@ -125,9 +198,9 @@ export class SettingsPanel {
         });
 
         // React to status changes from GarminSync
-        window.addEventListener('garminStatusChanged', (e) => {
-            this.updateRow(e.detail.live);
-        });
+        if (this.els.actionBtn) {
+            window.addEventListener('garminStatusChanged', event => this.updateRow(event.detail.live));
+        }
     }
 
     open() {

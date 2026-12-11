@@ -18,6 +18,7 @@ export class GarminSync {
 
         this.retryAfter = 0;
         this.draining = false;
+        if (globalThis.location?.origin === 'http://127.0.0.1:8031') return;
         window.addEventListener('workout:finished', () => this.drainQueue());
         window.addEventListener('workout:sync_queued', () => this.drainQueue());
         window.addEventListener('online', () => { this.retryAfter = 0; this.drainQueue(); });
@@ -101,6 +102,7 @@ export class GarminSync {
      * Public alias for boot sequence
      */
     connect() {
+        if (globalThis.location?.origin === 'http://127.0.0.1:8031') return;
         this.asyncConnect();
         this.drainQueue();
     }
