@@ -39,14 +39,18 @@ body[data-view="agenda"] #app { padding-bottom: calc(94px + env(safe-area-inset-
 .agenda-averages td { text-align: right; font-size: 18px; padding: 3px 0; }
 .navigation-bar { display: flex; align-items: center; gap: 12px; width: min(100%, 440px); pointer-events: auto; }
 body[data-theme="light"] {
-    --dock-base: #34383e;
+    --dock-base: #faf9f5;
+    --dock-glass: rgb(250 249 245 / 78%);
+    --dock-shade: #24241b19;
     --split-track: #e5e4de;
     --split-fill: #fffdf6;
     --split-ink: #765921;
     --rim: #ffffffc9;
 }
 body[data-theme="dark"] {
-    --dock-base: #505966;
+    --dock-base: #1f2226;
+    --dock-glass: rgb(35 38 42 / 80%);
+    --dock-shade: #0005;
     --split-track: #30343a;
     --split-fill: #494338;
     --split-ink: #f0d7a4;
@@ -54,21 +58,21 @@ body[data-theme="dark"] {
 }
 .app-nav, .coach-launcher {
     background: var(--dock-base);
-    box-shadow: inset 0 1px 0 #ffffff38, 0 5px 16px #0b101526;
-    color: #fffefa;
+    box-shadow: inset 0 1px 0 var(--rim), 0 4px 14px var(--dock-shade);
+    color: var(--text1);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .app-nav, .coach-launcher {
-        background: color-mix(in srgb, var(--dock-base) 90%, transparent);
+        background: var(--dock-glass);
         backdrop-filter: blur(16px) saturate(115%);
         -webkit-backdrop-filter: blur(16px) saturate(115%);
     }
 }
-.app-nav { display: flex; flex: 1; min-width: 0; padding: 5px; gap: 4px; border-radius: 26px; }
+.app-nav { display: flex; flex: 1; min-width: 0; padding: 5px; gap: 4px; border-radius: 26px; color: var(--text2); }
 .app-nav-item { flex: 1; min-width: 0; min-height: 54px; border: 0; border-radius: 21px; background: transparent; color: inherit; font: 500 12px var(--font); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
 .app-nav-item[aria-current="page"], .coach-launcher[aria-expanded="true"] {
-    background: #f5ebd6; color: #43351e; font-weight: 600;
-    box-shadow: inset 0 1px 0 #ffffffac, 0 2px 5px #0002;
+    background: var(--split-fill); color: var(--split-ink); font-weight: 600;
+    box-shadow: inset 0 1px 0 var(--rim), 0 1px 5px var(--dock-shade);
 }
 .app-nav-item svg, .coach-launcher svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .app-nav-item:focus-visible, .coach-launcher:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
