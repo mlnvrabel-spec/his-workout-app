@@ -1,5 +1,5 @@
 import { Modal } from './Modal.js';
-import { PHONE_GARMIN_CACHE_KEY, setupPhoneGarmin } from './PhoneGarmin.js';
+import { setupPhoneGarmin } from './PhoneGarmin.js';
 /**
  * SettingsPanel.js
  *
@@ -13,10 +13,7 @@ export class SettingsPanel {
         this.authUI = authUI;
         this.engine = engine;
         this.personalGarmin = location.origin === 'http://127.0.0.1:8031';
-        this.phoneGarmin = location.protocol === 'https:' && (
-            new URLSearchParams(location.search).get('garmin') === 'phone'
-            || Boolean(engine.StorageManager.getLightState(PHONE_GARMIN_CACHE_KEY))
-        );
+        this.phoneGarmin = location.protocol === 'https:';
         this.isOpen = false;
         this.isLive = false;
 

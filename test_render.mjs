@@ -67,3 +67,20 @@ Kai.prototype.sealCompletedWorkout.call(completion, { title: 'Push A', day: 0 })
 assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete.');
 assert.match(completion.feedback, /Push A saved/);
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
+
+const { SettingsPanel } = await import('./src/ui/SettingsPanel.js');
+const form = { elements: { endpoint: {}, code: {} }, querySelector: () => ({ addEventListener() {} }), addEventListener() {} };
+const row = { querySelector: () => form };
+const element = () => ({
+    innerHTML: '', setAttribute() {}, addEventListener() {},
+    querySelector(selector) { return selector === '#garmin-settings-row' && this.innerHTML.includes('id="garmin-settings-row"') ? row : null; }
+});
+document.createElement = element;
+document.getElementById = id => id === 'garmin-action-btn' ? null : element();
+document.body = { appendChild() {} };
+globalThis.location = new URL('https://dashboard.example/');
+const settings = new SettingsPanel(null, null, { StorageManager: { getLightState: () => null } });
+assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HTTPS dashboard shows Garmin Sync');
+assert.match(row.innerHTML, /Private relay URL/);
+assert.match(row.innerHTML, /Phone sync code/);
+assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
