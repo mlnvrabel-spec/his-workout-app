@@ -69,7 +69,12 @@ assert.match(completion.feedback, /Push A saved/);
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
 
 const { SettingsPanel } = await import('./src/ui/SettingsPanel.js');
-const form = { elements: { endpoint: {}, code: {} }, querySelector: () => ({ addEventListener() {} }), addEventListener() {} };
+const syncStatus = {};
+const form = {
+    elements: { endpoint: {}, code: {} },
+    querySelector: selector => selector === '[role=status]' ? syncStatus : { addEventListener() {} },
+    addEventListener(event, listener) { if (event === 'submit') this.submit = listener; }
+};
 const row = { querySelector: () => form };
 const element = () => ({
     innerHTML: '', setAttribute() {}, addEventListener() {},
@@ -84,3 +89,18 @@ assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HT
 assert.match(row.innerHTML, /Private relay URL/);
 assert.match(row.innerHTML, /Phone sync code/);
 assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
+
+let relayRequest;
+globalThis.fetch = async (url, options) => {
+    relayRequest = { url, options };
+    return { status: 401 };
+};
+form.elements.endpoint.value = 'https://relay.example';
+form.elements.code.value = 'synthetic-invalid-code-for-testing';
+await form.submit({ preventDefault() {} });
+assert.equal(relayRequest.url.href, 'https://relay.example/activities');
+assert.equal(relayRequest.options.method, 'POST');
+assert.equal(relayRequest.options.headers['Content-Type'], 'application/json');
+assert.equal(relayRequest.options.body, '{}', 'Cloud Run needs a body so clients send a content length');
+assert.equal(form.elements.code.value, '');
+assert.equal(syncStatus.textContent, 'Check your private sync access code.');

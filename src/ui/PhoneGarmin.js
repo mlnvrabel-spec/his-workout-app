@@ -51,7 +51,10 @@ export function setupPhoneGarmin(row, engine) {
         showState('SYNCING');
         try {
             const response = await fetch(new URL('/activities', url), {
-                method: 'POST', headers: { Authorization: `Bearer ${candidate}` },
+                method: 'POST',
+                headers: { Authorization: `Bearer ${candidate}`, 'Content-Type': 'application/json' },
+                // Send a nonempty body so Cloud Run receives a length on every client.
+                body: '{}',
                 credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(65_000)
             });
             if (response.status === 401) {
