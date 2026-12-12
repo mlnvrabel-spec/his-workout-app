@@ -10,7 +10,8 @@ export class ViewNavigation {
     }
 
     show(view, { reset = false } = {}) {
-        if (!['workout', 'agenda'].includes(view)) return;
+        const order = ['home','agenda','workout'];
+        if (!order.includes(view) || !this.buttons[view]) return;
         const previous = this.body.dataset.view;
         if (previous === view && !reset) return;
         this.positions.set(previous, this.app.scrollTop);
@@ -22,9 +23,16 @@ export class ViewNavigation {
             else button.removeAttribute('aria-current');
         }
         // Animate the entering content only; the dock and page header stay anchored.
-        const content = this.app.querySelector(view === 'agenda' ? '#training-agenda' : '#cards');
+        const content = this.app.querySelector(view === 'home' ? '#overview' : view === 'agenda' ? '#training-agenda' : '#cards');
+        const direction = Math.sign(order.indexOf(view) - order.indexOf(previous));
+        const active = this.buttons[view];
+        if (!this.reducedMotion() && active.animate) {
+            this.press?.cancel();
+            this.press = active.animate([{scale:'1'}, {scale:'.84',offset:.2}, {scale:'1.09',offset:.59}, {scale:'1'}],
+                { duration: 385, easing: 'ease-out' });
+        }
         this.animation = !this.reducedMotion() && content?.animate
-            ? content.animate([{ opacity: .35, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-                { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' }) : null;
+            ? content.animate([{ opacity: .38, transform: `translateX(${direction * 26}px) scale(.972)` }, { opacity: 1, transform: 'translateX(0) scale(1)' }],
+                { duration: 330, easing: 'cubic-bezier(.2,.8,.2,1)' }) : null;
     }
 }

@@ -1,12 +1,33 @@
+import { nextSet, typeOfSet, isWorking } from '../core/SetRecord.js';
 /**
  * Kai.js (Motion & Interaction Module)
  * Responsible for UI rendering, motion physics, haptics, and event delegation.
  */
 import { HeroHeader } from './HeroHeader.js';
-import { ExerciseCards } from './ExerciseCards.js';
+import { ExerciseCards, setGuidance } from './ExerciseCards.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
+
+function updatePhase(form, engine, refill = true) {
+    const id = form.dataset.exercise;
+    const history = engine.getPreviousLog(id, true)?.sets || [];
+    const today = engine.getExerciseLogs(id);
+    const { type, draft, match } = nextSet(history, today, form.elements.phase.value);
+    if (refill) {
+        form.elements.weight.value = draft?.weight_kg ?? '';
+        form.elements.reps.value = draft?.reps ?? '';
+    }
+    const section = form.closest('.set-logging');
+    for (const button of section.querySelectorAll('[data-copy-set]')) {
+        if (history[Number(button.dataset.copySet)] === match) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+    }
+    const exercise = engine.protocolData[engine.state.day].exercises.find(ex => ex._exerciseId === id);
+    section.querySelector('.progression-cue').textContent = type === 'work'
+        ? setGuidance(exercise, history.filter(isWorking), today.filter(isWorking))
+        : 'Preparation set · excluded from working volume.';
+}
 
 export function renderNetworkStatus(element, requested = 'CACHED', personalGarmin = false) {
     if (!element) return;
@@ -173,7 +194,7 @@ export class Kai {
             }
         }
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
-            this.drafts.set(`${this.renderedCycle}:${this.renderedDay}:${form.dataset.exercise}`, { weight: form.elements.weight.value, reps: form.elements.reps.value });
+            this.drafts.set(`${this.renderedCycle}:${this.renderedDay}:${form.dataset.exercise}:${form.dataset.next}`, { weight: form.elements.weight.value, reps: form.elements.reps.value, phase: form.elements.phase.value, rir: form.elements.rir.value });
         }
         const workout = this.engine?.protocolData?.[state.day] || state.currentDayOpts;
         if (!workout) return;
@@ -198,8 +219,8 @@ export class Kai {
             if (previous.cue) card.querySelector('.technique-content').append(previous.cue);
         }
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
-            const draft = this.drafts.get(`${this.engine.cycleId}:${this.engine.state.day}:${form.dataset.exercise}`);
-            if (draft) { form.elements.weight.value = draft.weight; form.elements.reps.value = draft.reps; }
+            const draft = this.drafts.get(`${this.engine.cycleId}:${this.engine.state.day}:${form.dataset.exercise}:${form.dataset.next}`);
+            if (draft) { form.elements.weight.value = draft.weight; form.elements.reps.value = draft.reps; form.elements.rir.value = draft.rir; form.elements.phase.value = draft.phase; updatePhase(form, this.engine, false); }
         }
         this.updateNavState(state.day);
         if (focusName) {
@@ -292,12 +313,14 @@ export class Kai {
             ? Object.keys(state.done[state.day]).filter(id => state.done[state.day][id])
             : (this.engine?.getDoneArray ? this.engine.getDoneArray(state.day) : []);
 
+        const movable = this.engine.busySlots?.(state.day) || [];
         // 1. Update Exercise Cards
         const cards = document.querySelectorAll('.card-wrapper');
         cards.forEach(card => {
             card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(doneArr.includes(card.id)));
             const handle = card.querySelector('.reorder-handle');
             if (handle) {
+                this.exerciseCards.updateBusyButton?.(card, movable);
                 handle.setAttribute('aria-expanded', 'false');
                 card.querySelector('.reorder-options').hidden = true;
                 card.querySelectorAll('[data-move]').forEach(button => { button.disabled = doneArr.includes(card.id); });
@@ -327,19 +350,15 @@ export class Kai {
      */
     setupEventDelegation() {
         if (!this.els.cards) return;
+        this.els.cards.addEventListener('change', event => {
+            if (event.target.matches('.set-form [name="phase"]')) updatePhase(event.target.form, this.engine);
+        });
         this.els.cards.addEventListener('keydown', event => {
             if (event.key === 'Enter' && event.target.matches('.set-form input[name="weight"]')) {
                 event.preventDefault();
                 event.target.form.elements.reps.focus();
             }
         });
-
-        // Pointer state for swipes
-        let isDragging = false;
-        let isVerticalScroll = false;
-        let isSwapping = false;
-        let startX = 0, startY = 0, currentX = 0;
-        let activeCard = null, activeWrap = null, activeBg = null, activeHead = null;
 
         // 1. Click Handling
         this.els.cards.addEventListener('click', async (e) => {
@@ -388,6 +407,22 @@ export class Kai {
 
         });
 
+        this.els.cards.addEventListener('click', event => {
+            const button = event.target.closest('[data-copy-set], [data-rep]');
+            if (!button) return;
+            const form = button.closest('.set-logging').querySelector('.set-form');
+            if (form.dataset.saving) return;
+            if (button.dataset.rep) {
+                form.elements.reps.stepUp(Number(button.dataset.rep));
+            } else {
+                const set = this.engine.getPreviousLog(form.dataset.exercise, true)?.sets[Number(button.dataset.copySet)];
+                if (!set) return;
+                form.elements.phase.value = typeOfSet(set);
+                updatePhase(form, this.engine, false);
+                form.elements.weight.value = set.weight_kg;
+                form.elements.reps.value = set.reps;
+            }
+        });
         this.els.cards.addEventListener('submit', async event => {
             const form = event.target.closest('.set-form');
             if (!form) return;
@@ -414,7 +449,7 @@ export class Kai {
             button.textContent = 'Saving…';
             form.setAttribute('aria-busy', 'true');
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
-            const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value);
+            const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value, form.elements.rir.value === '' ? null : 10 - Number(form.elements.rir.value), form.elements.phase.value);
             const currentForm = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise);
             const currentFeedback = currentForm?.querySelector('.set-feedback');
             if (currentFeedback) {
@@ -438,147 +473,67 @@ export class Kai {
             delete form.dataset.saving;
         });
 
-        // 2. Pointer Gestures (Swipe to complete & Swipe to swap)
-        this.els.cards.addEventListener('pointerdown', (e) => {
-            const control = e.target.closest('input, textarea, select, a, button, summary, [contenteditable], .reorder-options');
-            if (control && !control.matches('.ex-info')) return;
-
-            // Check if we're hitting a swappable head
-            activeHead = e.target.closest('.card-head[data-swappable="true"]');
-
-            const card = e.target.closest('.card');
-            if (!card) return;
-
-            isDragging = true;
-            isVerticalScroll = false;
-            isSwapping = false;
-            startX = e.clientX;
-            startY = e.clientY;
-            currentX = 0;
-            activeCard = card;
-            activeWrap = card.closest('.card-wrapper');
-            activeBg = activeWrap.querySelector('.swipe-bg');
-
-            if (!activeHead) {
-                activeWrap.classList.add('dragging');
-                activeCard.style.transition = 'none';
-            }
-        });
-
-        this.els.cards.addEventListener('pointermove', (e) => {
-            if (!isDragging || !activeCard) return;
-
-            const diffY = Math.abs(e.clientY - startY);
-            const diffX = e.clientX - startX;
-
-            // Detect vertical scroll and abort swipe
-            if (!isSwapping && diffY > 10 && Math.abs(diffX) < 15) {
-                isVerticalScroll = true;
-                isDragging = false;
-                if (!activeHead) {
-                    activeWrap.classList.remove('dragging');
-                    activeCard.style.transition = `transform 0.3s ${this.memoryFoam}, height 0.4s ${this.memoryFoam}`;
-                }
-                try { (activeHead || activeCard).releasePointerCapture(e.pointerId); } catch(err) {}
-                activeCard = null; activeHead = null;
-                return;
-            }
-
-            // Handle horizontal move
-            if (activeHead) {
-                // Swap logic (left or right)
-                if (Math.abs(diffX) > 8 && Math.abs(diffX) > diffY * 1.5) {
-                    isSwapping = true;
-                    try { activeHead.setPointerCapture(e.pointerId); } catch(err) {}
-                    e.preventDefault(); // prevent scroll
-                    const nameEl = activeHead.querySelector('.ex-name');
-                    if (nameEl) nameEl.style.transform = `translateX(${Math.round(diffX * 0.25)}px)`;
-                }
-            } else {
-                // Swipe to complete logic (right only)
-                if (Math.abs(diffX) > 10) {
-                    try { activeCard.setPointerCapture(e.pointerId); } catch(err) {}
-                }
-                currentX = diffX;
-                if (currentX < 0) currentX = 0;
-                activeCard.style.transform = `translateX(${currentX}px)`;
-                if (activeBg) {
-                    activeBg.style.opacity = Math.min(currentX / 100, 1);
-                    if (currentX > 60) activeBg.classList.add('active');
-                    else activeBg.classList.remove('active');
-                }
-            }
-        });
-
-        const onPointerEnd = (e) => {
-            if (isVerticalScroll || !isDragging || !activeCard) {
-                isVerticalScroll = false;
-                return;
-            }
-            isDragging = false;
-            try { (activeHead || activeCard).releasePointerCapture(e.pointerId); } catch(err) {}
-
-            if (activeHead) {
-                const diffX = e.clientX - startX;
-                if (isSwapping) {
-                    activeWrap.dataset.swipeHandled = 'true';
-                    setTimeout(() => delete activeWrap.dataset.swipeHandled, 300);
-                }
-                const nameEl = activeHead.querySelector('.ex-name');
-                if (nameEl) {
-                    nameEl.style.transform = '';
-                    nameEl.style.transition = `transform 0.25s ${this.memoryFoam}`;
-                    setTimeout(() => nameEl.style.transition = '', 300);
-                }
-
-                if (!this.engine.isDaySealed() && isSwapping && Math.abs(diffX) > 44) {
-                    const direction = diffX < 0 ? 1 : -1;
-                    triggerHaptic('exerciseSwapped');
-                    if (nameEl) {
-                        nameEl.classList.add('ex-name--swap');
-                        setTimeout(() => nameEl.classList.remove('ex-name--swap'), 350);
-                    }
-                    if (this.engine?.cycleSwap) {
-                        const slot = parseInt(activeWrap.dataset.idx);
-                        this.engine.cycleSwap(this.engine.state.day, slot, direction);
-                    }
-                }
-            } else {
-                activeWrap.classList.remove('dragging');
-                if (currentX > 60) {
-                    triggerHaptic(activeWrap.classList.contains('done') ? 'exerciseUnchecked' : 'exerciseSwipeCompleted');
-                    if (this.engine?.toggleComplete && !this.engine.isDaySealed?.(this.engine.state.day)) {
-                        this.engine.toggleComplete(activeWrap.id, this.engine.state.day);
-                    }
-                }
-
-                activeCard.style.transition = `transform 0.3s ${this.memoryFoam}`;
-                activeCard.style.transform = 'translateX(0px)';
-                if (activeBg) {
-                    activeBg.style.opacity = 0;
-                    activeBg.classList.remove('active');
-                }
-
-                // Restore height transition after transform settles
-                const c = activeCard;
-                setTimeout(() => {
-                    if (c) c.style.transition = `transform 0.3s ${this.memoryFoam}, height 0.4s ${this.memoryFoam}`;
-                }, 300);
-            }
-
-            activeCard = null; activeWrap = null; activeBg = null; activeHead = null;
-        };
-
-        this.els.cards.addEventListener('pointerup', onPointerEnd);
+        // Share the menu's guarded actions with touch and mouse gestures.
+        const cards = this.els.cards;
+        let swipe, suppressUntil = 0;
         const cancelSwipe = () => {
-            activeWrap?.classList.remove('dragging');
-            if (activeCard) { activeCard.style.transform = ''; activeCard.style.transition = ''; }
-            const name = activeHead?.querySelector('.ex-name');
-            if (name) name.style.transform = '';
-            if (activeBg) { activeBg.style.opacity = 0; activeBg.classList.remove('active'); }
-            isDragging = false;
-            activeCard = activeWrap = activeBg = activeHead = null;
+            if (!swipe) return;
+            const {card, wrap, bg} = swipe;
+            swipe = null;
+            wrap.classList.remove('dragging');
+            card.style.transform = '';
+            card.style.transition = '';
+            if (bg) bg.style.opacity = 0;
         };
+        cards.addEventListener('click', event => {
+            if (event.detail && performance.now() < suppressUntil) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, true);
+        cards.addEventListener('pointerdown', event => {
+            cancelSwipe();
+            suppressUntil = 0;
+            if (event.button !== 0 || event.isPrimary === false || this.engine.isDaySealed?.()) return;
+            if (event.target.closest('input, textarea, select, a, button:not(.ex-info), summary, .card-details, .reorder-options')) return;
+            const card = event.target.closest('.card');
+            if (!card) return;
+            const wrap = card.closest('.card-wrapper');
+            swipe = {card,wrap,bg:wrap.querySelector('.swipe-bg'),id:event.pointerId,x:event.clientX,y:event.clientY};
+        });
+        cards.addEventListener('pointermove', event => {
+            if (!swipe || swipe.id !== event.pointerId) return;
+            const dx = event.clientX - swipe.x, dy = Math.abs(event.clientY - swipe.y);
+            const {card,wrap,bg} = swipe;
+            if (!swipe.started) {
+                if (dy > 10 && dy >= Math.abs(dx)) return cancelSwipe();
+                if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 1.5) return;
+                swipe.started = true;
+                card.setPointerCapture(event.pointerId);
+                wrap.classList.add('dragging');
+                card.style.transition = 'none';
+            }
+            const action = wrap.querySelector(dx < 0 ? '.reorder-options [data-skip]' : '[data-busy]');
+            swipe.action = action && !action.hidden ? action : null;
+            const armed = !!swipe.action && Math.abs(dx) >= 70;
+            if (armed && !swipe.armed) triggerHaptic('exerciseSwapped');
+            swipe.armed = armed;
+            const distance = Math.min(Math.abs(dx), swipe.action ? 116 : 14);
+            card.style.transform = `translateX(${Math.sign(dx)*distance}px)`;
+            if (bg) {
+                bg.textContent = swipe.action?.textContent || '';
+                bg.style.justifyContent = dx < 0 ? 'flex-end' : 'flex-start';
+                bg.style.opacity = armed ? 1 : .55;
+            }
+        });
+        cards.addEventListener('pointerup', event => {
+            if (!swipe || swipe.id !== event.pointerId) return;
+            const {started,action,x,wrap} = swipe;
+            const dx = event.clientX - x;
+            if (started) suppressUntil = performance.now() + 320;
+            cancelSwipe();
+            if (started && Math.abs(dx) >= 70 && action && action === wrap.querySelector(dx < 0 ? '.reorder-options [data-skip]' : '[data-busy]')) action.click();
+        });
         this.els.cards.addEventListener('pointercancel', cancelSwipe);
         this.els.cards.addEventListener('exercise:reorder_started', cancelSwipe);
     }
@@ -680,6 +635,21 @@ export class Kai {
         if (!this.els.navDock) return;
 
         const navItems = this.els.navDock.querySelectorAll('.nav-item');
+        let start, suppressUntil = 0;
+        this.els.navDock.addEventListener('pointerdown', e => {
+            suppressUntil = 0;
+            start = e.isPrimary && e.button === 0 ? e : null;
+        });
+        this.els.navDock.addEventListener('pointercancel', () => start = null);
+        this.els.navDock.addEventListener('pointerup', e => {
+            const origin = start;
+            start = null;
+            if (!origin || origin.pointerId !== e.pointerId || e.timeStamp-origin.timeStamp >= 750) return;
+            const dx = e.clientX-origin.clientX;
+            if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(e.clientY-origin.clientY)*1.6) return;
+            suppressUntil = performance.now()+350;
+            this.engine.setDay((this.engine.state.day + (dx<0?1:-1) + navItems.length)%navItems.length);
+        });
         navItems.forEach(item => {
             let pressTimer;
             let longPressed = false;
@@ -705,7 +675,7 @@ export class Kai {
             item.addEventListener('contextmenu', e => e.preventDefault());
 
             item.addEventListener('click', (e) => {
-                if (longPressed) { e.preventDefault(); return; }
+                if (longPressed || (e.detail && performance.now()<suppressUntil)) { e.preventDefault(); return; }
                 if (this.engine?.setDay) {
                     this.engine.setDay(parseInt(item.dataset.day));
                 }

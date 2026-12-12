@@ -1,5 +1,5 @@
 import { Modal } from './Modal.js';
-import { effortLabel } from '../core/SetRecord.js';
+import { effortLabel, setTypes, typeOfSet } from '../core/SetRecord.js';
 
 export class SetEditor {
     constructor(engine, feedback) {
@@ -14,6 +14,7 @@ export class SetEditor {
                 <label>Load · kg<input name="weight" type="number" inputmode="decimal" min="0" max="2000" step="0.25" required></label>
                 <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="1000" step="1" required></label>
             </div>
+            <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
             <p class="set-editor-effort"></p>
             <p class="set-editor-error" role="alert"></p>
             <div class="set-editor-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Save changes</button></div>
@@ -32,7 +33,7 @@ export class SetEditor {
             this.panel.querySelector('.set-editor-error').textContent = '';
             const { exerciseId, original, sessionId } = this.edit;
             const saved = await this.engine.editSet(exerciseId, original.set_number,
-                Number(this.form.elements.weight.value), Number(this.form.elements.reps.value), original, sessionId);
+                Number(this.form.elements.weight.value), Number(this.form.elements.reps.value), original, sessionId, this.form.elements.phase.value);
             this.saving = false;
             button.disabled = false;
             if (saved) {
@@ -54,6 +55,7 @@ export class SetEditor {
         this.panel.querySelector('.set-editor-error').textContent = '';
         this.form.elements.weight.value = original.weight_kg;
         this.form.elements.reps.value = original.reps;
+        this.form.elements.phase.value = typeOfSet(original);
         this.modal.open();
         this.form.elements.weight.focus();
     }

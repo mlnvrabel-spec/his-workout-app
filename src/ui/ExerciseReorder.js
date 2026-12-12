@@ -1,3 +1,16 @@
+import { triggerHaptic } from './Haptics.js';
+
+function capturePositions(cards) {
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return () => {};
+    const positions = new Map(Array.from(cards.querySelectorAll('.card-wrapper'), c => [c.id, c.getBoundingClientRect().top]));
+    return () => {
+        const offsets = Array.from(cards.querySelectorAll('.card-wrapper'), c => [c, positions.get(c.id) - c.getBoundingClientRect().top]);
+        for (const [card, offset] of offsets) if (offset) card.animate?.([
+            { transform: 'translateY(' + offset + 'px)' }, { transform: 'none' }
+        ], {duration:360, easing:'cubic-bezier(.18,.8,.24,1)'});
+    };
+}
+
 export class ExerciseReorder {
     constructor(cards, engine, feedback) {
         this.cards = cards;
@@ -18,11 +31,34 @@ export class ExerciseReorder {
                 options.hidden = !options.hidden;
                 handle.setAttribute('aria-expanded', String(!options.hidden));
             }
+            const skip = event.target.closest('[data-skip]');
+            if (skip) {
+                const slot = Number(skip.closest('.card-wrapper').dataset.idx);
+                const day = engine.state.day;
+                const saved = await engine.toggleSkip(day, slot);
+                feedback(saved ? (engine.isSkipped(day,slot) ? 'Skipped today. Swipe left to restore.' : 'Exercise restored') : 'Only unstarted exercises can be skipped');
+                cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({preventScroll:true});
+                return;
+            }
+            const busy = event.target.closest('[data-busy]');
+            if (busy) {
+                const day = engine.state.day;
+                const slot = Number(busy.closest('.card-wrapper').dataset.idx);
+                const position = engine.getExerciseOrder(day).indexOf(slot);
+                const animate = capturePositions(cards);
+                const saved = await engine.reorderExercise(day, slot, 'busy');
+                if (saved) { animate(); triggerHaptic('exerciseSwapped'); }
+                feedback(saved ? engine.state.orderNotice : 'No later unstarted exercise available');
+                if (saved) cards.querySelector(`#ex-${day}-${engine.getExerciseOrder(day)[position]} .reorder-handle`)?.focus({ preventScroll: true });
+                return;
+            }
             const button = event.target.closest('[data-move]');
             if (button) await this.move(button.closest('.card-wrapper'), Number(button.dataset.move));
             if (event.target.closest('.undo-order-btn')) {
+                const animate = capturePositions(cards);
                 const saved = await engine.undoExerciseOrder();
-                feedback(saved ? 'Exercise order restored' : 'Order cannot be restored after new checks');
+                if (saved) animate();
+                feedback(saved ? 'Exercise order restored' : 'Order cannot be restored after new checks or sets');
             }
         });
         cards.addEventListener('keydown', event => {
@@ -42,7 +78,7 @@ export class ExerciseReorder {
             const card = surface?.closest('.card-wrapper');
             const control = event.target.closest('input, textarea, select, a, button, summary, [contenteditable], .reorder-options');
             if (!card || (control && !control.matches('.ex-info, .reorder-handle')) || event.button !== 0 || event.isPrimary === false || this.engine.pending) return;
-            if (card.classList.contains('done') || engine.isDaySealed?.(engine.state.day)) return;
+            if (card.classList.contains('done') || card.classList.contains('is-skipped') || engine.isDaySealed?.(engine.state.day)) return;
             this.cancel();
             this.suppressClick = false;
             this.drag = { card, handle: surface, day: engine.state.day, cycle: engine.cycleId, slot: Number(card.dataset.idx), pointer: event.pointerId, startX: event.clientX, start: event.clientY, y: event.clientY, active: false };

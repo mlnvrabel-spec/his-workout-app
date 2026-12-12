@@ -2752,3 +2752,33 @@ body[data-view="workout"] .header-top { max-width: 744px; }
 .logged-sets .edit-set-btn { width: auto; min-width: 44px; text-align: right; }
 .logged-sets .edit-set-btn::after { content: none; }
 @media (max-width: 480px) { .app-title { font-size: 28px; } }
+
+.prior-sets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,80px),1fr)); gap:6px; list-style:none; padding:0; margin:8px 0; }
+.prior-sets button,.set-adjust button,.set-adjust select,.muscle-volume select {
+    background:var(--surface2); border:0; border-radius:10px; min-height:44px;
+    color:var(--text1); font:inherit; font-size:13px; font-variant-numeric:tabular-nums; cursor:pointer;
+}
+.prior-sets button { width:100%; padding:6px 2px; }
+.prior-sets span { display:block; font-size:12px; color:var(--text2); }
+.prior-sets [aria-current] { box-shadow:inset 0 0 0 1px var(--accent); }
+.set-adjust { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr auto; gap:8px; }
+.set-adjust select,.muscle-volume select { margin:0 4px; padding:0 6px; font-size:16px; }
+.set-adjust option,.muscle-volume option { background:var(--bg); color:var(--text1); }
+.muscle-volume { margin:16px auto; max-width:65ch; color:var(--text1); font-size:14px; }
+.muscle-volume summary { cursor:pointer; padding:14px 0; font-size:17px; font-weight:550; }
+.muscle-volume table { width:100%; text-align:right; font-variant-numeric:tabular-nums; border-collapse:collapse; }
+.muscle-volume th { color:var(--text2); font-size:12px; font-weight:500; }
+.muscle-volume td,.muscle-volume th { padding:9px 3px; border-bottom:1px solid var(--border2); }
+.muscle-volume tr > :first-child { text-align:left; }
+
+.set-phase { grid-column:1/-1; display:flex; align-items:center; gap:12px; }
+.set-phase select { color:var(--text1); background:var(--bg); padding:0 10px; min-height:44px; font-size:16px; border:1px solid var(--border2); border-radius:10px; }
+
+.card > .machine-busy {
+    display: block; margin-inline-start: auto; min-height: 44px; padding: 0 18px;
+    background: transparent; border: 0; color: var(--text2); font: inherit;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.machine-busy:focus-visible { outline: 2px solid var(--text1); outline-offset: -3px; }
+
+.machine-busy[hidden] { display: none; }

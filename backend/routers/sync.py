@@ -104,6 +104,7 @@ def get_readiness():
         raise HTTPException(status_code=500, detail=error_msg)
 
 class WorkoutSet(BaseModel):
+    set_type: Literal["warmup", "ramp", "work"] | None = None
     set_number: int
     weight_kg: float
     reps: int

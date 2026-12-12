@@ -55,7 +55,9 @@ export class TrainingAgenda {
         const matches = this.engine.getGarminWorkoutMatches?.(entries) || new Map();
         const linkedWorkouts = new Map();
         for (const recording of recordings) {
-            const workoutId = matches.get(recording.id);
+            const workoutId = recording.kind === 'run'
+                ? entries.find(e => e.watchRun && e.watchRun === recording.id)?.id
+                : matches.get(recording.id);
             if (workoutId && !workoutId.startsWith('split:')) linkedWorkouts.set(workoutId, recording);
         }
         this.linkedWorkouts = linkedWorkouts;
@@ -107,16 +109,17 @@ export class TrainingAgenda {
         return `<button type="button" class="agenda-entry agenda-entry--available" data-agenda-action="add" data-date="${date}" aria-label="Available · ${escape(dateLabel(date))} · Add activity${this.view.undoDates?.[date] ? ' or undo this date’s edit' : ''}"><span class="agenda-entry-copy"><span class="agenda-entry-title">Available</span><span class="agenda-entry-context">${this.view.undoDates?.[date] ? 'Appointment removed · Undo in details' : 'Nothing planned'}</span></span></button>`;
     }
 
-    garminCardHTML({ id, started, kind }, date, match) {
+    garminCardHTML({ id, started, kind, norwegian }, date, match) {
         const strength = kind === 'strength';
         const override = this.engine.garminWorkoutLinks?.[id];
         const split = match?.startsWith('split:') ? this.view.workouts?.find(workout => `split:${workout.day}` === match) : null;
         const needsReview = strength && id && !split && override !== null;
-        const label = split ? (override ? 'Garmin · Split selected' : 'Garmin · Inferred from split')
+        const label = !strength ? (norwegian ? '4×4 name matched · Review' : 'Review run') : split ? (override ? 'Garmin · Split selected' : 'Garmin · Inferred from split')
             : needsReview ? 'Review match' : strength && id ? 'Kept separate' : 'Recorded';
         const title = split?.title || (strength ? 'Garmin strength' : 'Garmin run');
         const copy = `<span class="agenda-entry-copy"><span class="agenda-entry-title">${escape(title)}</span><span class="agenda-entry-context">${needsReview ? `<strong>${label}</strong>` : label} · <time datetime="${escape(started)}">${escape(started.slice(11, 16))}</time></span></span>`;
-        const css = `agenda-entry agenda-entry--${strength ? 'gym' : 'run'} is-recorded`;
+        const css = `agenda-entry agenda-entry--${strength ? 'gym is-recorded' : 'run'}`;
+        if (!strength && id) return `<button type="button" class="${css}" data-agenda-action="review-run" data-entry-id="${escape(id)}" data-date="${date}">${copy}</button>`;
         return strength && id
             ? `<button type="button" class="${css}" data-agenda-action="garmin-link" data-entry-id="${escape(id)}" data-date="${date}">${copy}</button>`
             : `<div class="${css}">${copy}</div>`;
@@ -154,12 +157,22 @@ export class TrainingAgenda {
                 if (entry) {
                     this.entryDialog(entry);
                     const recording = this.linkedWorkouts?.get(entry.id);
-                    if (recording) {
+                    if (entry.watchRun) {
+                        this.dialog.querySelector('.agenda-dialog-footer').insertAdjacentHTML('beforeend', '<button type="button" data-unlink-run>Unlink Garmin and keep run</button>');
+                        this.dialog.querySelector('[data-unlink-run]').onclick = event => this.saveChange({
+                            type: 'watchRun', date: entry.date, recordingId: entry.watchRun, unlink: true
+                        }, event.currentTarget, 'Garmin unlinked. Run kept in history.');
+                    } else if (recording) {
                         this.dialog.querySelector('.agenda-dialog-footer').insertAdjacentHTML('beforeend', '<button type="button" data-garmin-link>Manage Garmin link</button>');
                         this.dialog.querySelector('[data-garmin-link]').addEventListener('click', () => this.garminLinkDialog(recording));
                     }
                 }
                 break;
+            case 'review-run': {
+                const run = this.engine.garminActivities.find(a => a.kind === 'run' && a.id === button.dataset.entryId);
+                if (run) this.runDialog(run);
+                break;
+            }
             case 'garmin-link': {
                 const recording = this.engine.garminActivities?.find(activity => activity.id === button.dataset.entryId && activity.kind === 'strength');
                 if (recording) this.garminLinkDialog(recording);
@@ -332,13 +345,13 @@ export class TrainingAgenda {
         return this.saveChange(intent, button, 'Workout saved. Future dates updated. Undo is available until affected training changes.');
     }
 
-    async saveChange(intent, button, message = 'Calendar updated. Undo is available.') {
+    async saveChange(intent, button, message = 'Calendar updated. Undo is available.', preview = null) {
         if (button?.disabled || this.engine.pending) return;
         if (button) button.disabled = true;
         const errorMessage = this.dialog.querySelector('.agenda-dialog-error');
         if (errorMessage) errorMessage.textContent = '';
         try {
-            const proposal = this.engine.previewSchedule(intent);
+            const proposal = preview || this.engine.previewSchedule(intent);
             const saved = await this.engine.applySchedule(proposal);
             if (!saved) throw new Error(this.engine.state?.scheduleNotice || 'The workout could not be saved. Try again.');
             if (!this.dialog.hidden) this.closeDialog();
@@ -393,6 +406,33 @@ export class TrainingAgenda {
         form.addEventListener('change', update);
         update();
         form.addEventListener('submit', event => { event.preventDefault(); this.commitChange({ type: 'move', id: entry.id, date: form.elements.date.value, performed: ['run', 'activity'].includes(entry.kind) && form.elements.date.value <= this.view.today }); });
+    }
+
+    runDialog(run) {
+        const date = run.started.slice(0, 10);
+        const same = this.view.entries.filter(e => e.date === date && e.kind === 'run');
+        const options = [];
+        const add = (label, extra, entryId) => {
+            const intent = { type: 'watchRun', recordingId: run.id, date, extra, entryId };
+            try {
+                const preview = this.engine.previewSchedule(intent);
+                const moves = preview.changes.filter(c => c.kind === 'gym' && c.action === 'moved');
+                const impact = moves.slice(0, 2).map(c => `${c.title} → ${dateLabel(c.to)}`).join(' · ');
+                options.push({ label, intent, preview, impact: [impact, ...preview.warnings].filter(Boolean).join(' · ') });
+            } catch (error) { options.push({ label, impact: error.message }); }
+        };
+        if (!same.length) add('Record Norwegian 4×4', false);
+        for (const e of same.filter(e => !e.watchRun)) add(e.status === 'completed' ? 'Link recorded 4×4' : 'Complete planned 4×4', false, e.id);
+        for (const e of this.view.entries.filter(e => e.date === date && e.extraRun && !e.watchRun)) add('Link recorded additional run', true, e.id);
+        add('Record additional run', true);
+        this.dialogHTML('Review Garmin run', `<p class="agenda-entry-date">${dateLabel(date)} · ${escape(run.started.slice(11,16))}${run.norwegian ? ' · 4×4 name matched' : ''}</p>
+            <p class="agenda-form-help">A 4×4 reserves the following day for recovery. Additional runs count in averages and leave your gym dates and 4×4 timing alone.</p>
+            <div class="agenda-form">${options.map((o,i) => `<button type="button" class="settings-action-btn" data-run-option="${i}" ${o.intent ? '' : 'disabled'}>${o.label}</button>${o.impact ? `<p class="agenda-form-help">${escape(o.impact)}</p>` : ''}`).join('')}</div>`,
+            '<button type="button" data-agenda-cancel>Decide later</button>');
+        for (const button of this.dialog.querySelectorAll('[data-run-option]')) {
+            const option = options[Number(button.dataset.runOption)];
+            button.onclick = () => this.saveChange(option.intent, button, 'Run linked. Undo is available.', option.preview);
+        }
     }
 
     garminLinkDialog(recording) {

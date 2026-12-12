@@ -56,7 +56,7 @@ function blockedDate(schedule, date, ignoredId = null) {
     if (officeOn(schedule, date)) return 'REST';
     if (recoveryRun(schedule, date)) return 'Recovery after running';
     if (schedule.clearedDates?.includes(date)) return 'A date you cleared';
-    const occupied = schedule.entries.find(entry => entry.id !== ignoredId && entry.date === date && (entry.kind !== 'gym' || isProtected(entry) || entry.pinnedDate));
+    const occupied = schedule.entries.find(entry => entry.id !== ignoredId && !entry.extraRun && entry.date === date && (entry.kind !== 'gym' || isProtected(entry) || entry.pinnedDate));
     return occupied?.title || '';
 }
 
@@ -497,7 +497,29 @@ export function proposeSchedule(saved, intent, context) {
             replacement = entry;
         } else if (intent.replaceId) throw new Error('The existing workout changed. Try adding the workout again.');
     }
-    if (['correctGym', 'removeGymRecord'].includes(intent.type) || replacement) {
+    if (intent.type === 'watchRun') {
+        const date = dateKey(intent.date);
+        if (date > today || !/^\d+$/.test(intent.recordingId)) throw new Error('Review the recording date and refresh Garmin.');
+        const linked = schedule.entries.find(e => e.watchRun === intent.recordingId);
+        if (intent.unlink) {
+            if (!linked || linked.date !== date) throw new Error('This link has changed.');
+            delete linked.watchRun;
+        } else {
+            if (linked) throw new Error('This recording is already linked.');
+            const kind = intent.extra ? 'activity' : 'run';
+            const same = schedule.entries.filter(e => e.date === date && e.kind === kind && (kind === 'run' || e.extraRun));
+            const candidate = same.find(e => e.id === intent.entryId && !e.watchRun);
+            if (candidate) {
+                candidate.status = 'completed';
+                candidate.watchRun = intent.recordingId;
+            } else {
+                if (intent.entryId || (!intent.extra && same.length)) throw new Error('Review the existing run before recording another 4×4.');
+                schedule.entries.push({ id: activityId(schedule, kind, date), kind, date, originalDate: date,
+                    title: intent.extra ? 'Additional run' : TITLES.run, status: 'completed', source: 'manual',
+                    extraRun: Boolean(intent.extra), watchRun: intent.recordingId });
+            }
+        }
+    } else if (['correctGym', 'removeGymRecord'].includes(intent.type) || replacement) {
         const entry = replacement || schedule.entries.find(value => value.id === intent.id);
         const correcting = intent.type === 'correctGym' || Boolean(replacement);
         if (!entry || !correctableGymRecord(entry, context)) throw new Error('Only manually entered workouts without saved checks or sets can be corrected here.');

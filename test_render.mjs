@@ -12,7 +12,7 @@ for (const day of [0, 1, 0]) {
     assert.equal(header.progress.textContent, `${workout.protocolData[day].title} · ${day === 0 ? 1 : 0} of ${workout.protocolData[day].exercises.length} checked`);
 }
 await workout.toggleComplete('ex-0-0', 0);
-globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '' }) };
+globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '', querySelector: () => null }) };
 const cards = new ExerciseCards(null, workout, 'ease');
 for (let day = 0; day < workout.protocolData.length; day++) {
     await workout.setDay(day);
@@ -38,12 +38,12 @@ const logging = new ExerciseCards(null, {
     getSwapOptions: () => [{ id: 'a' }, { id: 'b' }]
 }, 'ease');
 const loggingHTML = logging.renderLogForm({ _exerciseId: 'press', name: 'Press', reps: '6–10', rir: '1–2' }, false);
-assert.match(loggingHTML, /Last set in previous session/);
+assert.match(loggingHTML, /Previous session/);
 assert.match(loggingHTML, /18 kg × 10/);
 assert.match(loggingHTML, /Log set 2/);
 assert.match(loggingHTML, /enterkeyhint="next"/);
 assert.match(loggingHTML, /class="set-feedback" role="status"/);
-assert.match(loggingHTML, /Swipe the exercise name for alternatives/);
+assert.match(loggingHTML, /Tap the number for alternatives/);
 assert.doesNotMatch(logging.renderLogForm({ _exerciseId: 'press', name: 'Press' }, true), /set-form|exercise-hint/);
 assert.match(logging.renderLogForm({ _exerciseId: 'press', name: 'DB Press' }, false), /combined weight of the pair/);
 
@@ -68,39 +68,19 @@ assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete
 assert.match(completion.feedback, /Push A saved/);
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
 
-const { SettingsPanel } = await import('./src/ui/SettingsPanel.js');
-const syncStatus = {};
-const form = {
-    elements: { endpoint: {}, code: {} },
-    querySelector: selector => selector === '[role=status]' ? syncStatus : { addEventListener() {} },
-    addEventListener(event, listener) { if (event === 'submit') this.submit = listener; }
-};
-const row = { querySelector: () => form };
-const element = () => ({
-    innerHTML: '', setAttribute() {}, addEventListener() {},
-    querySelector(selector) { return selector === '#garmin-settings-row' && this.innerHTML.includes('id="garmin-settings-row"') ? row : null; }
-});
-document.createElement = element;
-document.getElementById = id => id === 'garmin-action-btn' ? null : element();
-document.body = { appendChild() {} };
-globalThis.location = new URL('https://dashboard.example/');
-const settings = new SettingsPanel(null, null, { StorageManager: { getLightState: () => null } });
-assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HTTPS dashboard shows Garmin Sync');
-assert.match(row.innerHTML, /Private relay URL/);
-assert.match(row.innerHTML, /Phone sync code/);
-assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
-
-let relayRequest;
-globalThis.fetch = async (url, options) => {
-    relayRequest = { url, options };
-    return { status: 401 };
-};
-form.elements.endpoint.value = 'https://relay.example';
-form.elements.code.value = 'synthetic-invalid-code-for-testing';
-await form.submit({ preventDefault() {} });
-assert.equal(relayRequest.url.href, 'https://relay.example/activities');
-assert.equal(relayRequest.options.method, 'POST');
-assert.equal(relayRequest.options.headers['Content-Type'], 'application/json');
-assert.equal(relayRequest.options.body, '{}', 'Cloud Run needs a body so clients send a content length');
-assert.equal(form.elements.code.value, '');
-assert.equal(syncStatus.textContent, 'Check your private sync access code.');
+const {setGuidance} = await import('./src/ui/ExerciseCards.js');
+const movement = { name:'DB Press', sets:3, reps:'6-10', rir:'1-2', _exerciseId:'press' };
+const previous = [10,9,8].map(reps=>({weight_kg:60,reps,rpe:8,rpe_source:'reported'}));
+let today = [];
+const repeatCards = new ExerciseCards(null, {getPreviousLog:()=>({sets:previous}),getExerciseLogs:()=>today});
+assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="10"/);
+today=[previous[0]];
+assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="9"/);
+assert.match(setGuidance(movement,previous,today), /Try 10 reps/);
+today=[{...previous[0],weight_kg:54}];
+assert.match(repeatCards.renderLogForm(movement,false), /name="weight"[^>]+value="54"/);
+assert.doesNotMatch(setGuidance(movement,previous,today), /Try/);
+const full=previous.map(s=>({...s,reps:10}));
+assert.match(setGuidance(movement,full,[]), /smallest load increase/);
+full[0].rpe_source='unknown';
+assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);

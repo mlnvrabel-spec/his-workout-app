@@ -1,0 +1,113 @@
+import { addDays } from '../core/TrainingSchedule.js';
+import { muscleVolume, checkedByMuscle } from '../core/TrainingStats.js';
+
+const key = 'hv3_overview_v1';
+const names = ['Next workout','Frequency','Training days','Muscle volume','Norwegian 4×4'];
+const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const dateLabel = date => new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+const label = (title, hint) => `<span><b>${escape(title)}</b><small>${escape(hint)}</small></span>`;
+const tile = (action,html,style='') => `<button class="ov-tile ${style}" data-action="${action}">${html}</button>`;
+
+export class Overview {
+    constructor(root,engine,agenda) {
+        Object.assign(this,{root,engine,agenda,index:0});
+        const prefs = engine.storage.getLightState(key);
+        const ids = names.map((_,i)=>i);
+        this.order = Array.isArray(prefs?.order) && prefs.order.length===ids.length && ids.every(i=>prefs.order.includes(i)) ? prefs.order : ids;
+        this.hidden = new Set(ids.filter(i=>prefs?.hidden?.includes?.(i)));
+        this.stack = prefs?.stack === true;
+        root.addEventListener('click', event=>{
+            const button=event.target.closest('[data-action]');
+            if(button)this.act(button.dataset.action);
+        });
+    }
+
+    act(action) {
+        const [type,id] = action.split(':');
+        const i=Number(id);
+        if(type==='resume') this.agenda.dispatchEvent(new CustomEvent('agenda:open-workout',{detail:{day:this.engine.state.activeDay}}));
+        if(type==='agenda') document.getElementById('agenda-home-btn').click();
+        if(type==='history') document.getElementById('history-btn').click();
+        if(type==='date') this.root.querySelector('.ov-date').textContent=this.dates[i];
+        if(type==='step'){
+            this.index=(this.index+i+this.track.children.length)%this.track.children.length;
+            this.restore();
+        }
+        if(type==='edit'){
+            this.editing=!this.editing;
+            this.render();
+            this.root.querySelector('[data-action=edit]').focus({preventScroll:true});
+        }
+        if(['hide','up','down','size'].includes(type)){
+            if(type==='hide') this.hidden.has(i)?this.hidden.delete(i):this.hidden.add(i);
+            if(type==='size')this.stack=!this.stack;
+            if(type==='up'||type==='down'){
+                const pos=this.order.indexOf(i);
+                this.order.splice(pos+(type==='up'?-1:1),0,this.order.splice(pos,1)[0]);
+            }
+            const ok=this.engine.storage.setLightState(key,{order:this.order,hidden:[...this.hidden],stack:this.stack});
+            this.render();
+            if(!ok)this.root.querySelector('output').textContent='Layout changed for this session only.';
+            this.root.querySelector(`[data-action="${action}"]`)?.focus({preventScroll:true});
+        }
+    }
+
+    restore(){
+        if(this.track?.clientWidth)this.track.scrollLeft=this.index*this.track.clientWidth;
+    }
+
+    render(){
+        const {engine,root}=this;
+        if(!engine.protocolData?.length || !engine.state.schedule)return;
+        if(this.editing){
+            root.innerHTML='<button data-action="edit">Done</button><output></output>'+this.order.map((id,i)=>
+                `<section class="ov-tile"><b>${names[id]}</b><div>
+                <button data-action="hide:${id}">${this.hidden.has(id)?'Show':'Hide'}</button>
+                ${id===1?`<button data-action="size:1">${this.stack?'Pair':'Stack'}</button>`:''}
+                <button aria-label="Move ${names[id]} up" data-action="up:${id}" ${i?'':'disabled'}>↑</button>
+                <button aria-label="Move ${names[id]} down" data-action="down:${id}" ${i===names.length-1?'disabled':''}>↓</button></div></section>`).join('');
+            return;
+        }
+        const today=engine.storage.getDateKey();
+        const view=engine.getScheduleView(addDays(today,-27));
+        const active=engine.state.activeDay;
+        const {completed,total}=engine.getCompletionSummary(active);
+        const recent=view.averages[1];
+        const stats={logs:engine.logs,workouts:engine.summaries};
+        const checked=checkedByMuscle(stats,engine.exerciseLibrary,today,28);
+        const sets=muscleVolume(stats,engine.exerciseLibrary,today,28);
+        const muscles=[...new Set(['chest',...sets.map(r=>r.muscle),...checked.map(r=>r.muscle),
+            ...Object.values(engine.exerciseLibrary).map(e=>e.sequencing?.primary).filter(Boolean)])];
+        const slides=muscles.map(m=>{
+            const row=sets.find(r=>r.muscle===m);
+            const checks=checked.find(r=>r.muscle===m)?.current||0;
+            const name=m.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
+            return tile('history',label(name,`Working sets · 28 days · ${checks} checked`)+`<strong>${row?.current||'—'}</strong>`);
+        });
+        const nextRun=view.entries.filter(e=>e.kind==='run'&&e.date>=today&&e.status==='planned').sort((a,b)=>a.date.localeCompare(b.date))[0];
+        const metric=(kind,title)=>tile('history',`<strong>${recent[kind].count}</strong>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
+        this.dates=[];
+        const dots=Array.from({length:28},(_,i)=>{
+            const date=addDays(today,i-27);
+            const entries=view.entries.filter(e=>e.date===date&&e.status==='completed'&&(e.kind==='gym'||e.kind==='run'||e.extraRun));
+            const gym=entries.some(e=>e.kind==='gym'),run=entries.some(e=>e.kind==='run'||e.extraRun);
+            const desc=dateLabel(date)+' · '+(entries.map(e=>e.title||e.kind).join(', ')||'No recorded session');
+            this.dates.push(desc);
+            return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i class="${gym?'gym':''} ${run?'run':''}"></i></button>`;
+        });
+        const cards=[
+            tile('resume',label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed?'Resume':'Open'} ›</b>`,'ov-next'),
+            `<div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div>`,
+            `<section class="ov-tile"><b>Training days</b><small>Last 28 days · Gym ○ · Run <em>●</em></small><div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
+            `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">‹</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">›</button></section>`,
+            tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+'›')
+        ];
+        root.innerHTML=this.order.filter(i=>!this.hidden.has(i)).map(i=>cards[i]).join('')+'<button data-action="edit">Customize Home</button>';
+        this.track=root.querySelector('.ov-track');
+        if(this.track){
+            this.index%=muscles.length;
+            this.track.onscroll=()=>{if(this.track.clientWidth)this.index=Math.round(this.track.scrollLeft/this.track.clientWidth)};
+            this.restore();
+        }
+    }
+}

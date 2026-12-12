@@ -26,3 +26,12 @@ assert.equal(calls.length, count, 'reduced motion must not start animations');
 navigation.show('unknown');
 assert.equal(body.dataset.view, 'workout');
 console.log('Navigation: independent scroll positions, explicit reset, rapid cancellation and reduced motion OK');
+
+navigation.buttons.home = button('home');
+navigation.show('home');
+assert.equal(attributes.get('home:aria-current'), 'page');
+app.scrollTop = 218;
+navigation.show('agenda');
+navigation.show('home');
+assert.equal(app.scrollTop,218);
+assert.equal(calls.length,count);

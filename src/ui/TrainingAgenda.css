@@ -326,3 +326,69 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
     :where(button):active:not(:disabled) { transform: none; }
 }
+
+.agenda-form [data-run-option] { min-height: 48px; color: var(--text1); white-space: normal; }
+.agenda-form [data-run-option]:disabled { opacity: .6; }
+
+body:not([data-view="home"]) :is(.home-identity,#overview),
+body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-agenda,.workout-session-nav,#hero-bento){display:none!important}
+.app-nav{position:relative;overflow:hidden;gap:0;border-radius:36px}
+.nav-lens{position:absolute;inset:5px auto 5px 5px;width:calc((100% - 10px)/3);pointer-events:none;border-radius:32px;background:var(--split-fill);box-shadow:inset 0 1px 1px var(--rim),0 2px 6px var(--dock-shade)}
+[data-view=agenda] .nav-lens{transform:translateX(100%)}
+[data-view=workout] .nav-lens{transform:translateX(200%)}
+.app-nav .app-nav-item{position:relative;padding:0}
+.app-nav .app-nav-item[aria-current]{background:transparent;box-shadow:none}
+@media(prefers-reduced-motion:no-preference){
+ .nav-lens{transition:transform .38s cubic-bezier(.22,.82,.22,1)}
+ .nav-lens::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--rim);opacity:0}
+ [data-view=home] .nav-lens::after{animation:squashHome .36s}
+ [data-view=agenda] .nav-lens::after{animation:squashCalendar .36s}
+ [data-view=workout] .nav-lens::after{animation:squashWorkout .36s}
+ @keyframes squashHome{42%{opacity:1;transform:scale(1.09,.86)}}
+ @keyframes squashCalendar{42%{opacity:1;transform:scale(1.09,.86)}}
+ @keyframes squashWorkout{42%{opacity:1;transform:scale(1.09,.86)}}
+}
+.card-head{gap:4px;padding-inline:6px}
+#overview{max-width:744px;padding:8px 16px 128px;margin:auto;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);color:var(--text1);font-variant-numeric:tabular-nums}
+#overview button{font:500 14px var(--font);cursor:pointer;color:inherit;min-height:44px;background:transparent;border:0;min-width:44px;padding:0}
+#overview .ov-tile{background:linear-gradient(145deg,var(--border2),transparent 90%),var(--surface);padding:16px;border-radius:21px;text-align:left;display:flex;align-items:center;justify-content:space-between;min-width:0}
+#overview .ov-next{background:linear-gradient(125deg,var(--accent-dim),transparent),var(--surface);min-height:95px}
+#overview .ov-next span b{font-size:23px}
+#overview .ov-next>b,#overview em{color:var(--split-ink);font-style:normal}
+#overview b{font:550 17px var(--font)}
+#overview small,#overview output{display:block;color:var(--text2);font:400 13px/1.5 var(--font);margin-top:4px}
+#overview strong{font:550 32px var(--font)}
+#overview .ov-metric,#overview section.ov-tile:not(.ov-volume){flex-direction:column;align-items:stretch}
+#overview .ov-metric{gap:20px}
+.ov-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ov-pair.stacked{grid-template-columns:1fr}
+#overview .stacked .ov-metric{flex-direction:row-reverse}
+.ov-dots{display:grid;grid-template-columns:repeat(7,1fr);margin:10px 0}
+#overview .ov-dots button{min-width:0;min-height:36px}
+.ov-dots i{display:block;margin:auto;width:9px;height:9px;border-radius:50%;background:var(--border2)}
+.ov-dots .gym{background:var(--text1)}
+.ov-dots .run{background:var(--accent)}
+.ov-dots .run.gym{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--text1)}
+#overview .ov-volume{padding:5px 0}
+.ov-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;flex:1}
+#overview .ov-track button{flex:0 0 100%;scroll-snap-align:start;background:none;padding:10px 0;gap:6px}
+#overview .ov-volume>button{font-size:24px;color:var(--text2)}
+#overview button:disabled{opacity:.35}
+
+.workout-session-nav{touch-action:pan-y pinch-zoom}
+.cards .card-head{gap:0;padding:13px 3px}
+.cards .card-head .ex-info{text-align:left}
+.cards .card-head .ex-meta{gap:3px 6px}
+.cards .card-head .check-wrap{width:44px;min-width:44px}
+.cards .card-head .ex-num::before{inset:0}
+.cards .card-head .ex-name{font-weight:550}
+.cards .card-head .ex-meta .pill{white-space:nowrap}
+
+.cards .swipe-bg{background:var(--accent-dim);color:var(--text1);padding:0 10px;font:500 13px var(--font);pointer-events:none}
+.cards .is-skipped .card{opacity:.68}
+.cards .is-skipped .ex-meta,.cards .is-skipped .check-wrap{display:none}
+.skip-label{display:block;color:var(--text2);font:500 13px var(--font);margin-top:5px}
+.cards .reorder-options button[hidden]{display:none}
+
+.cards .is-skipped .reorder-options button:not([data-skip]){display:none}
+.cards .card-wrapper.dragging .card{position:relative;z-index:1}

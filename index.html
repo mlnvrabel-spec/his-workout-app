@@ -26,7 +26,7 @@
     <link rel="stylesheet" href="/src/ui/TrainingAgenda.css">
 </head>
 
-<body data-theme="dark" data-view="workout">
+<body data-theme="dark" data-view="home">
     <script>
         try { document.body.dataset.theme = localStorage.getItem('hv2_theme') === 'light' ? 'light' : 'dark'; } catch {}
     </script>
@@ -37,6 +37,7 @@
     <div id="app">
         <header class="header" id="header">
             <div class="header-top">
+                <h1 class="app-title home-identity">Home</h1>
                 <h1 class="app-title agenda-identity">Calendar</h1>
                 <div class="workout-identity">
                     <h1 class="app-title" id="day-title">Workout</h1>
@@ -56,6 +57,7 @@
 
         <p id="session-feedback" class="session-feedback" role="status" hidden></p>
         <button id="app-update-btn" hidden>Update app after saving your sets</button>
+        <section id="overview" aria-label="Training overview"></section>
         <section id="training-agenda" aria-label="Training agenda"></section>
         <nav class="nav-dock workout-session-nav" id="nav-dock" aria-label="Workout sessions">
             <button type="button" class="nav-item active" data-day="0"><span class="nav-label">Push A</span></button>
@@ -71,8 +73,10 @@
     <div class="nav-wrap">
         <div class="navigation-bar">
             <nav class="app-nav" aria-label="Primary navigation">
-                <button type="button" id="workout-nav-btn" class="app-nav-item" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 8v8M17 4v16M21 8v8M7 12h10"/></svg><span>Workout</span></button>
+                <span class="nav-lens" aria-hidden="true"></span>
+                <button type="button" id="overview-btn" class="app-nav-item" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3 21 10V21H15V14H9V21H3Z"/></svg><span>Home</span></button>
                 <button type="button" id="agenda-home-btn" class="app-nav-item"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 11h18M8 15h2M14 15h2"/></svg><span>Calendar</span></button>
+                <button type="button" id="workout-nav-btn" class="app-nav-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 8v8M17 4v16M21 8v8M7 12h10"/></svg><span>Workouts</span></button>
             </nav>
             <button type="button" id="ai-fab" class="coach-launcher" aria-label="Open coaching assistant" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 9h8M8 12h5"/></svg><span>Coach</span></button>
         </div>
@@ -99,7 +103,7 @@
                     <label>Provider<select name="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select></label>
                     <label>Coach access code<input name="accessCode" type="password" required maxlength="200" autocomplete="off"></label>
                     <label>Provider API key<input name="apiKey" type="password" maxlength="1000" autocomplete="off" placeholder="Leave blank if configured on backend"></label>
-                    <p>The Coach keeps your provider API key in backend memory for the session. Your questions, exercise prescription and previous sets go to the selected AI provider.</p>
+                    <p>Enter your provider API key. The Coach keeps it in backend memory for up to seven days. Your questions, exercise prescription and previous sets go to the selected AI provider.</p>
                     <p>Only connect to a backend you trust: this address receives your access code, API key and workout context. A hosted HTTPS backend is required on your phone; one on the same site avoids third-party cookie restrictions.</p>
                     <div class="coach-connect-actions"><button type="submit">Connect</button><button type="button" id="coach-disconnect-btn">Disconnect</button></div>
                     <p id="coach-connect-feedback" role="status"></p>
@@ -129,6 +133,7 @@
         import { SettingsPanel } from '/src/ui/SettingsPanel.js';
         import { HistoryPanel } from '/src/ui/HistoryPanel.js';
         import { TrainingAgenda } from '/src/ui/TrainingAgenda.js';
+        import { Overview } from '/src/ui/Overview.js';
         import { ViewNavigation } from '/src/ui/ViewNavigation.js';
 
         const syncVisualViewportInset = () => {
@@ -189,7 +194,18 @@
             const agendaElement = document.getElementById('training-agenda');
             const agenda = new TrainingAgenda(agendaElement, engine);
             const navigation = new ViewNavigation(document.getElementById('app'), document.body, {
-                agenda: document.getElementById('agenda-home-btn'), workout: document.getElementById('workout-nav-btn')
+                home: document.getElementById('overview-btn'), agenda: document.getElementById('agenda-home-btn'), workout: document.getElementById('workout-nav-btn')
+            });
+            const overview = new Overview(document.getElementById('overview'),engine,agendaElement);
+            document.getElementById('overview-btn').onclick = () => {
+                if (document.body.dataset.view === 'home') return;
+                overview.render();
+                navigation.show('home');
+                overview.restore();
+            };
+            window.addEventListener('engine:ready', () => overview.render());
+            window.addEventListener('engine:state_updated', ({detail}) => {
+                if(document.body.dataset.view === 'home' && detail.type !== 'saving') overview.render();
             });
             const setView = (view, options) => navigation.show(view, options);
             window.addEventListener('engine:state_updated', event => {

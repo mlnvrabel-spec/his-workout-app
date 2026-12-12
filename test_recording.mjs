@@ -14,7 +14,7 @@ assert.equal(effortLabel(first), 'Effort unreported');
 assert.equal(effortLabel({ rpe: 9 }), 'RPE 9 · unverified');
 assert.equal(describeSet({ weight_kg: 20, reps: 8, rpe: 9 }), '20 kg × 8 · RPE 9 · unverified');
 assert.equal(a.getSessionStatus(), 'In progress');
-await a.logSet(exercise._exerciseId, 20, 7, 8);
+await a.logExercise(exercise.name, 20, 7, 8);
 const sent = structuredClone(a.logs.find(log => log.session_id === session));
 const second = structuredClone(a.getExerciseLogs(exercise._exerciseId)[1]);
 assert.equal(effortLabel(second), 'RPE 8 · reported');
@@ -80,3 +80,44 @@ for (const key of ['ai_key', 'coach_backend_url', 'coach_session', 'chat_history
 const privateExport = JSON.stringify(await a.exportHistory());
 assert.equal(privateExport.includes('PRIVATE-SENTINEL'), false);
 assert.equal(privateExport.includes('weight_kg'), true);
+
+const savedPress = { exercise_id:'press', session_id:'earlier', day_id:a.currentSession.day_id, sets:[{timestamp:'2026-01-01'}] };
+a.logs = [savedPress, {...savedPress, day_id:'OTHER', sets:[{timestamp:'2026-01-02'}]}];
+assert.equal(a.getPreviousLog('press',true), savedPress);
+assert.equal(a.getPreviousLog('press').day_id, 'OTHER');
+
+environment();
+const phased = await engine();
+const pull = phased.protocolData[0].exercises[0];
+for (const type of ['warmup','ramp','work','work']) assert.ok(await phased.logExercise(pull.name,20,8,null,type));
+assert.deepEqual((await engine()).getExerciseLogs(pull._exerciseId).map(s=>s.set_type),['warmup','ramp','work','work']);
+
+const ramp = phased.getExerciseLogs(pull._exerciseId)[1];
+assert.ok(await phased.editSet(pull._exerciseId,2,20,8,ramp,phased.currentSession.session_id,'work'));
+assert.equal((await engine()).getExerciseLogs(pull._exerciseId)[1].set_type,'work');
+
+environment();
+const skipping = await engine();
+assert.ok(await skipping.toggleSkip(0,1));
+assert.ok((await engine()).isSkipped(0,1));
+assert.equal(await skipping.toggleComplete('ex-0-1',0),false);
+assert.equal(skipping.busySlots(0).includes(1),false);
+assert.equal(await skipping.reorderExercise(0,1,3),false);
+assert.equal(await skipping.logSet(skipping.protocolData[0].exercises[1]._exerciseId,30,8),false);
+assert.ok(await skipping.toggleSkip(0,1));
+assert.equal(skipping.isSkipped(0,1),false);
+assert.ok(await skipping.logSet(skipping.protocolData[0].exercises[1]._exerciseId,30,8));
+assert.equal(await skipping.toggleSkip(0,1),false);
+assert.ok(await skipping.toggleSkip(0,2));
+assert.ok(await skipping.finishSession());
+const finishedSkip=(await engine()).getDaySummary(0);
+assert.deepEqual(finishedSkip.skippedSlots,[2]);
+assert.equal(finishedSkip.completedExercises,5);
+assert.equal(finishedSkip.done[0]['ex-0-2'],false);
+environment();
+const allSkipped=await engine();
+for(let i=0;i<6;i++)assert.ok(await allSkipped.toggleSkip(0,i));
+assert.equal(await allSkipped.finishSession(),false);
+assert.equal(allSkipped.summaries.length,0);
+allSkipped.storage.getDateKey=()=> '2099-01-01';
+assert.equal(allSkipped.isSkipped(0,0),false);

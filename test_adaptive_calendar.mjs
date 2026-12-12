@@ -85,3 +85,37 @@ try {
     assert.equal(on('2026-11-06')[0].title, 'Hike');
 } finally { globalThis.Date = RealDate; }
 console.log('Adaptive calendar: rolling history, run windows, recovery, user choices, card Undo and durable rollback OK');
+
+const runImport = { type:'watchRun', date:context.today, recordingId:'2345' };
+const easy = act(initial,{...runImport,extra:true});
+assert.equal(planningSummary(easy,context).lastRunDate,null);
+const gymDates = s => s.entries.filter(e=>e.kind==='gym').map(e=>e.date);
+assert.deepEqual(gymDates(easy),gymDates(initial));
+const hard = act(initial,runImport);
+assert.equal(planningSummary(hard,context).lastRunDate,context.today);
+assert.equal(gymDates(hard)[0], '2026-11-06');
+assert.throws(()=>act(hard,runImport),/already linked/);
+const unlinked=act(hard,{...runImport,unlink:true});
+assert.equal(planningSummary(unlinked,context).lastRunDate,context.today);
+const recorded=unlinked.entries.find(e=>e.kind==='run' && e.status==='completed');
+const relinked=act(unlinked,{...runImport,entryId:recorded.id});
+assert.equal(relinked.entries.filter(e=>e.kind==='run' && e.status==='completed').length,1);
+environment();
+const watched=await engine();
+const intent={...runImport,date:watched.getScheduleView().today,extra:true};
+assert.ok(await watched.applySchedule(watched.previewSchedule(intent)));
+const reloaded=await engine();
+assert.equal(reloaded.getScheduleView().averages[1].run.count,1);
+assert.ok(await reloaded.undoSchedule());
+assert.equal(reloaded.getScheduleView().averages[1].run.count,0);
+
+import { recordNamedRuns } from './src/ui/PhoneGarmin.js';
+const namedRun = { id:'988', kind:'run', started:intent.date+'T14:00:00', norwegian:true };
+const ordinary = {...namedRun, norwegian:false};
+assert.deepEqual(await recordNamedRuns(reloaded, [], [ordinary]), {recorded:0, review:0});
+assert.deepEqual(await recordNamedRuns(reloaded, [], [namedRun,{...namedRun,id:'989'}]), {recorded:0, review:2});
+assert.deepEqual(await recordNamedRuns(reloaded, [ordinary], [namedRun]), {recorded:1, review:0});
+assert.equal(reloaded.getScheduleView().planning.lastRunDate,intent.date);
+assert.ok(await reloaded.undoSchedule());
+assert.equal((await recordNamedRuns(reloaded,[namedRun],[namedRun])).recorded,0);
+assert.equal(reloaded.getScheduleView().averages[1].run.count,0);
