@@ -18,12 +18,18 @@ vm.runInNewContext(fs.readFileSync('service-worker.js', 'utf8'), {
 let pending;
 handlers.install({waitUntil:p=>pending=p}); await pending;
 assert(installed.every(r=>r.cache==='reload'));
+assert.equal(new Set(installed.map(({url}) => url)).size, installed.length, 'Precache requests must be unique');
 for (const {url} of installed) assert(fs.existsSync(url==='/'?'index.html':url.slice(1)), `Missing precache asset ${url}`);
 handlers.activate({waitUntil:p=>pending=p}); await pending;
 assert.deepEqual(deleted,['hypertrophy-v1']);
-for (const [url, mode, expected] of [['/','navigate','/index.html'],['/src/core/WorkoutEngine.js?v=old','cors','/src/core/WorkoutEngine.js']]) {
+for (const [url, mode, expected] of [['/','navigate','/index.html'],['/index.html?preview','navigate','/index.html'],['/src/core/WorkoutEngine.js?v=old','cors','/src/core/WorkoutEngine.js']]) {
     handlers.fetch({request:{url:`https://test.local${url}`,method:'GET',mode},respondWith:p=>pending=p});
     assert.equal(await pending,`current:${expected}`);
+}
+for (const path of ['/test_exercise_indicators.html', '/test_training_agenda_layout.html', '/missing']) {
+    let intercepted = false;
+    handlers.fetch({request:{url:`https://test.local${path}`,method:'GET',mode:'navigate'},respondWith:()=>intercepted=true});
+    assert.equal(intercepted, false, `Let the server handle navigation to ${path}`);
 }
 let intercepted=false;
 handlers.fetch({request:{url:'https://elsewhere.test/api',method:'GET'},respondWith:()=>intercepted=true});

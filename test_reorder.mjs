@@ -57,7 +57,7 @@ a.storage.mutateWorkout = reducer => mutate((...args) => { reducer(...args); thr
 assert.equal(await a.reorderExercise(0, 2, 0), false);
 assert.deepEqual(a.getExerciseOrder(0), original, 'Failed save leaves order intact');
 assert.equal(await a.reorderExercise(0, 2, NaN), false);
-// Bug Hub #14 / PRODUCT_SPEC §§3.1, 7: partial and counted sessions remain reorderable today.
+// Exercise order: partial and counted sessions remain reorderable today.
 environment(); a = await engine();
 await a.logSet(a.protocolData[0].exercises[0]._exerciseId, 20, 8);
 await a.finishSession();

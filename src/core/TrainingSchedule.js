@@ -168,7 +168,7 @@ function placeGyms(schedule, today, { exactId = null, exactDate = null, strict =
         const floor = latest(requested, previous && addDays(previous, 1), today);
         if (entry.id === exactId && floor !== exactDate) throw new Error('This date would put the workout before an unfinished earlier session.');
         const date = earliestDate(schedule, floor, entry.id);
-        if (pinned && date !== pinned) throw new Error(`This change conflicts with ${entry.title} fixed on ${pinned}. Move that workout first.`);
+        if (pinned && date !== pinned) throw Object.assign(new Error(`This change conflicts with ${entry.title} fixed on ${pinned}. Move that workout first.`), { code: 'FIXED_WORKOUT_CONFLICT' });
         if (date > addDays(today, MAX_FORWARD_DAYS)) throw new Error('This change moves training more than two years ahead. Change the blocking dates first.');
         if (entry.id === exactId && date !== exactDate) throw new Error(`${blockedDate(schedule, exactDate, entry.id) || 'Another session'} occupies this date. Move it first.`);
         // A started session later in the sequence is a fixed boundary for a requested move.
@@ -231,6 +231,7 @@ function runDateAvailable(schedule, date) {
 
 /** Cadence is a planning preference. Recorded history, user dates and recovery win. */
 function planTraining(schedule, context, options = {}) {
+    delete schedule.planningConflict;
     const { today } = contextValues(context);
     const preferences = schedulePreferences(schedule);
     schedule.entries = schedule.entries.filter(entry => entry.source !== 'planner' || entry.status !== 'planned');
@@ -289,7 +290,8 @@ export function planningSummary(schedule, context) {
     const latestDate = lastRun ? addDays(lastRun.date, preferences.runLatestDays) : null;
     return { ...preferences, gymAverage: recordedGymAverage(schedule, context.today), lastRunDate: lastRun?.date || null,
         nextRunDate: nextRun?.date || null, dueDate: due, latestDate, overdue: Boolean(latestDate && context.today >= latestDate),
-        conflict: Boolean(latestDate && (!nextRun || nextRun.date > latestDate)) };
+        conflict: Boolean(latestDate && (!nextRun || nextRun.date > latestDate)),
+        scheduleConflict: schedule.planningConflict || null };
 }
 
 /** Safe to call repeatedly. Input objects are never mutated. */
@@ -316,8 +318,22 @@ export function reconcileSchedule(saved, context) {
         && !protocol.some((_, day) => id === sessionId(cycleId, day) && Object.values(context.workout?.done?.[day] || {}).some(Boolean)));
     addPlannedCycles(schedule, cycleId, protocol);
     reconcileActuals(schedule, context);
-    planTraining(schedule, context);
-    return schedule;
+    // Time passing can make an already saved fixed date impossible to reach in
+    // split order. Keep the last dates (and current actuals) usable so the user
+    // can resolve it. Never adopt a partially reflowed calendar or swallow an
+    // unrelated failure. Explicit edits still use strict placement below.
+    const planned = structuredClone(schedule);
+    try {
+        planTraining(planned, context);
+        return planned;
+    } catch (error) {
+        if (error.code !== 'FIXED_WORKOUT_CONFLICT') throw error;
+        schedule.planningConflict = error.message;
+        // Newly projected cycles may not have dates yet. Defer those projections
+        // until the conflict is resolved; keep all dated and protected entries.
+        schedule.entries = schedule.entries.filter(entry => entry.date || isProtected(entry));
+        return schedule;
+    }
 }
 
 export function movableReason(entry, context) {

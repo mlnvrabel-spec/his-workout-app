@@ -19,6 +19,10 @@ try {
     assert.equal(triggerHaptic('exerciseUnchecked'), true);
     assert.deepEqual(calls, [HAPTIC_PATTERNS.exerciseChecked, HAPTIC_PATTERNS.exerciseUnchecked]);
     assert.equal(triggerHaptic('unknown'), false);
+    globalThis.navigator.vibrate = () => { throw new Error('unavailable'); };
+    assert.equal(triggerHaptic('setSaved'), false);
+    delete globalThis.navigator.vibrate;
+    assert.equal(triggerHaptic('setSaved'), false);
 } finally {
     if (originalNavigator) {
         Object.defineProperty(globalThis, 'navigator', originalNavigator);

@@ -141,7 +141,6 @@ export class SettingsPanel {
                     <div class="settings-row-info">
                         <div class="settings-row-label">Hypertrophy Protocol</div>
                         <div class="settings-row-sub">v2.1 · Dark Luxe PWA</div>
-                        <div class="settings-row-sub">Build 2026.09.10</div>
                     </div>
                 </div>
             </div>

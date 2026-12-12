@@ -8,7 +8,7 @@ const gyms = schedule => schedule.entries.filter(entry => entry.kind === 'gym').
 const gymDates = schedule => gyms(schedule).map(entry => entry.date);
 const act = (schedule, intent, current = ctx) => proposeSchedule(schedule, intent, current).schedule;
 const summary = (day, date, cycleId = 'c1') => ({ id: `${cycleId}:${day}`, cycleId, day, sessionId: date, completedAt: `${date}T18:00:00Z`, title: protocolData[day].title });
-// PRODUCT_SPEC §14: availability, recorded history, cadence and post-run recovery.
+// Plan and edit dates: availability, recorded history, cadence and post-run Recovery.
 const flexibleContext = context('2026-11-02');
 const flexible = reconcileSchedule(null, flexibleContext);
 const weekDates = schedule => gymDates(schedule).filter(date => date >= '2026-11-02' && date <= '2026-11-08');

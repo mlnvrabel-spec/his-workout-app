@@ -152,7 +152,43 @@ try {
     assert.equal(a.state.activeDay, 0);
     assert.equal(a.getScheduleView().entries.find(entry => entry.id === restoredId).status, 'started', 'Explicit training still starts the retained split');
     assert.equal(await a.undoSchedule(), false, 'Undo cannot erase progress after a deletion');
-
+    // Bug Hub #21: missed training before a fixed date must not block startup or
+    // split navigation after consecutive deletions. Use real persisted history.
+    environment();
+    now = '2026-11-15T18:00:00';
+    a = await engine();
+    await a.logSet(a.protocolData[0].exercises[0]._exerciseId, 20, 10);
+    for (let day = 0; day < 4; day++) { await a.setDay(day); await a.finishSession(); }
+    now = '2026-11-17T18:00:00';
+    await a.refresh();
+    const fixedId = `${a.cycleId}:1`;
+    assert.equal(await a.applySchedule(a.previewSchedule({ type: 'move', id: fixedId, date: '2026-11-20' })), true);
+    const consecutive = a.getScheduleView().entries.filter(entry => entry.kind === 'gym' && entry.date > '2026-11-20').slice(0, 4);
+    for (const entry of consecutive) assert.equal(await a.applySchedule(a.previewSchedule({ type: 'remove', id: entry.id })), true);
+    const preserved = structuredClone({ entries: a.state.schedule.entries, cleared: a.state.schedule.clearedDates, summaries: a.summaries, logs: a.logs, cycleId: a.cycleId });
+    const recoveryErrors = [];
+    window.addEventListener('engine:error', event => recoveryErrors.push(event.detail.message));
+    now = '2026-11-19T18:00:00';
+    for (let day = 0; day < 4; day++) assert.equal(await a.setDay(day), true, 'A saved calendar conflict must not block split selection');
+    a = await engine();
+    assert.equal(a.cycleId, preserved.cycleId, 'Reload adopts the saved cycle despite the conflict');
+    assert.equal(a.state.day, 3);
+    assert.deepEqual(recoveryErrors, [], 'Calendar conflicts are recoverable, not engine initialization errors');
+    assert.match(a.getScheduleView().planning.scheduleConflict, /Pull A fixed on 2026-11-20/);
+    assert.deepEqual(a.state.schedule.entries, preserved.entries, 'A failed reflow cannot partially move the saved calendar');
+    assert.deepEqual(a.state.schedule.clearedDates, preserved.cleared);
+    assert.deepEqual(a.summaries, preserved.summaries);
+    assert.deepEqual(a.logs, preserved.logs);
+    assert.throws(() => a.previewSchedule({ type: 'move', id: fixedId, date: '2026-11-19' }), /REST/, 'New conflicting edits are still rejected');
+    assert.equal(await a.applySchedule(a.previewSchedule({ type: 'move', id: fixedId, date: '2026-12-04' })), true, 'The fixed workout remains editable to resolve the conflict');
+    a = await engine();
+    assert.equal(a.getScheduleView().planning.scheduleConflict, null);
+    assert.equal(a.state.schedule.entries.find(entry => entry.id === fixedId).pinnedDate, '2026-12-04');
+    assert.deepEqual(a.state.schedule.clearedDates, preserved.cleared, 'Recovery preserves intentional deletions');
+    assert.ok(a.state.schedule.entries.every(entry => !preserved.cleared.includes(entry.date)));
+    assert.deepEqual(a.summaries, preserved.summaries);
+    assert.deepEqual(a.logs, preserved.logs);
+    assert.deepEqual(recoveryErrors, []);
     environment(); now = '2026-11-03T18:00:00'; a = await engine();
     const oldCycle = a.cycleId;
     const originalExercise = a.protocolData[0].exercises[1]._exerciseId;
@@ -220,5 +256,5 @@ try {
     assert.equal(await a.restartCycle(), false, 'A restart cannot displace an incompatible fixed workout date');
     assert.deepEqual(await a.exportHistory(), conflictingPin);
 
-    console.log('Scheduler transactions, deletion persistence, guarded Undo and cycle integration: OK');
+    console.log('Scheduler transactions, deletion persistence, conflict recovery, guarded Undo and cycle integration: OK');
 } finally { globalThis.Date = RealDate; }

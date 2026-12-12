@@ -68,7 +68,7 @@ recorded gym and run sessions/week over the last 14 and 28 calendar days.
 Open Coach → AI connection. Use a provider API key, not a DeepSeek account password.
 The backend supports DeepSeek (default), OpenAI and Gemini. Provider calls use the
 server; keys never enter localStorage or IndexedDB. Only the backend URL is saved.
-Phone-entered keys live in server memory for up to eight hours, with an HttpOnly
+Phone-entered keys live in server memory for up to seven days, with an HttpOnly
 cookie on the phone; disconnect, expiry, eviction or a server restart removes access.
 This deliberately requires reconnection rather than storing permanent credentials.
 

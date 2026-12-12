@@ -698,6 +698,9 @@ export class WorkoutEngine {
                     const changes = typeof changeResult === 'object' && changeResult !== null ? changeResult : {};
                     const reconciled = this._reconcileCompletion(workout, summaries);
                     this._reconcileSchedule(workout, summaries, logs);
+                    if (type === 'cycle_restarted' && workout.schedule.planningConflict) {
+                        throw new Error(workout.schedule.planningConflict);
+                    }
                     return { workout, summaries, logs, changed: Boolean(changeResult), ...restored, ...changes, ...reconciled };
                 });
                 this._adopt(result.workout, result.summaries, result.logs);

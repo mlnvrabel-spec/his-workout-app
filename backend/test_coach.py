@@ -46,6 +46,8 @@ def run():
             assert response.status_code == 200, response.text
             cookies = response.headers.get_list("set-cookie")[-1].lower()
             assert "httponly" in cookies and "secure" in cookies and "samesite=none" in cookies
+            assert response.json()["expires_in"] == 7 * 24 * 60 * 60
+            assert "max-age=604800" in cookies
             assert "test-only-provider-key" not in response.text
             assert client.get("/api/ai/session").json()["connected"]
             assert next(iter(sessions.sessions.values()))["timer"].is_alive(), "Unused sessions must also expire automatically"

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bug Hub 21 — synthetic calendar recovery</title>
+<body>
+<script type="module">
+// Local-only fixture: actual components, a dedicated IndexedDB database, no
+// Garmin/Coach connections, no service-worker registration or real user data.
+const params = new URLSearchParams(location.search);
+const width = params.get('width') === '1280' ? 1280 : 390;
+if (!params.has('frame')) {
+    document.body.style.cssText = 'font:16px system-ui;margin:16px';
+    document.body.innerHTML = `<h1>Bug Hub 21 — synthetic calendar recovery</h1>
+        <p>Isolated synthetic history. <a href="?width=390">390px</a> · <a href="?width=1280">1280px</a></p>
+        <p id="result" role="status">Loading…</p><button id="reload">Reload preview</button>
+        <iframe title="Isolated workout preview" style="display:block;margin-top:12px;width:${width}px;height:844px;border:1px solid #888" src="?frame=1&width=${width}"></iframe>`;
+    const frame = document.querySelector('iframe');
+    document.querySelector('#reload').onclick = () => frame.contentWindow.location.reload();
+    window.addEventListener('message', event => {
+        if (event.origin === location.origin && event.source === frame.contentWindow) document.querySelector('#result').textContent = event.data;
+    });
+} else {
+    const report = message => parent.postMessage(message, location.origin);
+    const errors = [];
+    for (const type of ['error', 'unhandledrejection', 'engine:error']) window.addEventListener(type, event => {
+        errors.push(event.detail?.message || event.message || String(event.reason));
+        report(`FAIL: ${errors.join('; ')}`);
+    });
+    try {
+        const nativeIDB = window.indexedDB;
+        Object.defineProperty(window, 'indexedDB', { value: {
+            open: (_name, version) => nativeIDB.open(`BugHub21Synthetic-${width}`, version)
+        } });
+        const light = new Map();
+        Object.defineProperty(window, 'localStorage', { value: {
+            getItem: key => light.get(key) ?? null,
+            setItem: (key, value) => light.set(key, String(value)),
+            removeItem: key => light.delete(key)
+        } });
+        Object.defineProperty(window, 'BroadcastChannel', { value: undefined });
+        const RealDate = Date;
+        let now = '2026-11-19T18:00:00';
+        window.Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [now])); }
+            static now() { return new RealDate(now).getTime(); }
+        };
+        const { WorkoutEngine } = await import('./src/core/WorkoutEngine.js');
+        const { Kai } = await import('./src/ui/Kai.js');
+        const { TrainingAgenda } = await import('./src/ui/TrainingAgenda.js');
+        const { ViewNavigation } = await import('./src/ui/ViewNavigation.js');
+        const { HistoryPanel } = await import('./src/ui/HistoryPanel.js');
+        const engine = new WorkoutEngine();
+        const saved = await engine.storage.loadActiveWorkout();
+        if (!saved) now = '2026-11-15T18:00:00';
+        await engine.init();
+        const assert = (condition, message) => { if (!condition) throw new Error(message); };
+        assert(engine.cycleId, 'Engine startup must adopt saved training');
+        if (!saved) {
+            assert(await engine.logSet(engine.protocolData[0].exercises[0]._exerciseId, 20, 10), 'Seed set failed');
+            for (let day = 0; day < 4; day++) { await engine.setDay(day); await engine.finishSession(); }
+            now = '2026-11-17T18:00:00';
+            await engine.refresh();
+            const fixedId = `${engine.cycleId}:1`;
+            assert(await engine.applySchedule(engine.previewSchedule({ type: 'move', id: fixedId, date: '2026-11-20' })), 'Seed move failed');
+            const consecutive = engine.getScheduleView().entries.filter(entry => entry.kind === 'gym' && entry.date > '2026-11-20').slice(0, 4);
+            for (const entry of consecutive) assert(await engine.applySchedule(engine.previewSchedule({ type: 'remove', id: entry.id })), 'Seed deletion failed');
+            await engine.storage.mutateWorkout((workout, summaries, logs) => {
+                workout.bugHub21Fixture = { summaries: structuredClone(summaries), logs: structuredClone(logs), cleared: [...workout.schedule.clearedDates] };
+                return { workout, summaries, logs };
+            });
+        }
+        now = '2026-11-19T18:00:00';
+        await engine.refresh();
+        const source = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
+        source.querySelectorAll('script').forEach(script => script.remove());
+        document.body.replaceChildren(...source.body.childNodes);
+        document.body.dataset.theme = 'dark';
+        document.body.dataset.view = 'workout';
+        for (const href of ['/src/ui/Elena.css', '/src/ui/TrainingAgenda.css']) {
+            const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = href; document.head.append(link);
+        }
+        new HistoryPanel(engine);
+        new Kai(engine, { toggle() {} });
+        const agenda = new TrainingAgenda(document.querySelector('#training-agenda'), engine);
+        const navigation = new ViewNavigation(document.querySelector('#app'), document.body, {
+            agenda: document.querySelector('#agenda-home-btn'), workout: document.querySelector('#workout-nav-btn')
+        });
+        document.querySelector('#agenda-home-btn').onclick = () => { navigation.show('agenda'); agenda.render(); };
+        document.querySelector('#workout-nav-btn').onclick = () => navigation.show('workout');
+        document.querySelector('#training-agenda').addEventListener('agenda:open-workout', async event => {
+            if (event.detail.cycleId !== engine.cycleId) return;
+            if (await engine.setDay(event.detail.day)) navigation.show('workout', { reset: true });
+        });
+        const check = () => {
+            const original = engine.state.bugHub21Fixture;
+            assert(JSON.stringify(engine.summaries) === JSON.stringify(original.summaries), 'History changed');
+            assert(JSON.stringify(engine.logs) === JSON.stringify(original.logs), 'Saved sets changed');
+            assert(JSON.stringify(engine.state.schedule.clearedDates) === JSON.stringify(original.cleared), 'Cleared dates changed');
+            assert(document.querySelectorAll('#cards .card').length > 0, 'Workout cards missing');
+            assert(!errors.length, 'Unexpected browser/engine errors');
+            const conflict = engine.getScheduleView().planning.scheduleConflict;
+            assert(!conflict || document.querySelector('#training-agenda [role="status"]').textContent.includes('Calendar needs attention'), 'Conflict message missing');
+            report(`PASS: ${width}px; ${engine.protocolData[engine.state.day].title}; 4 summaries, saved set and 4 cleared dates preserved; ${conflict ? 'conflict visible, controls usable' : 'conflict resolved'}; no captured errors.`);
+        };
+        window.addEventListener('engine:state_updated', () => { try { check(); } catch (error) { report(`FAIL: ${error.message}`); } });
+        await engine.refresh();
+        for (const path of ['/public/manifest.json', '/service-worker.js']) assert((await fetch(path)).ok, `${path} failed to load`);
+        await document.fonts.ready;
+        check();
+    } catch (error) { report(`FAIL: ${error.message}`); }
+}
+</script>
+</body>
+</html>

@@ -124,6 +124,19 @@ try {
     assert.doesNotMatch(calendar.element.innerHTML, /agenda-today|agenda-add|>Nothing recorded</);
     assert.equal((calendar.element.innerHTML.match(/data-agenda-action="add" data-date="2026-11-03"/g) || []).length, 1, 'The date has one Add action');
     assert.doesNotMatch(calendar.element.innerHTML, /data-agenda-action="undo"/, 'Unavailable Undo does not occupy the toolbar');
+    const normalCalendar = calendar.engine.getScheduleView;
+    calendar.engine.getScheduleView = () => ({ ...normalCalendar(), planning: {
+        gymTargetPerWeek: 3.5, runTargetDays: 7, runLatestDays: 10,
+        scheduleConflict: 'This change conflicts with <Pull A> fixed on 2026-11-20. Move that workout first.'
+    } });
+    calendar.render();
+    assert.match(calendar.element.innerHTML, /role="status"><strong>Calendar needs attention/);
+    assert.match(calendar.element.innerHTML, /&lt;Pull A&gt; fixed on 2026-11-20/);
+    assert.match(calendar.element.innerHTML, /Saved dates are kept until this conflict is resolved/);
+    assert.match(calendar.element.innerHTML, /data-agenda-action="details"/, 'Conflict recovery keeps calendar actions available');
+    calendar.engine.getScheduleView = normalCalendar;
+    calendar.render();
+    assert.doesNotMatch(calendar.element.innerHTML, /Calendar needs attention/, 'Resolved conflict feedback disappears');
     const office = { id: 'office-1', kind: 'rest', title: 'REST', date: '2026-11-03', recurring: true, movable: false, movableReason: 'Past calendar constraints stay in history.' };
     calendar.engine.getScheduleView = () => ({ today: '2026-11-03', currentCycleId: 'c1', currentDay: 0, entries: [entry, office] });
     calendar.render();
@@ -199,7 +212,7 @@ try {
     calendar.engine.garminWorkoutLinks = { '1234': 'split:3' };
     calendar.render();
     assert.match(calendar.element.innerHTML, /Pull B.*Split selected/s, 'A manually chosen split takes precedence');
-    // PRODUCT_SPEC §8.1: earlier dates can expand repeatedly and return to the recent range.
+    // Agenda: earlier dates can expand repeatedly and return to the recent range.
     const range = Object.create(TrainingAgenda.prototype);
     const rangeButtons = Object.fromEntries(['earlier', 'hide-earlier', 'later', 'hide-later'].map(action => [action, {
         dataset: { agendaAction: action }, focus() { document.activeElement = this; }

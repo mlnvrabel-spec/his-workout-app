@@ -1,4 +1,4 @@
-"""Short-lived, per-browser AI credentials. Nothing is written to disk or logs."""
+"""Time-limited, per-browser AI credentials kept in backend memory."""
 from collections import OrderedDict
 from hashlib import sha256
 import os
@@ -29,7 +29,7 @@ async def private_coach_responses(request, call_next):
     return response
 
 COOKIE = "coach_session"
-TTL = 8 * 60 * 60
+TTL = 7 * 24 * 60 * 60
 sessions = OrderedDict()
 attempts = OrderedDict()
 session_lock = RLock()

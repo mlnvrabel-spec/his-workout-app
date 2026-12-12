@@ -146,3 +146,38 @@ const storage = new StorageManager();
 assert.deepEqual(storage.getWeeklyStats(new Date('2026-08-13T12:00:00')).days.map(d=>d.completed), [true,true,false,true,false,false,true]);
 assert.equal(storage.getWeekStart(new Date('2026-08-16T12:00:00')), '2026-08-10');
 console.log('Core transactions, undo, cycles, concurrent windows, logging: OK');
+
+// Bug Hub #19: manual start and cycle rollover follow the last finished workout.
+{
+
+environment();
+let app = await engine();
+const oldCycle = app.cycleId;
+for (const day of [2, 3, 0, 1]) {
+    await app.setDay(day);
+    assert.equal(await app.finishSession(), true);
+}
+assert.equal(app.state.activeDay, 2, 'Pull A must be followed by Push B');
+assert.deepEqual(app.state.completedDays, {}, 'The new cycle has no finish marks');
+assert.equal(app.summaries.filter(s => s.cycleId === oldCycle).length, 4);
+app = await engine();
+assert.equal(app.state.activeDay, 2, 'Successor survives reload');
+assert.equal(app.summaries.filter(s => s.cycleId === oldCycle).length, 4);
+assert.equal(app.getScheduleView().entries.find(e => e.kind === 'gym' && e.status === 'planned').day, 2);
+const planned = app.getScheduleView().entries.find(e => e.kind === 'gym' && e.status === 'planned');
+let moved = false;
+for (let offset = 14; offset < 35 && !moved; offset++) {
+    const date = new Date(`${app.storage.getDateKey()}T12:00:00`);
+    date.setDate(date.getDate() + offset);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    try { moved = await app.applySchedule(app.previewSchedule({ type: 'move', id: planned.id, date: key })); } catch {}
+}
+assert.equal(moved, true, 'A manual schedule move remains available');
+const movedDate = app.state.schedule.entries.find(e => e.id === planned.id).date;
+await app.setDay(0);
+assert.equal(app.state.day, 0, 'Manual workout selection remains available');
+app = await engine();
+assert.equal(app.state.schedule.entries.find(e => e.id === planned.id).date, movedDate, 'Manual schedule move survives reload');
+assert.equal(app.state.day, 0, 'Manual workout selection survives reload');
+assert.equal(app.state.activeDay, 2);
+}
