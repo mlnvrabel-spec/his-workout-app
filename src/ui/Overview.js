@@ -27,6 +27,11 @@ export class Overview {
         const i=Number(id);
         if(type==='resume') this.agenda.dispatchEvent(new CustomEvent('agenda:open-workout',{detail:{day:this.engine.state.activeDay}}));
         if(type==='agenda') document.getElementById('agenda-home-btn').click();
+        if(type==='period'){
+            this.shortWindow=!this.shortWindow;
+            this.render();
+            this.root.querySelector('[data-action=period]').focus({preventScroll:true});
+        }
         if(type==='history') document.getElementById('history-btn').click();
         if(type==='date') this.root.querySelector('.ov-date').textContent=this.dates[i];
         if(type==='step'){
@@ -72,7 +77,7 @@ export class Overview {
         const view=engine.getScheduleView(addDays(today,-27));
         const active=engine.state.activeDay;
         const {completed,total}=engine.getCompletionSummary(active);
-        const recent=view.averages[1];
+        const recent=view.averages[this.shortWindow?0:1];
         const stats={logs:engine.logs,workouts:engine.summaries};
         const checked=checkedByMuscle(stats,engine.exerciseLibrary,today,28);
         const sets=muscleVolume(stats,engine.exerciseLibrary,today,28);
@@ -97,7 +102,7 @@ export class Overview {
         });
         const cards=[
             tile('resume',label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed?'Resume':'Open'} ›</b>`,'ov-next'),
-            `<div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div>`,
+            `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ⇄</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
             `<section class="ov-tile"><b>Training days</b><small>Last 28 days · Gym ○ · Run <em>●</em></small><div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
             `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">‹</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">›</button></section>`,
             tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+'›')

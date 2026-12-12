@@ -117,14 +117,18 @@ export class ExerciseCards {
                     </button>
                     <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" /></svg></span></button>
                 </div>
-                <div class="card-details"  id="details-${id}" ${isExpanded ? "" : "hidden"}><div class="details-inner">
+                <dialog class="card-details exercise-sheet" id="details-${id}" aria-label="${escapeHTML(exercise.name)}">
+                    <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">×</button></div>
+                    <div class="details-inner">
+                    <p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>
                     ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished)}
                     <details class="technique-disclosure"><summary>Technique & guidance</summary><div class="technique-content">
                     ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
                     ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
                     ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
                     </div></details>
-                </div></div>
+                    ${!finished && !skipped ? '<button class="sheet-complete" type="button">Complete exercise</button>' : ''}
+                </div></dialog>
             </div>
             ${!finished ? `<div class="reorder-options" hidden><button type="button" data-skip>${skipped ? 'Restore exercise' : 'Skip today'}</button><button type="button" class="machine-busy" data-busy hidden aria-label="Machine busy for ${escapeHTML(exercise.name)}. Find a later position">Machine busy</button><button type="button" data-move="-1" ${isDone ? 'disabled' : ''}>Move up</button><button type="button" data-move="1" ${isDone ? 'disabled' : ''}>Move down</button>${alternatives.map(option => `<button type="button" data-replace-exercise="${escapeHTML(option.id)}">Use ${escapeHTML(option.name)}</button>`).join('')}<p class="reorder-note" ${isDone ? '' : 'hidden'}>Uncheck this exercise to move it. A replacement starts unchecked.</p></div>` : ''}`;
 
@@ -143,6 +147,17 @@ export class ExerciseCards {
     }
 
     bindCardInteractions(cardWrap, onToggleCard, onCloseCard) {
+        const sheet = cardWrap.querySelector('.exercise-sheet');
+        sheet.addEventListener('pointerdown', event => event.stopPropagation());
+        sheet.addEventListener('cancel', event => { event.preventDefault(); onToggleCard(cardWrap); });
+        sheet.addEventListener('click', event => {
+            if (event.target.closest('[data-sheet-close]') || (event.target === sheet && (event.clientY < sheet.getBoundingClientRect().top || event.clientX < sheet.getBoundingClientRect().left || event.clientX > sheet.getBoundingClientRect().right))) {
+                onToggleCard(cardWrap);
+            } else if (event.target.closest('.sheet-complete')) {
+                onToggleCard(cardWrap);
+                cardWrap.querySelector('.check-wrap').click();
+            }
+        });
         const cardHead = cardWrap.querySelector('.card-head');
         cardHead.addEventListener('click', event => {
             if (event.target.closest('.check-wrap, .machine-busy, .reorder-handle, .reorder-options')) return;

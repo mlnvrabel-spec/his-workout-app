@@ -179,6 +179,8 @@ export class Kai {
         if (!state) return;
         this.els.cards?.classList.remove('just-finished');
 
+        const previousSheet = this.els.cards?.querySelector?.('.exercise-sheet[open]');
+        const savedTop = previousSheet?.scrollTop || 0;
         const focused = document.activeElement;
         const focusedForm = focused?.closest?.('.set-form');
         const focusName = focusedForm && this.renderedCycle === this.engine.cycleId && this.renderedDay === state.day
@@ -222,6 +224,12 @@ export class Kai {
             const draft = this.drafts.get(`${this.engine.cycleId}:${this.engine.state.day}:${form.dataset.exercise}:${form.dataset.next}`);
             if (draft) { form.elements.weight.value = draft.weight; form.elements.reps.value = draft.reps; form.elements.rir.value = draft.rir; form.elements.phase.value = draft.phase; updatePhase(form, this.engine, false); }
         }
+        if (previousSheet && this.expandedCardId) {
+            document.getElementById(this.expandedCardId)?.querySelector('.exercise-sheet')?.classList.add('restored');
+            this.syncExpandedCards();
+            const sheet = this.els.cards.querySelector('.exercise-sheet[open]');
+            if (sheet) sheet.scrollTop = savedTop;
+        }
         this.updateNavState(state.day);
         if (focusName) {
             const form = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === focusName.exercise);
@@ -237,7 +245,7 @@ export class Kai {
         if (!wasActive) {
             card.classList.add('active');
             this.syncExpandedCards();
-            this.scrollCardToTop(card);
+
             if (!this.engine.isDaySealed() && this.chat && !card.querySelector('.coach-cue')) {
                 const exercise = this.engine.protocolData[this.engine.state.day].exercises[Number(card.dataset.idx)];
                 const cue = document.createElement('p');
@@ -251,7 +259,7 @@ export class Kai {
     }
 
     closeExpandedCard(card, event) {
-        if (!card.classList.contains('active') || event.target.closest('.card-head, input, button, summary, details, .set-logging, .check-wrap')) return;
+        if (!card.classList.contains('active') || event.target.closest('.exercise-sheet, .card-head, input, button, summary, details, .set-logging, .check-wrap')) return;
         this.expandedCardId = null;
         card.classList.remove('active');
         this.syncExpandedCards();
@@ -263,7 +271,12 @@ export class Kai {
             card.classList.toggle('active', expanded);
             card.querySelector('.ex-info')?.setAttribute('aria-expanded', String(expanded));
             const details = card.querySelector('.card-details');
-            if (details) details.hidden = !expanded;
+            if (expanded && details && !details.open) details.showModal();
+            if (!expanded) details?.classList.remove('restored');
+            if (!expanded && details?.open) {
+                details.close();
+                card.querySelector('.ex-info')?.focus({preventScroll:true});
+            }
         });
     }
 
@@ -363,7 +376,14 @@ export class Kai {
         // 1. Click Handling
         this.els.cards.addEventListener('click', async (e) => {
             const edit = e.target.closest('[data-edit-set]');
-            if (edit) { this.setEditor.open(edit.dataset.exercise, Number(edit.dataset.editSet)); return; }
+            if (edit) {
+                const card = edit.closest('.card-wrapper');
+                this.toggleCard(card);
+                this.setEditor.onReturn = () => {
+                    const current = document.getElementById(card.id);
+                    if (current?.dataset.exname === card.dataset.exname) this.toggleCard(current);
+                };
+                this.setEditor.open(edit.dataset.exercise, Number(edit.dataset.editSet)); return; }
             const replacement = e.target.closest('[data-replace-exercise]');
             if (replacement) {
                 const wrap = replacement.closest('.card-wrapper');

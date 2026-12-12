@@ -72,10 +72,10 @@ if (!new URLSearchParams(location.search).has('width')) {
             assert(control.getAttribute('aria-label'), 'Missing accessible name');
             assert(box.right <= innerWidth && box.left >= 0, 'Control overflows viewport');
         }
-        const add = day.querySelector('.agenda-day-add');
+        assert(!day.querySelector('.agenda-day-add'), 'Unexpected per-day add button');
         for (const entry of day.querySelectorAll('.agenda-entry')) {
             const title = entry.querySelector('.agenda-entry-title');
-            assert(rect(title).right <= rect(add).left, 'Activity overlaps Add');
+            assert(rect(title).right <= rect(day).right, 'Activity overflows day');
             assert(title.scrollWidth <= title.clientWidth + 1, 'Activity text overflows');
         }
     }

@@ -167,10 +167,10 @@ try {
     const averages = [2, 4].map(weeks => ({ weeks, gym: { count: 7, perWeek: 7 / weeks }, run: { count: 1, perWeek: 1 / weeks } }));
     calendar.engine.getScheduleView = () => ({ today: '2026-11-03', currentCycleId: 'c1', currentDay: 0, entries: [entry], averages, canUndo: true });
     calendar.render();
-    assert.match(calendar.element.innerHTML, /<section class="agenda-averages"/);
+    assert.doesNotMatch(calendar.element.innerHTML, /agenda-averages|agenda-day-add|Sessions \/ week/);
     assert.doesNotMatch(calendar.element.innerHTML, /data-agenda-action="undo"/);
     assert.doesNotMatch(calendar.element.innerHTML, /<details|<summary/);
-    assert.match(calendar.element.innerHTML, />3.5<.*>1.8</s);
+    assert.doesNotMatch(calendar.element.innerHTML, /agenda-overview/);
     calendar.engine.garminActivities = [
         { kind: 'run', started: '2026-11-03T23:45:00-05:00' },
         { id: '1234', kind: 'strength', started: '2026-11-03T18:30:00+01:00' }
@@ -179,7 +179,7 @@ try {
     calendar.engine.getGarminWorkoutMatches = WorkoutEngine.prototype.getGarminWorkoutMatches;
     calendar.render();
     calendar.render();
-    const recordedDay = calendar.element.innerHTML.split('<section class="agenda-day ')
+    const recordedDay = calendar.element.innerHTML.split('<section class="agenda-day ').slice(1)
         .find(section => section.includes('data-date="2026-11-03"'));
     assert.match(recordedDay, /Garmin run.*23:45<\/time>/s, 'Use the watch-local day and time');
     assert.match(recordedDay, /Push A/, 'Keep the existing session on the same day');

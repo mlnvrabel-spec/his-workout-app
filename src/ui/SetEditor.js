@@ -65,5 +65,8 @@ export class SetEditor {
         const editButton = [...document.querySelectorAll('[data-edit-set]')]
             .find(button => button.dataset.exercise === this.edit?.exerciseId && Number(button.dataset.editSet) === this.edit?.original.set_number);
         editButton?.focus({ preventScroll: true });
+        const restore = this.onReturn;
+        this.onReturn = null;
+        restore?.();
     }
 }

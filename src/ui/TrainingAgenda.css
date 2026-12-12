@@ -392,3 +392,41 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 
 .cards .is-skipped .reorder-options button:not([data-skip]){display:none}
 .cards .card-wrapper.dragging .card{position:relative;z-index:1}
+
+/* Leave a single clearance for the floating navigation. */
+body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+#overview{padding-bottom:0}
+#training-agenda .agenda-day-content{padding-right:0}
+#training-agenda .agenda-toolbar{gap:4px;flex-wrap:wrap}
+.cards dialog.exercise-sheet:not([open]){display:none!important}
+.cards .card-wrapper dialog.exercise-sheet[open]{
+  position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,560px);max-width:100%;
+  height:auto;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
+  border:0;border-radius:28px 28px 0 0;background:var(--bg);color:var(--text1);
+  padding:16px 18px calc(22px + env(safe-area-inset-bottom));touch-action:pan-y;
+  text-align:left;transition:none
+}
+.exercise-sheet::backdrop{background:rgba(0,0,0,.54);backdrop-filter:blur(5px)}
+.exercise-sheet .sheet-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sheet-heading h2{font:550 22px/1.2 var(--font);letter-spacing:-.03em}
+.sheet-heading button,.sheet-complete{border:0;background:var(--surface);color:var(--text1);min-height:44px;border-radius:24px;font:500 16px var(--font);cursor:pointer}
+.sheet-heading button{flex:0 0 44px;font-size:23px}
+.sheet-plan{color:var(--text2);font:400 14px/1.5 var(--font)}
+.sheet-complete{width:100%;margin-top:16px;color:var(--split-ink);background:var(--accent-dim)}
+.cards .exercise-sheet .details-inner{opacity:1;transform:none;padding:6px 0;transition:none}
+.exercise-sheet .set-logging{display:flex;flex-direction:column}
+.exercise-sheet .set-form{order:-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.exercise-sheet .set-form :is(.set-phase,.save-set-btn,.set-adjust,.set-feedback){grid-column:1/-1}
+.exercise-sheet .save-set-btn{min-height:48px}
+@media(prefers-reduced-motion:no-preference){
+ .exercise-sheet[open]:not(.restored){animation:sheet-rise .24s cubic-bezier(.2,.8,.2,1)}
+}
+@keyframes sheet-rise{from{transform:translateY(60px);opacity:.2}}
+
+#overview .ov-period{color:var(--text2);font-size:13px}
+.exercise-sheet .set-form .set-feedback[hidden]{display:none}
+
+.card-wrapper.done .sheet-complete{display:none}
+.exercise-sheet [data-sheet-close]:focus-visible{outline-color:var(--split-ink)}
+.exercise-sheet .save-set-btn{border-radius:24px}
+.exercise-sheet .set-form label{min-width:0}

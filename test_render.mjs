@@ -20,6 +20,8 @@ for (let day = 0; day < workout.protocolData.length; day++) {
         workout.isDaySealed = () => finished;
         workout.protocolData[day].exercises.forEach((exercise, index) => {
             const card = cards.createCard(day, workout.protocolData[day], exercise, index, `ex-${day}-${index}`, true, false);
+            assert.match(card.innerHTML, /<dialog class="card-details exercise-sheet"/);
+            assert.match(card.innerHTML, /data-sheet-close/);
             assert.match(card.innerHTML, /aria-expanded="false"/);
             assert.match(card.innerHTML, /aria-pressed="true"/);
             assert.equal(card.innerHTML.includes('class="set-form"'), !finished);

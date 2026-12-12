@@ -71,14 +71,12 @@ export class TrainingAgenda {
             <div class="agenda-toolbar">
                 <h2>${escape(dayDate(selected).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h2>
                 <div class="agenda-calendar-actions" aria-label="Calendar actions">
+                    <button type="button" data-agenda-action="add" data-date="${selected}" aria-label="Add activity on ${escape(dateLabel(selected))}">+ ${dayDate(selected).getDate()}</button>
                     <button type="button" data-agenda-action="today">Today</button>
                     <button type="button" class="agenda-options" data-agenda-action="preferences" aria-label="Plan settings" title="Plan settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
                 </div>
             </div>
-            <div class="agenda-overview">
-            ${this.view.averages ? `<section class="agenda-averages" aria-label="Training averages"><table><caption>Sessions / week <span>Saved history only</span></caption><thead><tr><th scope="col"><span class="sr-only">Activity</span></th>${this.view.averages.map(period => `<th scope="col">${period.weeks * 7} days</th>`).join('')}</tr></thead><tbody>${[['gym', 'Gym'], ['run', 'Runs']].map(([kind, title]) => `<tr><th scope="row">${title}</th>${this.view.averages.map(period => `<td aria-label="${period[kind].count} recorded sessions over ${period.weeks * 7} days, ${period[kind].perWeek.toFixed(1)} per week">${period[kind].perWeek.toFixed(1)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>` : ''}
-            ${this.view.planning ? `<div class="agenda-planning"><p class="agenda-plan-context">Gym target (28 days): ${this.view.planning.gymTargetPerWeek} / week.</p><p class="agenda-plan-context">Run every ${this.view.planning.runTargetDays}–${this.view.planning.runLatestDays} days · Recovery the following day.${this.view.planning.nextRunDate ? ` Next: ${escape(dateLabel(this.view.planning.nextRunDate))}.` : ' Record your last run or choose a run date.'}${this.view.planning.conflict ? ' Fixed dates prevent the preferred run window.' : ''}</p></div>` : ''}
-            </div>
+            ${this.view.planning?.conflict ? '<p class="agenda-plan-context" role="status">Fixed dates prevent the preferred run window.</p>' : ''}
             ${this.view.planning?.scheduleConflict ? `<p class="agenda-plan-context" role="status"><strong>Calendar needs attention.</strong> ${escape(this.view.planning.scheduleConflict)} Saved dates are kept until this conflict is resolved.</p>` : ''}
             <p class="agenda-notice" role="status" aria-live="polite">${escape(this.notice || '')}</p>
             ${overdue.length ? `<section class="agenda-overdue" aria-label="Earlier unfinished sessions"><h3>Still to account for</h3>${overdue.map(entry => this.entryHTML(entry, true)).join('')}</section>` : ''}
@@ -94,7 +92,7 @@ export class TrainingAgenda {
                 cards.push(...unlinked.map(activity => this.garminCardHTML(activity, date, matches.get(activity.id))));
                 return `<section class="agenda-day ${date === today ? 'is-today' : ''} ${date === selected ? 'is-selected' : ''} ${date < today ? 'is-past' : ''}" data-date="${date}" aria-label="${escape(dateLabel(date))}${date === today ? ', today' : ''}">
                     <button type="button" class="agenda-date" data-agenda-action="select" data-date="${date}" aria-label="Select ${escape(dateLabel(date))}" aria-pressed="${date === selected}"><span>${date === today ? 'Today' : dayDate(date).toLocaleDateString(undefined, { weekday: 'short' })}</span><strong>${dayDate(date).getDate()}</strong><span>${dayDate(date).toLocaleDateString(undefined, { month: 'short' })}</span></button>
-                    <div class="agenda-day-content">${count ? `<div class="agenda-items ${count > 1 ? 'is-grouped' : ''}">${cards.join('')}</div>` : this.emptyDayHTML(date, today)}<button type="button" class="agenda-day-add" data-agenda-action="add" data-date="${date}" aria-label="Add activity on ${escape(dateLabel(date))}">+</button></div>
+                    <div class="agenda-day-content">${count ? `<div class="agenda-items ${count > 1 ? 'is-grouped' : ''}">${cards.join('')}</div>` : this.emptyDayHTML(date, today)}</div>
                 </section>`;
             }).join('')}</div>
             <div class="agenda-range-actions">
