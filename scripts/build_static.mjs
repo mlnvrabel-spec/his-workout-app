@@ -36,7 +36,14 @@ for (const file of [...files].sort()) {
     fingerprint.update('::');
 }
 fingerprint.update(worker);
-const cacheName = `hypertrophy-${fingerprint.digest('hex').slice(0, 12)}`;
+const buildDate = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Bratislava', dateStyle: 'medium'
+}).format(new Date());
+const version = fingerprint.update(buildDate).digest('hex').slice(0, 12);
+const cacheName = `hypertrophy-${version}`;
+const settings = path.join(output, 'src/ui/SettingsPanel.js');
+fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(
+    'data-build>Development build', `data-build>Version ${version} · Updated ${buildDate}`));
 const cacheDeclaration = worker.match(/^const CACHE_NAME = 'hypertrophy-[^']+';/m)?.[0];
 if (!cacheDeclaration) throw new Error('Missing expected service worker cache declaration');
 fs.writeFileSync(path.join(output, 'service-worker.js'),

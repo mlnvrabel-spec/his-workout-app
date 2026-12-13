@@ -48,6 +48,13 @@ export function setupPhoneGarmin(row, engine) {
     const submit = form.querySelector('[type=submit]');
     const forget = form.querySelector('[data-forget-phone]');
     const status = form.querySelector('[role=status]');
+    // Keep the reusable secret out of the DOM, including on repeat submissions.
+    function updateCodeHint() {
+        const available = accessCode && URL.parse(endpoint.value)?.origin === saved?.origin;
+        code.placeholder = available ? '********' : '';
+        code.setAttribute('aria-description', available ? 'Code available for this session. Type to replace.' : '');
+    }
+    endpoint.addEventListener('input', updateCodeHint);
     const showState = state => window.dispatchEvent(new CustomEvent('network:state_change', {
         detail: { state, personalGarmin: true }
     }));
@@ -69,11 +76,12 @@ export function setupPhoneGarmin(row, engine) {
             return;
         }
         const candidate = code.value.trim() || (saved?.origin === url.origin ? accessCode : '');
-        code.value = '';
         if (candidate.length < 32) {
-            status.textContent = 'Enter your phone sync code.';
+            status.textContent = 'Enter your full phone sync code (at least 32 characters).';
             return;
         }
+        code.value = '';
+        code.placeholder = '********';
         busy = true;
         for (const control of [endpoint, code, submit, forget]) control.disabled = true;
         status.textContent = 'Checking Garmin…';
@@ -118,6 +126,7 @@ export function setupPhoneGarmin(row, engine) {
             showState('CACHED');
         } finally {
             busy = false;
+            updateCodeHint();
             for (const control of [endpoint, code, submit, forget]) control.disabled = false;
         }
     });
@@ -131,6 +140,7 @@ export function setupPhoneGarmin(row, engine) {
         accessCode = '';
         endpoint.value = '';
         code.value = '';
+        updateCodeHint();
         engine.setGarminActivities([]);
         forget.hidden = true;
         status.textContent = 'Private connection cleared.';

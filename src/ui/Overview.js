@@ -98,12 +98,18 @@ export class Overview {
             const gym=entries.some(e=>e.kind==='gym'),run=entries.some(e=>e.kind==='run'||e.extraRun);
             const desc=dateLabel(date)+' · '+(entries.map(e=>e.title||e.kind).join(', ')||'No recorded session');
             this.dates.push(desc);
-            return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i class="${gym?'gym':''} ${run?'run':''}"></i></button>`;
+            return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i aria-hidden="true" class="ov-dot ${gym?'gym':''} ${run?'run':''}"></i></button>`;
         });
         const cards=[
             tile('resume',label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed?'Resume':'Open'} ›</b>`,'ov-next'),
             `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ⇄</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
-            `<section class="ov-tile"><b>Training days</b><small>Last 28 days · Gym ○ · Run <em>●</em></small><div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
+            `<section class="ov-tile"><b>Training days</b>
+                <small class="ov-legend">Last 28 days
+                    <span><i aria-hidden="true" class="ov-dot gym"></i>Gym</span>
+                    <span><i aria-hidden="true" class="ov-dot run"></i>Run</span>
+                    <span><i aria-hidden="true" class="ov-dot gym run"></i>Both</span>
+                </small>
+                <div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
             `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">‹</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">›</button></section>`,
             tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+'›')
         ];

@@ -20,8 +20,12 @@ body[data-view="agenda"] #app { padding-bottom: calc(94px + env(safe-area-inset-
 .header-controls .network-status { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 48px; width: 48px; height: 48px; border: 0; padding: 0; background: transparent; color: var(--text2); }
 .workout-identity { min-width: 0; }
 #workout-progress { margin: 2px 0 0; color: var(--text2); font: 450 12px/1.35 var(--font); font-variant-numeric: tabular-nums; }
-.network-dot { width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; }
-.network-status[data-state="LIVE"] .network-dot { background: currentColor; }
+.network-dot, .ov-dot, .agenda-progress-mark {
+    display: block; box-sizing: border-box; flex-shrink: 0;
+    width: 8px; height: 8px; border-radius: 50%;
+}
+.network-dot { border: 1.5px solid currentColor; }
+.network-status[data-state="LIVE"] .network-dot { color: var(--green); background: currentColor; }
 .network-status[data-state="SYNCING"] .network-dot { border-style: dashed; }
 #training-agenda button, .agenda-dialog button { min-height: 44px; border: 0; border-radius: 12px; background: var(--surface3); color: var(--text1); padding: 10px 14px; font: 500 13px var(--font); cursor: pointer; }
 #training-agenda button:disabled, .agenda-dialog button:disabled { opacity: .4; cursor: default; }
@@ -149,7 +153,7 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 #training-agenda .agenda-entry--available { background: transparent; }
 .agenda-entry--rest .agenda-entry-title { font-size: 15px; color: var(--text2); }
 .agenda-recorded-mark { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: var(--text2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.agenda-progress-mark { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.agenda-progress-mark { background: var(--accent); }
 .agenda-entry.is-recorded .agenda-entry-title { color: var(--text2); }
 #training-agenda .agenda-entry.is-moving { background: var(--accent-dim); outline: 2px solid var(--accent); outline-offset: 1px; cursor: grabbing; }
 .agenda-day.is-drop-target { background: var(--accent-glow); outline: 1px dashed var(--accent); }
@@ -354,7 +358,7 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 #overview .ov-tile{background:linear-gradient(145deg,var(--border2),transparent 90%),var(--surface);padding:16px;border-radius:21px;text-align:left;display:flex;align-items:center;justify-content:space-between;min-width:0}
 #overview .ov-next{background:linear-gradient(125deg,var(--accent-dim),transparent),var(--surface);min-height:95px}
 #overview .ov-next span b{font-size:23px}
-#overview .ov-next>b,#overview em{color:var(--split-ink);font-style:normal}
+#overview .ov-next>b{color:var(--split-ink)}
 #overview b{font:550 17px var(--font)}
 #overview small,#overview output{display:block;color:var(--text2);font:400 13px/1.5 var(--font);margin-top:4px}
 #overview strong{font:550 32px var(--font)}
@@ -365,10 +369,13 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 #overview .stacked .ov-metric{flex-direction:row-reverse}
 .ov-dots{display:grid;grid-template-columns:repeat(7,1fr);margin:10px 0}
 #overview .ov-dots button{min-width:0;min-height:36px}
-.ov-dots i{display:block;margin:auto;width:9px;height:9px;border-radius:50%;background:var(--border2)}
-.ov-dots .gym{background:var(--text1)}
-.ov-dots .run{background:var(--accent)}
-.ov-dots .run.gym{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--text1)}
+#overview .ov-legend{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap}
+.ov-legend span{display:inline-flex;align-items:center;gap:7px}
+.ov-dots i{margin:auto}
+.ov-dot{background:var(--border2)}
+.ov-dot.gym{background:var(--text1)}
+.ov-dot.run{background:var(--accent)}
+.ov-dot.run.gym{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--text1)}
 #overview .ov-volume{padding:5px 0}
 .ov-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;flex:1}
 #overview .ov-track button{flex:0 0 100%;scroll-snap-align:start;background:none;padding:10px 0;gap:6px}

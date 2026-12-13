@@ -22,6 +22,9 @@ try {
         const builtWorker = fs.readFileSync(path.join(fixture, 'dist/service-worker.js'), 'utf8');
         const name = builtWorker.match(/^const CACHE_NAME = '([^']+)';/m)?.[1];
         assert.match(name ?? '', /^hypertrophy-[a-f0-9]{12}$/);
+        const settings = fs.readFileSync(path.join(fixture, 'dist/src/ui/SettingsPanel.js'), 'utf8');
+        assert.ok(settings.includes(`Version ${name.slice('hypertrophy-'.length)} · Updated `));
+        assert.match(settings, /Updated \d{1,2} [A-Za-z]+ \d{4}</);
         return name;
     };
     const first = buildCacheName();
