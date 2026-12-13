@@ -172,8 +172,9 @@ assert.equal(scheduleEntries(pastRestOnWeeklyDay, ctx).filter(entry => entry.dat
     const edited = ['15','16'].reduce((s,d) => act(s, {type:'add',kind:'rest',date:'2026-12-' + d}, dec), released);
     const days = scheduleEntries(edited, dec).filter(e => e.date >= dec.today && e.date <= '2026-12-18');
     assert.deepEqual(days.map(e => [e.date.slice(-2),e.kind === 'gym' ? e.title : e.kind]), [
-        ['13','Push A'],['14','run'],['15','rest'],['16','rest'],['17','Pull A'],['18','Push B']
+        ['13','rest'],['14','run'],['15','rest'],['16','rest'],['17','Push A'],['18','Pull A']
     ]);
+    assert.ok(days[0].streakBreak);
     assert.ok(days[2].recovery);
     assert.ok(!edited.entries.some(e => e.kind === 'run' && e.status === 'completed'));
     assert.equal(suggestedRunDate(reconcileSchedule(edited,{...dec,today:'2026-12-14'}),{today:'2026-12-14'}),'2026-12-14');
@@ -183,7 +184,25 @@ assert.equal(scheduleEntries(pastRestOnWeeklyDay, ctx).filter(entry => entry.dat
     const repaired = reconcileSchedule(old,dec);
     assert.deepEqual(repaired.clearedDates,['2026-12-19']);
     assert.equal(suggestedRunDate(repaired,dec),'2026-12-14');
-    assert.equal(gyms(repaired).find(e=>e.id==='c1:1').date,'2026-12-17');
-    const hold = act(repaired,{type:'remove',id:'c1:1'},dec);
+    assert.equal(gyms(repaired).find(e=>e.id==='c1:0').date,'2026-12-17');
+    const hold = act(repaired,{type:'remove',id:'c1:0'},dec);
     assert.ok(reconcileSchedule(hold,dec).clearedDates.includes('2026-12-17'));
+}
+
+{
+    const open = act(null, {type:'officeDays', days:[], effectiveDate:ctx.today});
+    assert.deepEqual(gymDates(open).slice(0,5), ['2026-11-03','2026-11-04','2026-11-05','2026-11-07','2026-11-08']);
+    const hike = act(open, {type:'add',kind:'activity', demanding:true, date:'2026-11-06', title:'Hike'});
+    assert.deepEqual(gymDates(hike).slice(0,3), ['2026-11-03','2026-11-04','2026-11-07']);
+    assert.ok(scheduleEntries(hike,ctx).some(e => e.date === '2026-11-05' && e.streakBreak));
+    const easy = act(open, {type:'add',kind:'activity', demanding:false, date:'2026-11-06', title:'Walk'});
+    assert.equal(gymDates(easy)[2],'2026-11-05');
+    const fixed = act(open, {type:'add',kind:'run',date:'2026-11-06'});
+    assert.equal(gymDates(fixed)[2],'2026-11-08');
+    assert.equal(fixed.entries.find(e => e.kind === 'run' && e.source === 'manual').date,'2026-11-06');
+    assert.deepEqual(reconcileSchedule(fixed,ctx),fixed);
+    const previous = context('2026-11-03',{summaries:[1,2,3].map((day,i)=>summary(day,['2026-10-31','2026-11-01','2026-11-02'][i],'prev'))});
+    const overdue = act(null,{type:'add',kind:'run',date:'2026-10-20',performed:true},previous);
+    assert.equal(suggestedRunDate(overdue,previous),'2026-11-04');
+    assert.equal(gyms(overdue).find(e=>e.id==='c1:0').date,'2026-11-06');
 }

@@ -142,10 +142,32 @@ function addPlannedCycles(schedule, cycleId, protocol) {
     }
 }
 
-function earliestDate(schedule, requested, ignoredId) {
+// Count calendar days once, even when two sessions share a date. Unrecorded
+// past plans and easy extra runs are not evidence of demanding training.
+function demandingDays(schedule, today, fixedOnly = false) {
+    return new Set(schedule.entries.filter(entry =>
+        entry.date && (entry.date >= today || isProtected(entry)) &&
+        (entry.kind === 'run' || (entry.kind === 'activity' && entry.demanding) ||
+         (entry.kind === 'gym' && (!fixedOnly || isProtected(entry) || entry.pinnedDate === entry.date)))
+    ).map(entry => entry.date));
+}
+
+// Look ahead as well: filling a gap before a pinned workout or 4x4 can
+// create a fourth consecutive training day just as easily as appending one.
+function needsBreak(days, date) {
+    let count = 1;
+    for (const direction of [-1, 1]) {
+        for (let i = 1; i <= 3 && days.has(addDays(date, direction * i)); i++) {
+            if (++count > 3) return true;
+        }
+    }
+    return false;
+}
+
+function earliestDate(schedule, requested, ignoredId, days) {
     let date = dateKey(requested);
     for (let offset = 0; offset <= MAX_FORWARD_DAYS; offset++, date = addDays(date, 1)) {
-        if (blockedDate(schedule, date, ignoredId)) continue;
+        if (blockedDate(schedule, date, ignoredId) || (days && needsBreak(days, date))) continue;
         return date;
     }
     throw new Error('No available date within two years. Change the rest or activity dates first.');
@@ -154,6 +176,7 @@ function earliestDate(schedule, requested, ignoredId) {
 /** Reflow flexible sessions in split order; explicit dates and actual training stay fixed. */
 function placeGyms(schedule, today, { exactId = null, exactDate = null, strict = false } = {}) {
     let previous = null;
+    const days = demandingDays(schedule, today, true);
     for (const entry of gymEntries(schedule)) {
         if (isProtected(entry)) {
             // Actual history may contain legacy sessions completed out of order. Never rewrite it.
@@ -167,7 +190,8 @@ function placeGyms(schedule, today, { exactId = null, exactDate = null, strict =
         const requested = entry.id === exactId ? exactDate : pinned || latest(entry.date, today);
         const floor = latest(requested, previous && addDays(previous, 1), today);
         if (entry.id === exactId && floor !== exactDate) throw new Error('This date would put the workout before an unfinished earlier session.');
-        const date = earliestDate(schedule, floor, entry.id);
+        const date = earliestDate(schedule, floor, entry.id, pinned || entry.id === exactId ? null : days);
+        days.add(date);
         if (pinned && date !== pinned) throw Object.assign(new Error(`This change conflicts with ${entry.title} fixed on ${pinned}. Move that workout first.`), { code: 'FIXED_WORKOUT_CONFLICT' });
         if (date > addDays(today, MAX_FORWARD_DAYS)) throw new Error('This change moves training more than two years ahead. Change the blocking dates first.');
         if (entry.id === exactId && date !== exactDate) throw new Error(`${blockedDate(schedule, exactDate, entry.id) || 'Another session'} occupies this date. Move it first.`);
@@ -252,6 +276,8 @@ function planTraining(schedule, context, options = {}) {
     let ordinal = 0;
     const horizon = addDays(today, 42);
     const gymPressure = Math.max(0, preferences.gymTargetPerWeek - recordedGymAverage(schedule, today));
+    const fixedDays = demandingDays(schedule, today, true);
+    const canPlanRun = date => runDateAvailable(schedule, date) && !needsBreak(fixedDays, date);
     while (anchor ? anchor < horizon : firstTarget && firstTarget <= horizon) {
         const chosen = manual.find(entry => entry.date > anchor || (!actual && entry.date === anchor && ordinal === 0));
         if (chosen) { anchor = chosen.date; ordinal++; continue; }
@@ -260,7 +286,7 @@ function planTraining(schedule, context, options = {}) {
         if (target > horizon) break;
         const candidates = [];
         for (let date = target; date <= deadline && date <= horizon; date = addDays(date, 1)) {
-            if (!runDateAvailable(schedule, date)) continue;
+            if (!canPlanRun(date)) continue;
             // A run consumes this gym opportunity; recovery may already be a blocked day.
             const lostSlots = 1 + (blockedDate(schedule, addDays(date, 1)) ? 0 : 1);
             const delay = (new Date(`${date}T12:00:00Z`) - new Date(`${target}T12:00:00Z`)) / DAY_MS;
@@ -270,11 +296,12 @@ function planTraining(schedule, context, options = {}) {
         let date = candidates[0]?.date;
         if (!date) {
             date = addDays(deadline, 1);
-            while (date <= horizon && !runDateAvailable(schedule, date)) date = addDays(date, 1);
+            while (date <= horizon && !canPlanRun(date)) date = addDays(date, 1);
         }
         if (date > horizon) break;
         const id = `planned-run:${anchor || "first-" + start}:${ordinal++}`;
         schedule.entries.push({ id, kind: 'run', title: TITLES.run, date, originalDate: date, status: 'planned', source: 'planner', dueDate: anchor ? addDays(anchor, preferences.runTargetDays) : firstTarget, latestDate: anchor ? addDays(anchor, preferences.runLatestDays) : deadline });
+        fixedDays.add(date);
         anchor = date;
     }
     for (const entry of gymEntries(schedule)) {
@@ -351,6 +378,7 @@ export function reconcileSchedule(saved, context) {
 }
 
 export function movableReason(entry, context) {
+    if (entry.streakBreak) return 'Training here would mean more than three demanding days in a row. Move a nearby session to change this recovery day.';
     if (entry.recovery && !entry.flexibleRecovery) return 'Recovery follows its run. Change the run to change this day.';
     if (entry.status === 'completed') return 'Completed sessions stay in history.';
     if (entry.archivedByRestart) return 'Saved sets stay on this date.';
@@ -384,6 +412,21 @@ export function scheduleEntries(schedule, context) {
         const rest = entries.find(entry => entry.kind === 'rest' && entry.date === date);
         if (rest) { rest.recovery = true; rest.runId = run.id; if (run.source === 'planner' && run.status === 'planned') rest.flexibleRecovery = true; }
         else entries.push({ id: `recovery:${run.id}`, kind: 'rest', title: 'Recovery', date, status: 'planned', recovery: true, runId: run.id });
+    }
+    // Display automatic breaks without persisting an appointment or blocking edits.
+    const days = demandingDays(schedule, today);
+    const occupied = new Set(entries.map(entry => entry.date));
+    const gaps = new Set(), yesterday = addDays(today, -1);
+    for (const date of days) {
+        if (date < yesterday || date > end) continue;
+        gaps.add(addDays(date, 1));
+        gaps.add(addDays(date, -1));
+    }
+    for (const day of gaps) {
+        if (day < today || day > end || (context.since && day < context.since)) continue;
+        if (!occupied.has(day) && !schedule.clearedDates?.includes(day) && needsBreak(days, day)) {
+            entries.push({ id: 'break:' + day, kind: 'rest', title: 'Recovery', date: day, status: 'planned', recovery: true, streakBreak: true });
+        }
     }
     return entries.map(entry => ({ ...entry, movable: !movableReason(entry, context), movableReason: movableReason(entry, context), correctable: correctableGymRecord(entry, context) }))
         .sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
@@ -440,6 +483,12 @@ function activityId(schedule, kind, date) {
 function warningsFor(schedule, context) {
     const warnings = [];
     const entries = schedule.entries;
+    const days = demandingDays(schedule, context.today);
+    for (const date of days) {
+        if (date >= context.today && [1, 2, 3].every(n => days.has(addDays(date, -n)))) {
+            warnings.push('Fixed training on ' + date + ' exceeds three demanding days in a row. Move a session to make room for recovery.');
+        }
+    }
     for (const entry of entries.filter(value => isProtected(value) && value.date >= context.today && officeOn(schedule, value.date))) {
         warnings.push(`${entry.title} is already recorded or started on ${entry.date}, now a REST day. Its history stays unchanged.`);
     }
