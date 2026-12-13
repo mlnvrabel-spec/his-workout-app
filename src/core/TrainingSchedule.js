@@ -239,16 +239,24 @@ function planTraining(schedule, context, options = {}) {
         .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
     const manual = schedule.entries.filter(entry => entry.kind === 'run' && entry.status === 'planned' && entry.date >= today)
         .sort((a, b) => a.date.localeCompare(b.date));
-    // Without actual history, an explicit run is still useful; do not invent an overdue run.
+    // With no run history, offer a first run midway through the first training
+    // week. Anchor it to actual training so reloading tomorrow cannot defer it.
+    const gymDates = schedule.entries.filter(e => e.kind === 'gym' && e.status === 'completed' && e.date <= today)
+        .map(e => e.date).sort();
+    let start;
+    for (let i = 0; i < gymDates.length; i++) {
+        if (!i || gymDates[i] > addDays(gymDates[i - 1], preferences.runLatestDays)) start = gymDates[i];
+    }
+    const firstTarget = start && addDays(start, Math.ceil(preferences.runTargetDays / 2));
     let anchor = actual?.date || manual[0]?.date;
     let ordinal = 0;
     const horizon = addDays(today, 42);
     const gymPressure = Math.max(0, preferences.gymTargetPerWeek - recordedGymAverage(schedule, today));
-    while (anchor && anchor < horizon) {
+    while (anchor ? anchor < horizon : firstTarget && firstTarget <= horizon) {
         const chosen = manual.find(entry => entry.date > anchor || (!actual && entry.date === anchor && ordinal === 0));
         if (chosen) { anchor = chosen.date; ordinal++; continue; }
-        const target = latest(today, addDays(anchor, preferences.runTargetDays));
-        const deadline = latest(today, addDays(anchor, preferences.runLatestDays));
+        const target = latest(today, anchor ? addDays(anchor, preferences.runTargetDays) : firstTarget);
+        const deadline = anchor ? latest(today, addDays(anchor, preferences.runLatestDays)) : addDays(target, preferences.runLatestDays - preferences.runTargetDays);
         if (target > horizon) break;
         const candidates = [];
         for (let date = target; date <= deadline && date <= horizon; date = addDays(date, 1)) {
@@ -265,8 +273,8 @@ function planTraining(schedule, context, options = {}) {
             while (date <= horizon && !runDateAvailable(schedule, date)) date = addDays(date, 1);
         }
         if (date > horizon) break;
-        const id = `planned-run:${anchor}:${ordinal++}`;
-        schedule.entries.push({ id, kind: 'run', title: TITLES.run, date, originalDate: date, status: 'planned', source: 'planner', dueDate: addDays(anchor, preferences.runTargetDays), latestDate: addDays(anchor, preferences.runLatestDays) });
+        const id = `planned-run:${anchor || "first-" + start}:${ordinal++}`;
+        schedule.entries.push({ id, kind: 'run', title: TITLES.run, date, originalDate: date, status: 'planned', source: 'planner', dueDate: anchor ? addDays(anchor, preferences.runTargetDays) : firstTarget, latestDate: anchor ? addDays(anchor, preferences.runLatestDays) : deadline });
         anchor = date;
     }
     for (const entry of gymEntries(schedule)) {
@@ -309,6 +317,12 @@ export function reconcileSchedule(saved, context) {
     schedule.version = 2;
     schedule.preferences = schedulePreferences(schedule);
     schedule.clearedDates ||= [];
+    // Earlier versions stored a removed weekly rest as both an exception and a hold.
+    // Migrate once so a later explicit workout deletion on that date still sticks.
+    if (!schedule.restReleaseMigrated) {
+        schedule.clearedDates = schedule.clearedDates.filter(date => date < today || !schedule.officeExceptions.includes(date));
+        schedule.restReleaseMigrated = true;
+    }
     if (new Set(schedule.entries.map(entry => entry.id)).size !== schedule.entries.length) throw new Error('The calendar contains duplicate sessions. Reload before changing it.');
     if (!schedule.cycleIds.includes(cycleId)) schedule.cycleIds.push(cycleId);
     // Starting a skipped split explicitly in Workout restores its planned identity.
@@ -337,7 +351,7 @@ export function reconcileSchedule(saved, context) {
 }
 
 export function movableReason(entry, context) {
-    if (entry.recovery) return 'Recovery follows its run. Change the run to change this day.';
+    if (entry.recovery && !entry.flexibleRecovery) return 'Recovery follows its run. Change the run to change this day.';
     if (entry.status === 'completed') return 'Completed sessions stay in history.';
     if (entry.archivedByRestart) return 'Saved sets stay on this date.';
     if (entry.status === 'started') return 'This workout has started. Its checks and sets stay on this date.';
@@ -368,7 +382,7 @@ export function scheduleEntries(schedule, context) {
         const date = addDays(run.date, 1);
         if (date < today || (context.since && date < context.since) || date > end) continue;
         const rest = entries.find(entry => entry.kind === 'rest' && entry.date === date);
-        if (rest) { rest.recovery = true; rest.runId = run.id; }
+        if (rest) { rest.recovery = true; rest.runId = run.id; if (run.source === 'planner' && run.status === 'planned') rest.flexibleRecovery = true; }
         else entries.push({ id: `recovery:${run.id}`, kind: 'rest', title: 'Recovery', date, status: 'planned', recovery: true, runId: run.id });
     }
     return entries.map(entry => ({ ...entry, movable: !movableReason(entry, context), movableReason: movableReason(entry, context), correctable: correctableGymRecord(entry, context) }))
@@ -622,7 +636,7 @@ export function proposeSchedule(saved, intent, context) {
         if (!ACTIVITY_KINDS.has(intent.kind) && intent.kind !== 'gym') throw new Error('Choose an activity type.');
         const date = dateKey(intent.date);
         releaseDate(schedule, date);
-        if (intent.kind === 'run' && !intent.performed) schedule.entries = schedule.entries.filter(entry => entry.source !== 'planner' || entry.status !== 'planned');
+        if (!intent.performed) schedule.entries = schedule.entries.filter(entry => entry.source !== 'planner' || entry.status !== 'planned');
         if (intent.kind === 'gym') {
             if (intent.performed || date < today) throw new Error('Use Record workout for past gym training.');
             const next = pinNextGym(schedule, date, today);
@@ -640,10 +654,11 @@ export function proposeSchedule(saved, intent, context) {
         if (entry.date !== date || intent.performed) {
             // Free the original occurrence before checking an office destination.
             removeEntry(schedule, entry);
-            if (entry.kind === 'run') schedule.entries = schedule.entries.filter(value => value.source !== 'planner' || value.status !== 'planned');
+            schedule.entries = schedule.entries.filter(value => value.source !== 'planner' || value.status !== 'planned');
             releaseDate(schedule, date);
             const moved = { ...entry, date, source: entry.source || 'manual' };
             if (moved.source === 'planner') moved.source = 'manual';
+            delete moved.recovery; delete moved.flexibleRecovery; delete moved.runId;
             delete moved.recurring; delete moved.movable; delete moved.movableReason;
             assertDestination(schedule, moved, date, today, Boolean(intent.performed));
             if (entry.recurring) moved.id = activityId(schedule, 'rest', date);
@@ -659,7 +674,7 @@ export function proposeSchedule(saved, intent, context) {
         } else {
             removeEntry(schedule, entry);
         }
-        if (entry.date >= today && !schedule.clearedDates.includes(entry.date)) schedule.clearedDates.push(entry.date);
+        if (entry.kind !== 'rest' && entry.date >= today && !schedule.clearedDates.includes(entry.date)) schedule.clearedDates.push(entry.date);
     } else if (intent.type === 'complete') {
         const entry = resolveEntry(schedule, intent.id, context);
         if (entry.kind !== 'run' && entry.kind !== 'activity') throw new Error('Use the workout checklist to complete gym training.');

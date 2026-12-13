@@ -70,7 +70,7 @@ assert.ok(officeMoved.officeExceptions.includes('2026-11-05'));
 assert.ok(!scheduleEntries(officeMoved, ctx).some(e => e.id === 'office:2026-11-05'));
 assert.ok(scheduleEntries(officeMoved, ctx).some(e => e.id === 'office:2026-11-12'));
 const officeRemoved = act(base, { type: 'remove', id: 'office:2026-11-05' });
-assert.ok(!scheduleEntries(officeRemoved, ctx).some(e => e.date === '2026-11-05'), 'Deleted date stays available');
+assert.ok(scheduleEntries(officeRemoved, ctx).some(e => e.date === '2026-11-05' && e.kind === 'gym'), 'Released rest takes the next workout');
 const changedLater = act(base, { type: 'officeDays', days: [2, 5] }, context('2026-11-06'));
 assert.ok(scheduleEntries(changedLater, context('2026-11-06')).some(entry => entry.id === 'office:2026-11-05'), 'A future office change retains an elapsed Thursday');
 const olderRules = structuredClone(base);
@@ -163,3 +163,27 @@ const recurringPast = structuredClone(restBase);
 recurringPast.officeRules = [{ from: '2026-10-01', days: [1, 4] }];
 const pastRestOnWeeklyDay = act(recurringPast, { type: 'add', kind: 'rest', date: '2026-11-02', performed: true });
 assert.equal(scheduleEntries(pastRestOnWeeklyDay, ctx).filter(entry => entry.date === '2026-11-02').length, 1, 'Recorded rest does not duplicate the weekly constraint');
+
+// Returning to the split with no recorded 4x4 and two released recurring rests.
+{
+    const dec = context('2026-12-13', { summaries: [1,2,3].map(day => summary(day, '2026-12-' + (9 + day), 'previous')) });
+    const plan = reconcileSchedule(null, dec);
+    const released = ['14','17'].reduce((s,d) => act(s, {type:'remove', id:'office:2026-12-' + d}, dec), plan);
+    const edited = ['15','16'].reduce((s,d) => act(s, {type:'add',kind:'rest',date:'2026-12-' + d}, dec), released);
+    const days = scheduleEntries(edited, dec).filter(e => e.date >= dec.today && e.date <= '2026-12-18');
+    assert.deepEqual(days.map(e => [e.date.slice(-2),e.kind === 'gym' ? e.title : e.kind]), [
+        ['13','Push A'],['14','run'],['15','rest'],['16','rest'],['17','Pull A'],['18','Push B']
+    ]);
+    assert.ok(days[2].recovery);
+    assert.ok(!edited.entries.some(e => e.kind === 'run' && e.status === 'completed'));
+    assert.equal(suggestedRunDate(reconcileSchedule(edited,{...dec,today:'2026-12-14'}),{today:'2026-12-14'}),'2026-12-14');
+    const old = structuredClone(edited);
+    delete old.restReleaseMigrated;
+    old.clearedDates = ['2026-12-14','2026-12-17','2026-12-19'];
+    const repaired = reconcileSchedule(old,dec);
+    assert.deepEqual(repaired.clearedDates,['2026-12-19']);
+    assert.equal(suggestedRunDate(repaired,dec),'2026-12-14');
+    assert.equal(gyms(repaired).find(e=>e.id==='c1:1').date,'2026-12-17');
+    const hold = act(repaired,{type:'remove',id:'c1:1'},dec);
+    assert.ok(reconcileSchedule(hold,dec).clearedDates.includes('2026-12-17'));
+}

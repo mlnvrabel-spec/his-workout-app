@@ -430,3 +430,6 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .exercise-sheet [data-sheet-close]:focus-visible{outline-color:var(--split-ink)}
 .exercise-sheet .save-set-btn{border-radius:24px}
 .exercise-sheet .set-form label{min-width:0}
+
+/* #app already reserves the floating navigation and safe area. */
+#cards.cards{padding-bottom:0}

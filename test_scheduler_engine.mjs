@@ -50,11 +50,11 @@ try {
     const nextGym = a.getScheduleView().entries.find(value => value.kind === 'gym' && value.status === 'planned' && value.day === 1);
     assert.equal(nextGym.date, '2026-11-06');
     const release = a.previewSchedule({ type: 'remove', id: freeThursday });
-    assert.ok(!release.schedule.entries.some(entry => entry.date === '2026-11-05'), 'Deleting leaves an available date');
+    assert.ok(release.schedule.entries.some(entry => entry.date === '2026-11-05' && entry.id === nextGym.id), 'Removing Rest pulls the next workout forward');
     assert.equal(await a.applySchedule(release), true);
     a = await engine();
     assert.ok(!a.getScheduleView().entries.some(value => value.id === freeThursday));
-    assert.equal(a.getScheduleView().entries.find(value => value.id === nextGym.id).date, '2026-11-06');
+    assert.equal(a.getScheduleView().entries.find(value => value.id === nextGym.id).date, '2026-11-05');
     assert.equal(await a.undoSchedule(), true);
     assert.ok(a.getScheduleView().entries.some(value => value.id === freeThursday));
     assert.equal(a.getScheduleView().entries.find(value => value.id === nextGym.id).date, '2026-11-06');
