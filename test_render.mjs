@@ -97,3 +97,12 @@ assert.equal(root.innerHTML.match(/ui-icon icon-next/g)?.length, 4);
 assert.match(root.innerHTML,/icon-next back/);
 assert.match(root.innerHTML,/icon-gym/);
 assert.doesNotMatch(root.innerHTML,/undefined|[\u2039\u203a]/);
+
+assert.match(root.innerHTML,/ov-pages/);
+const initialView=workout.getScheduleView();
+for(const [entry,title] of [[{kind:'rest',recovery:true},'Recovery'],[{kind:'rest'},'Rest'],[{kind:'run',title:'Intervals'},'Intervals'],[null,'Available']]){
+    overview.engine=Object.create(workout);
+    overview.engine.getScheduleView=()=>({...initialView,entries:entry?[{...entry,date:workout.storage.getDateKey(),status:'planned'}]:[]});
+    overview.render();
+    assert.ok(root.innerHTML.split('</button>')[0].includes(title));
+}

@@ -1,3 +1,4 @@
+import { bindSheetDismiss } from './Modal.js';
 import { icon } from './Icons.js';
 import { nextSet, setTypes, typeOfSet, isWorking } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -149,6 +150,7 @@ export class ExerciseCards {
 
     bindCardInteractions(cardWrap, onToggleCard, onCloseCard) {
         const sheet = cardWrap.querySelector('.exercise-sheet');
+        bindSheetDismiss(sheet, () => onToggleCard(cardWrap));
         sheet.addEventListener('pointerdown', event => event.stopPropagation());
         sheet.addEventListener('cancel', event => { event.preventDefault(); onToggleCard(cardWrap); });
         sheet.addEventListener('click', event => {

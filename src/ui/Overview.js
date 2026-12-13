@@ -3,7 +3,7 @@ import { addDays } from '../core/TrainingSchedule.js';
 import { muscleVolume, checkedByMuscle } from '../core/TrainingStats.js';
 
 const key = 'hv3_overview_v1';
-const names = ['Next workout','Frequency','Training days','Muscle volume','Norwegian 4×4'];
+const names = ['Today','Frequency','Training days','Muscle volume','Norwegian 4×4'];
 const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const dateLabel = date => new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
 const label = (title, hint) => `<span><b>${escape(title)}</b><small>${escape(hint)}</small></span>`;
@@ -26,7 +26,7 @@ export class Overview {
     act(action) {
         const [type,id] = action.split(':');
         const i=Number(id);
-        if(type==='resume') this.agenda.dispatchEvent(new CustomEvent('agenda:open-workout',{detail:{day:this.engine.state.activeDay}}));
+        if(type==='resume') this.agenda.dispatchEvent(new CustomEvent('agenda:open-workout',{detail:{day:this.todayGym ?? this.engine.state.activeDay}}));
         if(type==='agenda') document.getElementById('agenda-home-btn').click();
         if(type==='period'){
             this.shortWindow=!this.shortWindow;
@@ -37,7 +37,7 @@ export class Overview {
         if(type==='date') this.root.querySelector('.ov-date').textContent=this.dates[i];
         if(type==='step'){
             this.index=(this.index+i+this.track.children.length)%this.track.children.length;
-            this.restore();
+            this.restore(true);
         }
         if(type==='edit'){
             this.editing=!this.editing;
@@ -58,8 +58,19 @@ export class Overview {
         }
     }
 
-    restore(){
-        if(this.track?.clientWidth)this.track.scrollLeft=this.index*this.track.clientWidth;
+    restore(animate=false){
+        if(!this.track?.clientWidth)return;
+        const left=this.index*this.track.clientWidth;
+        if(animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+            this.track.scrollTo({left,behavior:'smooth'});
+        else this.track.scrollLeft=left;
+        this.markPage();
+    }
+
+    markPage(){
+        const dots=this.root.querySelector('.ov-pages');
+        if(!dots)return;
+        Array.from(dots.children).forEach((dot,i)=>dot.classList.toggle('current',i===this.index));
     }
 
     render(){
@@ -76,7 +87,11 @@ export class Overview {
         }
         const today=engine.storage.getDateKey();
         const view=engine.getScheduleView(addDays(today,-27));
-        const active=engine.state.activeDay;
+        const entries=view.entries.filter(e=>e.date===today);
+        const current=entries.find(e=>e.status==='started') || entries.find(e=>e.kind!=='rest' && e.status==='planned')
+            || entries.find(e=>e.kind!=='rest') || entries[0];
+        this.todayGym=current?.kind==='gym' ? current.day : undefined;
+        const active=this.todayGym ?? engine.state.activeDay;
         const {completed,total}=engine.getCompletionSummary(active);
         const recent=view.averages[this.shortWindow?0:1];
         const stats={logs:engine.logs,workouts:engine.summaries};
@@ -102,7 +117,11 @@ export class Overview {
             return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i aria-hidden="true" class="ov-dot ${gym?'gym':''} ${run?'run':''}"></i></button>`;
         });
         const cards=[
-            tile('resume',(completed ? `<svg class="ov-progress" aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${total ? 100*completed/total : 0} 100"/></svg>` : '')+label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed===total?'Review':completed?'Resume':'Open'}${icon('next')}</b>`,'ov-next'),
+            current?.kind!=='gym' || current.status==='completed' ?
+                tile('agenda',label(current?.recovery?'Recovery':current?.kind==='rest'?'Rest':current?.title||'Available',
+                    current?.status==='completed'?'Completed today':current?.streakBreak?'Three-day training limit':current?.recovery?'Day after running':'Today')+
+                    (current?.kind==='run'?icon('run'):'')+icon('next'),'ov-next') :
+            tile('resume',(completed ? `<svg class="ov-progress" aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${total ? 100*completed/total : 0} 100"/></svg>` : '')+label(current.title || engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed===total?'Review':completed?'Resume':'Open'}${icon('next')}</b>`,'ov-next'),
             `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ${icon('swap')}</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
             `<section class="ov-tile"><b>Training days</b>
                 <small class="ov-legend">Last 28 days
@@ -111,14 +130,19 @@ export class Overview {
                     <span><i aria-hidden="true" class="ov-dot gym run"></i>Both</span>
                 </small>
                 <div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
-            `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">${icon('next','back')}</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">${icon('next')}</button></section>`,
+            `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">${icon('next','back')}</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">${icon('next')}</button><span class="ov-pages" aria-hidden="true">${slides.map((_,i)=>`<i class="${i===this.index?'current':''}"></i>`).join('')}</span></section>`,
             tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+icon('run')+icon('next'),'ov-run')
         ];
         root.innerHTML=this.order.filter(i=>!this.hidden.has(i)).map(i=>cards[i]).join('')+'<button data-action="edit">Customize Home</button>';
         this.track=root.querySelector('.ov-track');
         if(this.track){
             this.index%=muscles.length;
-            this.track.onscroll=()=>{if(this.track.clientWidth)this.index=Math.round(this.track.scrollLeft/this.track.clientWidth)};
+            const track=this.track;
+            track.onscroll=()=>{
+                if(track!==this.track || !track.clientWidth)return;
+                this.index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/track.clientWidth)));
+                this.markPage();
+            };
             this.restore();
         }
     }

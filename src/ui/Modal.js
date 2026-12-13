@@ -1,7 +1,30 @@
+// Limit dismissal to the handle area, away from form controls.
+export function bindSheetDismiss(element, close) {
+    let start;
+    element.addEventListener('touchstart', event=>{
+        start=null;
+        if(event.touches.length!==1 || event.target.closest('button,input,select,textarea,a'))return;
+        const sheet=event.target.closest('.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card');
+        if(!sheet || sheet.scrollTop>0)return;
+        const point=event.touches[0];
+        const offset=point.clientY-sheet.getBoundingClientRect().top;
+        if(offset>=0 && offset<=48)start=point;
+    },{passive:true});
+    element.addEventListener('touchcancel',()=>{start=null;});
+    element.addEventListener('touchend',event=>{
+        const from=start;
+        start=null;
+        if(!from)return;
+        const end=event.changedTouches[0];
+        if(end.clientY-from.clientY>68 && Math.abs(end.clientX-from.clientX)<48)close();
+    },{passive:true});
+}
+
 // Shared focus and visibility behavior for the existing overlay surfaces.
 export class Modal {
     constructor(element, onClose, label, onReopen = null) {
         this.element = element;
+        bindSheetDismiss(element,onClose);
         this.onClose = onClose;
         this.onReopen = onReopen || (() => this.open());
         this.historyId = `${Date.now()}-${Math.random()}`;

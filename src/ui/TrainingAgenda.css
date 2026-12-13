@@ -484,3 +484,31 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
     #overview .ov-metric{padding-inline:12px}
     #overview .ov-metric b{font-size:15px}
 }
+
+#overview .ov-volume{position:relative;padding-bottom:18px}
+.ov-pages{position:absolute;bottom:10px;left:15%;width:70%;display:flex;justify-content:center;gap:4px;pointer-events:none}
+.ov-pages i{height:4px;width:4px;border-radius:4px;background:var(--text3);opacity:.45}
+.ov-pages i.current{width:12px;background:var(--split-ink);opacity:1}
+.ov-track{overscroll-behavior-x:contain}
+.ov-track button{scroll-snap-stop:always}
+@media(prefers-reduced-motion:no-preference){
+ .ov-pages i{transition:width .2s ease,opacity .2s ease}
+ #cards:not(.is-completed-workout)>.card-wrapper:nth-child(1 of .card-wrapper:not(.done,.is-skipped))>.card{animation:next-exercise .35s ease-out}
+}
+@keyframes next-exercise{from{box-shadow:inset 0 0 0 80px var(--accent-dim)}}
+@media(max-width:760px){
+ body :is(.agenda-dialog,.set-editor,#auth-overlay){align-items:flex-end;padding:0;backdrop-filter:blur(5px)}
+ body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card){
+   width:min(100%,560px);max-width:100%;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
+   border-radius:28px 28px 0 0;padding-top:12px;padding-bottom:calc(22px + env(safe-area-inset-bottom));background:var(--bg)
+ }
+ body .history-panel,body #settings-panel{inset:auto 0 0;margin:auto;box-shadow:0 0 0 100vmax var(--overlay);transition:none}
+ body #settings-panel{height:88dvh;overflow:hidden}
+ #settings-panel .settings-header{padding-top:8px}
+ body :is(.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card)::before{
+   content:"";display:block;width:42px;height:4px;flex:none;margin:0 auto 13px;background:var(--text3);border-radius:8px
+ }
+ @media(prefers-reduced-motion:no-preference){
+  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){animation:sheet-rise .24s cubic-bezier(.2,.8,.2,1)}
+ }
+}
