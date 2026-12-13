@@ -94,7 +94,8 @@ body .workout-session-nav.nav-dock { display: flex; max-width: 696px; width: cal
 .workout-session-nav .nav-item { flex: 1; min-width: 0; height: 44px; padding: 0; border-radius: 12px; transition: transform var(--ui-fast) var(--ui-ease); }
 body .workout-session-nav .nav-item.active { background: transparent; box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
-    .workout-session-nav .nav-item:active, .check-wrap:active .check-box { transform: scale(.96); }
+    .workout-session-nav .nav-item:active { transform: scale(.96); }
+    .check-wrap:active:not(:disabled) .check-box { transform: scale(.92); transition-duration: 90ms; }
 }
 .workout-session-nav .nav-item .nav-label { font: 500 13px var(--font); text-transform: none; letter-spacing: -.015em; color: var(--text2); }
 .workout-session-nav .nav-item.active .nav-label { color: var(--split-ink); font-weight: 600; }
@@ -281,16 +282,29 @@ button { -webkit-tap-highlight-color: transparent; }
 :where(button):active:not(:disabled) { transform: translateY(1px); opacity: .8; }
 :where(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .set-form .set-feedback { min-height: 18px; }
-.set-form .set-feedback[hidden] { display: block; visibility: hidden; }
 .set-form[aria-busy="true"] .save-set-btn { opacity: .65; }
 .save-set-btn { min-width: 94px; font-variant-numeric: tabular-nums; }
 .logged-sets .just-saved { animation: saved-row var(--ui-panel) var(--ui-ease), saved-tint var(--ui-panel) ease-out; }
 @keyframes saved-tint { from { background-color: var(--teal-dim); } to { background-color: transparent; } }
-.card-wrapper.done .check-box { transition: background-color var(--ui-state) ease, border-color var(--ui-state) ease; }
-.cards.just-finished .workout-actions { animation: saved-row var(--ui-panel) var(--ui-ease); }
+.cards .check-wrap:active:not(:disabled) { transform: none; opacity: 1; }
+.cards .check-box { transition: transform 160ms var(--ui-ease), background-color 140ms ease, border-color 140ms ease; }
+.workout-receipt {
+    background:linear-gradient(125deg,var(--accent-dim),transparent 90%),var(--surface);
+    border-radius:var(--ui-card-radius); padding:16px 18px 10px;
+}
+.workout-receipt h2,.workout-receipt button { display:flex; align-items:center; gap:8px; margin:0; }
+.workout-receipt h2 { font:550 20px/1.3 var(--font); letter-spacing:-.03em; color:var(--text1); }
+.workout-receipt h2 .ui-icon { color:var(--teal); }
+.workout-receipt p,.workout-receipt button span { color:var(--text2); font:400 13px/1.5 var(--font); margin:6px 0 4px; }
+.workout-receipt button {
+    min-height:44px; padding:0; text-align:left; color:var(--split-ink); background:transparent;
+    font:550 15px/1.4 var(--font); border:0; cursor:pointer;
+}
+.workout-receipt #undo-workout-btn { display:block; font-size:13px; font-weight:500; color:var(--text1); }
+.workout-receipt button span { display:block; margin-top:2px; font-size:12px; }
 .card-wrapper.active .details-inner { animation: content-arrive var(--ui-state) var(--ui-ease); }
 @keyframes content-arrive { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes saved-row { from { opacity: .35; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes saved-row { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Overlays share materials, spacing and entry motion, while retaining task-appropriate sizes. */
 #settings-backdrop, .agenda-dialog, .set-editor, .chat-ov {
@@ -325,7 +339,7 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
 }
 @media (prefers-reduced-motion: reduce) {
     .workout-session-nav::after, .check-box svg, :where(button) { transition: none !important; }
-    .logged-sets .just-saved, .cards.just-finished .workout-actions, .card-wrapper.active .details-inner,
+    .logged-sets .just-saved, .card-wrapper.active .details-inner,
     .agenda-dialog:not([hidden]) .agenda-dialog-panel, .set-editor:not([hidden]) .set-editor-form,
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
     :where(button):active:not(:disabled) { transform: none; }
@@ -391,7 +405,16 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .cards .card-head .ex-name{font-weight:550}
 .cards .card-head .ex-meta .pill{white-space:nowrap}
 
-.cards .swipe-bg{background:var(--accent-dim);color:var(--text1);padding:0 10px;font:500 13px var(--font);pointer-events:none}
+.cards .swipe-bg{background:var(--accent-dim);color:var(--text1);padding:0;font:500 12px var(--font);pointer-events:none;transition:opacity 140ms ease-out}
+.cards .dragging .swipe-bg{transition:none}
+.swipe-bg.swipe-left{justify-content:flex-end}
+.swipe-bg span{display:grid;justify-items:center;gap:3px;width:70px;text-align:center;line-height:1.15}
+.swipe-bg.swipe-left span:first-child,.swipe-bg:not(.swipe-left) span:last-child{display:none}
+.swipe-bg.swipe-ready span{color:var(--split-ink)}
+@media(prefers-reduced-motion:no-preference){
+    .swipe-bg .ui-icon{transform:scale(.8);transition:transform 140ms var(--ui-ease)}
+    .swipe-bg.swipe-ready .ui-icon{transform:scale(1)}
+}
 .cards .is-skipped .card{opacity:.68}
 .cards .is-skipped .ex-meta,.cards .is-skipped .check-wrap{display:none}
 .skip-label{display:block;color:var(--text2);font:500 13px var(--font);margin-top:5px}
@@ -413,7 +436,7 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
   padding:16px 18px calc(22px + env(safe-area-inset-bottom));touch-action:pan-y;
   text-align:left;transition:none
 }
-.exercise-sheet::backdrop{background:rgba(0,0,0,.54);backdrop-filter:blur(5px)}
+.exercise-sheet::backdrop{background:rgba(0,0,0,.54);opacity:var(--sheet-dim,100%);backdrop-filter:blur(5px)}
 .exercise-sheet .sheet-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sheet-heading h2{font:550 22px/1.2 var(--font);letter-spacing:-.03em}
 .sheet-heading button,.sheet-complete{border:0;background:var(--surface);color:var(--text1);min-height:44px;border-radius:24px;font:500 16px var(--font);cursor:pointer}
@@ -426,12 +449,14 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .exercise-sheet .set-form :is(.set-phase,.save-set-btn,.set-adjust,.set-feedback){grid-column:1/-1}
 .exercise-sheet .save-set-btn{min-height:48px}
 @media(prefers-reduced-motion:no-preference){
- .exercise-sheet[open]:not(.restored){animation:sheet-rise .24s cubic-bezier(.2,.8,.2,1)}
+ .exercise-sheet[open]:not(.restored){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
 }
 @keyframes sheet-rise{from{transform:translateY(60px);opacity:.2}}
 
 #overview .ov-period{color:var(--text2);font-size:13px}
-.exercise-sheet .set-form .set-feedback[hidden]{display:none}
+/* Keep the input position stable as feedback and saved rows appear below it. */
+.cards .card-wrapper dialog.exercise-sheet[open]:has(.set-form){height:88dvh}
+.exercise-sheet .set-logging { overflow-anchor:none }
 
 .card-wrapper.done .sheet-complete{display:none}
 .exercise-sheet [data-sheet-close]:focus-visible{outline-color:var(--split-ink)}
@@ -469,8 +494,22 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
     background:transparent;box-shadow:none;border:0
 }
 #training-agenda :is(.agenda-entry--rest,.agenda-entry--available) .agenda-entry-title{font-weight:500;color:var(--text2)}
-/* Follow the visible exercise order, including reorders, skips and undo. */
-#cards:not(.is-completed-workout)>.card-wrapper:nth-child(1 of .card-wrapper:not(.done,.is-skipped))>.card,
+/* A persistent layer has no entrance animation. Only a change of exercise fades it. */
+#cards .card::before {
+    content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; border-radius:inherit;
+    background:linear-gradient(125deg,var(--accent-dim),transparent 90%);
+    box-shadow:inset 0 0 0 1px var(--accent-dim);
+    opacity:var(--next-emphasis,0);
+}
+#cards:not(.is-completed-workout)>.card-wrapper:nth-child(1 of .card-wrapper:not(.done,.is-skipped)) {
+    --next-emphasis:1;
+    --number-ink:var(--split-ink);
+}
+#cards .ex-num { color:var(--number-ink,var(--text3)); }
+@media(prefers-reduced-motion:no-preference){
+    #cards .card::before { transition:opacity 160ms ease-out; }
+    #cards .ex-num { transition:color 160ms ease-out; }
+}
 #training-agenda .agenda-day.is-today .agenda-items:not(.is-grouped)>.agenda-entry:not(.agenda-entry--rest,.agenda-entry--available),
 #training-agenda .agenda-day.is-today .agenda-items.is-grouped:has(.agenda-entry:not(.agenda-entry--rest,.agenda-entry--available)){
     background:linear-gradient(125deg,var(--accent-dim),transparent 90%),var(--surface);
@@ -486,29 +525,29 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 }
 
 #overview .ov-volume{position:relative;padding-bottom:18px}
-.ov-pages{position:absolute;bottom:10px;left:15%;width:70%;display:flex;justify-content:center;gap:4px;pointer-events:none}
-.ov-pages i{height:4px;width:4px;border-radius:4px;background:var(--text3);opacity:.45}
-.ov-pages i.current{width:12px;background:var(--split-ink);opacity:1}
+.ov-pages{--step:10px;position:absolute;bottom:10px;left:50%;width:max-content;transform:translateX(-50%);display:flex;gap:calc(var(--step) - 4px);pointer-events:none}
+.ov-pages i{flex:none;height:4px;width:4px;border-radius:4px;background:var(--text3);opacity:.45}
+.ov-pages::after{
+    content:"";position:absolute;left:-3px;top:0;width:10px;height:4px;border-radius:4px;background:var(--split-ink);
+    transform:translateX(calc(var(--page,0) * var(--step))) scaleX(var(--stretch,1))
+}
 .ov-track{overscroll-behavior-x:contain}
 .ov-track button{scroll-snap-stop:always}
-@media(prefers-reduced-motion:no-preference){
- .ov-pages i{transition:width .2s ease,opacity .2s ease}
- #cards:not(.is-completed-workout)>.card-wrapper:nth-child(1 of .card-wrapper:not(.done,.is-skipped))>.card{animation:next-exercise .35s ease-out}
-}
-@keyframes next-exercise{from{box-shadow:inset 0 0 0 80px var(--accent-dim)}}
 @media(max-width:760px){
- body :is(.agenda-dialog,.set-editor,#auth-overlay){align-items:flex-end;padding:0;backdrop-filter:blur(5px)}
+ body :is(.agenda-dialog,.set-editor,#auth-overlay){align-items:flex-end;padding:0;backdrop-filter:blur(5px);background:color-mix(in srgb,var(--overlay) var(--sheet-dim,100%),transparent)}
  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card){
    width:min(100%,560px);max-width:100%;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
    border-radius:28px 28px 0 0;padding-top:12px;padding-bottom:calc(22px + env(safe-area-inset-bottom));background:var(--bg)
  }
- body .history-panel,body #settings-panel{inset:auto 0 0;margin:auto;box-shadow:0 0 0 100vmax var(--overlay);transition:none}
+ body .history-panel,body #settings-panel{inset:auto 0 0;margin:auto;box-shadow:0 0 0 100vmax color-mix(in srgb,var(--overlay) var(--sheet-dim,100%),transparent);transition:none}
+ body #settings-panel{box-shadow:none}
+ body #settings-backdrop.open{opacity:var(--sheet-dim,100%);transition:none}
  body #settings-panel{height:88dvh;overflow:hidden}
  #settings-panel .settings-header{padding-top:8px}
  body :is(.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card)::before{
    content:"";display:block;width:42px;height:4px;flex:none;margin:0 auto 13px;background:var(--text3);border-radius:8px
  }
  @media(prefers-reduced-motion:no-preference){
-  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){animation:sheet-rise .24s cubic-bezier(.2,.8,.2,1)}
+  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
  }
 }

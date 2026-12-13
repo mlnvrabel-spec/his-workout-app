@@ -99,8 +99,9 @@ export class ExerciseCards {
         cardWrap.dataset.idx = index;
         cardWrap.dataset.exname = exercise.name;
         cardWrap.innerHTML = `
-            <div class="swipe-bg" style="transition: opacity 0.3s ${this.motionCurve}">
-                <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" /></svg>
+            <div class="swipe-bg" aria-hidden="true">
+                <span>${icon('swap')}Machine busy</span>
+                <span>${skipped ? icon('restore')+'Restore' : icon('skip')+'Skip today'}</span>
             </div>
             <div class="card" data-id="${id}" style="transition: transform 0.25s ${this.motionCurve}, opacity 0.25s ${this.motionCurve}">
                 <div class="intensity-bar ${intensityClass}"></div>
@@ -117,7 +118,7 @@ export class ExerciseCards {
                             ${swapIndicator}
                         </div>
                     </button>
-                    <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" /></svg></span></button>
+                    <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 12.5 9.5 18 20 6.5" /></svg></span></button>
                 </div>
                 <dialog class="card-details exercise-sheet" id="details-${id}" aria-label="${escapeHTML(exercise.name)}">
                     <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">${icon('close')}</button></div>
@@ -151,7 +152,14 @@ export class ExerciseCards {
     bindCardInteractions(cardWrap, onToggleCard, onCloseCard) {
         const sheet = cardWrap.querySelector('.exercise-sheet');
         bindSheetDismiss(sheet, () => onToggleCard(cardWrap));
-        sheet.addEventListener('pointerdown', event => event.stopPropagation());
+        sheet.addEventListener('pointerdown', event => {
+            event.stopPropagation();
+            // Keep the numeric field focused while a tap submits its form.
+            const save = event.target.closest('.save-set-btn');
+            if (save && document.activeElement?.matches('input') && document.activeElement.form === save.form) {
+                event.preventDefault();
+            }
+        });
         sheet.addEventListener('cancel', event => { event.preventDefault(); onToggleCard(cardWrap); });
         sheet.addEventListener('click', event => {
             if (event.target.closest('[data-sheet-close]') || (event.target === sheet && (event.clientY < sheet.getBoundingClientRect().top || event.clientX < sheet.getBoundingClientRect().left || event.clientX > sheet.getBoundingClientRect().right))) {
@@ -178,13 +186,17 @@ export class ExerciseCards {
         cardWrap.addEventListener('click', event => onCloseCard(cardWrap, event));
     }
 
+    logRow(exercise, set, finished) {
+        return `<li><span>${isWorking(set) ? "Set" : setTypes[typeOfSet(set)]} ${set.set_number}${set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10 - set.rpe} RIR` : ''}</span><strong>${set.weight_kg} kg × ${set.reps}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} set ${set.set_number}">Edit</button>`}</li>`;
+    }
+
     renderLogForm(exercise, finished) {
         const sets = this.engine?.getExerciseLogs?.(exercise._exerciseId) || [];
         const previous = this.engine?.getPreviousLog?.(exercise._exerciseId, true);
         const split = this.engine?.protocolData?.find(day => day.id === previous?.day_id)?.title;
         const recent = previous?.sets || [];
         const { type, match, draft: last } = nextSet(recent, sets);
-        const logRows = sets.map(set => `<li><span>${isWorking(set) ? "Set" : setTypes[typeOfSet(set)]} ${set.set_number}${set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10 - set.rpe} RIR` : ''}</span><strong>${set.weight_kg} kg × ${set.reps}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} set ${set.set_number}">Edit</button>`}</li>`).join('');
+        const logRows = sets.map(set => this.logRow(exercise, set, finished)).join('');
         const prior = previous?.sets.at(-1);
         const dumbbells = /\b(?:DB|dumbbell)\b/i.test(exercise.name);
         const priorDate = prior?.timestamp && !Number.isNaN(Date.parse(prior.timestamp))
@@ -201,9 +213,24 @@ export class ExerciseCards {
                 <button type="submit" class="save-set-btn">Log set ${sets.length + 1}</button>
                 <div class="set-adjust"><button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
                 <label>RIR<select name="rir" aria-label="Actual reps in reserve, optional"><option value="">—</option>${[0,1,2,3,4,5].map(n => `<option>${n}</option>`).join('')}</select></label></div>
-                <p class="set-feedback" role="status" aria-live="polite" hidden></p>
+                <p class="set-feedback" role="status" aria-live="polite"></p>
             </form><div class="logging-guidance"><p class="progression-cue">${escapeHTML(type === 'work' ? setGuidance(exercise, recent.filter(isWorking), sets.filter(isWorking)) : 'Preparation set · excluded from working volume.')}</p>
             ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${swapInfoHint(exercise, this.engine)}</div>`}
+        </section>`;
+    }
+
+    completionSummary(session) {
+        const working = this.engine.logs.filter(log => log.session_id === session.id)
+            .reduce((count, log) => count + log.sets.filter(isWorking).length, 0);
+        const count = session.completedExercises;
+        const skipped = session.skippedSlots?.length || 0;
+        const next = this.engine.protocolData[this.engine.state.activeDay].title;
+        const rolled = session.cycleId !== this.engine.cycleId;
+        return `<section class="workout-receipt" aria-labelledby="receipt-title">
+            <h2 id="receipt-title">${icon('check')}${escapeHTML(session.title)} complete</h2>
+            <p>${count} exercise${count===1?'':'s'}${skipped ? ` · ${skipped} skipped` : ''} · ${working} working set${working===1?'':'s'} logged</p>
+            <button type="button" data-continue>Continue to ${escapeHTML(next)}${icon('next')}</button>
+            ${rolled ? `<button type="button" id="undo-workout-btn">Undo ${escapeHTML(session.title)} completion<span>Clears checks and keeps saved sets and later progress</span></button>` : ''}
         </section>`;
     }
 

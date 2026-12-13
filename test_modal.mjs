@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Modal } from './src/ui/Modal.js';
+import { Modal, bindSheetDismiss } from './src/ui/Modal.js';
 
 globalThis.window = new EventTarget();
 let index = 0;
@@ -59,3 +59,60 @@ assert.equal(window.history.state.hypertrophyDialog, next.historyId);
 travel(-1);
 assert.equal(nextElement.hidden, true);
 console.log('Dialogs: Back, Forward, close, focus, inert background and rapid replacement OK');
+
+// Run actual sheet handlers with a deterministic clock and synthetic touches.
+let frame, reduced = false, dismissed = 0, onControl = false;
+globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
+globalThis.cancelAnimationFrame = () => { frame = null; };
+globalThis.matchMedia = query => ({ matches: query.includes('max-width') || reduced });
+const sheet = Object.assign(new EventTarget(), {
+    isConnected: true, scrollTop: 0,
+    closest: selector => selector.startsWith('button') ? (onControl ? sheet : null) : sheet,
+    getBoundingClientRect: () => ({ top:100, left:0, right:390, height:400 }),
+    style: { setProperty(key,value){this[key]=value;}, removeProperty(key){delete this[key];} }
+});
+const reset = bindSheetDismiss(sheet, () => dismissed++);
+function touch(type, y, time, x = 170) {
+    const event = new Event('touch'+type, {cancelable:true});
+    const point = {clientX:x,clientY:y};
+    Object.defineProperty(event,'timeStamp',{value:time});
+    event.touches = event.changedTouches = [point];
+    sheet.dispatchEvent(event);
+    return event.defaultPrevented;
+}
+const finish = () => frame(performance.now()+500);
+touch('start',120,0);
+assert.ok(touch('move',170,200));
+assert.equal(sheet.style.translate,'0 50px');
+assert.equal(sheet.style['--sheet-dim'],'87.5%');
+touch('end',170,210);
+finish();
+assert.equal(sheet.style.translate,'');
+assert.equal(dismissed,0,'Short slow pulls settle back');
+touch('start',120,0); touch('move',152,35); touch('end',152,40);
+finish();
+assert.equal(dismissed,1,'A short, fast downward flick closes once');
+touch('start',120,0); touch('move',250,400); touch('end',250,415);
+reset();
+assert.equal(frame,null,'Back cancels an outstanding dismissal');
+assert.equal(sheet.style['--sheet-dim'],undefined);
+touch('start',120,0); touch('move',20,120);
+assert.equal(sheet.style.translate,'0 -12px','Upward overdrag is bounded');
+touch('cancel',20,130);
+assert.equal(sheet.style.translate,'');
+sheet.scrollTop=20;
+touch('start',120,0); assert.equal(touch('move',240,40),false);
+sheet.scrollTop=0;
+onControl=true;
+touch('start',120,0); assert.equal(touch('move',240,40),false);
+onControl=false;
+touch('start',220,0); assert.equal(touch('move',340,40),false);
+touch('start',120,0); assert.equal(touch('move',122,40,205),false);
+assert.equal(dismissed,1);
+reduced=true;
+touch('start',120,0); touch('move',260,400);
+assert.equal(sheet.style.translate,'');
+touch('end',260,410);
+assert.equal(dismissed,2);
+assert.equal(frame,null);
+console.log('Sheets: tracking, resistance, flick, cancellation, scroll boundaries and reduced motion OK');

@@ -172,23 +172,33 @@ export class WorkoutEngine {
             !started.has(workout.swaps?.[`${day}_${slot}`] || this.rawWorkouts[day].exercises[slot].id));
     }
 
+    // Both the drag preview and the transaction use the same ordering policy.
+    previewExerciseOrder(day, slot, destination, workout = this.state, logs = this.logs) {
+        const order = this.getExerciseOrder(day, workout);
+        const busy = destination === 'busy';
+        if (this.isDaySealed(day, workout) || !order.includes(slot)) return null;
+        if (!busy && (!Number.isInteger(destination) || destination < 0 || destination >= order.length || order.indexOf(slot) === destination)) return null;
+        const locked = new Set(order.filter(value => this.isSkipped(day,value,workout) || workout.done[day]?.[`ex-${day}-${value}`]));
+        if (locked.has(slot)) return null;
+        if (busy) {
+            const movable = this.busySlots(day, workout, logs);
+            if (!movable.includes(slot) || movable.at(-1) === slot) return null;
+            for (const value of order) if (!movable.includes(value)) locked.add(value);
+        }
+        const relationships = this.rawWorkouts[day].exercises.map((ex, index) => this.exerciseLibrary[workout.swaps?.[`${day}_${index}`] || ex.id].sequencing);
+        const next = arrangeExercises(order, slot, destination, locked, relationships, this.rawWorkouts[day].priority_slot);
+        return next && { order, next, relationships };
+    }
+
     async reorderExercise(day, slot, destination) {
         if (this.pending) return false;
         const cycle = this.cycleId;
         return this._commit('exercise_reorder', (workout, summaries, logs) => {
             const busy = destination === 'busy';
-            const order = this.getExerciseOrder(day, workout);
-            if (workout.cycleId !== cycle || this.isDaySealed(day, workout) || !order.includes(slot) || (!busy && (!Number.isInteger(destination) || destination < 0 || destination >= order.length)) || workout.done[day]?.[`ex-${day}-${slot}`] || order.indexOf(slot) === destination) return false;
-            const locked = new Set(order.filter(value => this.isSkipped(day,value,workout) || workout.done[day]?.[`ex-${day}-${value}`]));
-            if (locked.has(slot)) return false;
-            if (busy) {
-                const movable = this.busySlots(day, workout, logs);
-                if (!movable.includes(slot) || movable.at(-1) === slot) return false;
-                for (const value of order) if (!movable.includes(value)) locked.add(value);
-            }
-            const relationships = this.rawWorkouts[day].exercises.map((ex, index) => this.exerciseLibrary[workout.swaps?.[`${day}_${index}`] || ex.id].sequencing);
-            const next = arrangeExercises(order, slot, destination, locked, relationships, this.rawWorkouts[day].priority_slot);
-            if (!next) return false;
+            if (workout.cycleId !== cycle) return false;
+            const preview = this.previewExerciseOrder(day, slot, destination, workout, logs);
+            if (!preview) return false;
+            const { order, next, relationships } = preview;
             workout.orders ||= {};
             workout.orderUndo ||= {};
             workout.orderUndo[day] = { before: order, after: next, busy };

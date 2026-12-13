@@ -2,12 +2,22 @@ import { triggerHaptic } from './Haptics.js';
 
 function capturePositions(cards) {
     if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return () => {};
-    const positions = new Map(Array.from(cards.querySelectorAll('.card-wrapper'), c => [c.id, c.getBoundingClientRect().top]));
-    return () => {
-        const offsets = Array.from(cards.querySelectorAll('.card-wrapper'), c => [c, positions.get(c.id) - c.getBoundingClientRect().top]);
-        for (const [card, offset] of offsets) if (offset) card.animate?.([
-            { transform: 'translateY(' + offset + 'px)' }, { transform: 'none' }
-        ], {duration:360, easing:'cubic-bezier(.18,.8,.24,1)'});
+    // Measure the visible surface, including any horizontal swipe or drag offset.
+    const positions = new Map(Array.from(cards.querySelectorAll('.card-wrapper'), card =>
+        [card.id, (card.querySelector('.card') || card).getBoundingClientRect()]));
+    // Keep an armed swipe at its release point while local storage commits.
+    const swiped = cards.querySelector('.dragging > .card');
+    const hold = swiped?.animate?.([{transform:swiped.style.transform}], {duration:0, fill:'forwards'});
+    return (saved = true) => {
+        hold?.cancel();
+        if (!saved) return;
+        const offsets = Array.from(cards.querySelectorAll('.card-wrapper'), card => {
+            const from = positions.get(card.id), to = card.getBoundingClientRect();
+            return [card, from?.left - to.left, from?.top - to.top];
+        });
+        for (const [card, x, y] of offsets) if (x || y) card.animate?.([
+            { transform: `translate(${x}px,${y}px)` }, { transform: 'none' }
+        ], {duration:300, easing:'cubic-bezier(.18,.8,.24,1)'});
     };
 }
 
@@ -35,7 +45,9 @@ export class ExerciseReorder {
             if (skip) {
                 const slot = Number(skip.closest('.card-wrapper').dataset.idx);
                 const day = engine.state.day;
+                const animate = capturePositions(cards);
                 const saved = await engine.toggleSkip(day, slot);
+                animate(saved);
                 feedback(saved ? (engine.isSkipped(day,slot) ? 'Skipped today. Swipe left to restore.' : 'Exercise restored') : 'Only unstarted exercises can be skipped');
                 cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({preventScroll:true});
                 return;
@@ -47,7 +59,8 @@ export class ExerciseReorder {
                 const position = engine.getExerciseOrder(day).indexOf(slot);
                 const animate = capturePositions(cards);
                 const saved = await engine.reorderExercise(day, slot, 'busy');
-                if (saved) { animate(); triggerHaptic('exerciseSwapped'); }
+                animate(saved);
+                if (saved && event.detail) triggerHaptic('exerciseSwapped');
                 feedback(saved ? engine.state.orderNotice : 'No later unstarted exercise available');
                 if (saved) cards.querySelector(`#ex-${day}-${engine.getExerciseOrder(day)[position]} .reorder-handle`)?.focus({ preventScroll: true });
                 return;
@@ -57,7 +70,7 @@ export class ExerciseReorder {
             if (event.target.closest('.undo-order-btn')) {
                 const animate = capturePositions(cards);
                 const saved = await engine.undoExerciseOrder();
-                if (saved) animate();
+                animate(saved);
                 feedback(saved ? 'Exercise order restored' : 'Order cannot be restored after new checks or sets');
             }
         });
@@ -82,7 +95,6 @@ export class ExerciseReorder {
             this.cancel();
             this.suppressClick = false;
             this.drag = { card, handle: surface, day: engine.state.day, cycle: engine.cycleId, slot: Number(card.dataset.idx), pointer: event.pointerId, startX: event.clientX, start: event.clientY, y: event.clientY, active: false };
-            this.destination = [...cards.querySelectorAll('.card-wrapper')].indexOf(card);
             this.timer = setTimeout(() => {
                 if (!this.drag) return;
                 cards.dispatchEvent(new CustomEvent('exercise:reorder_started'));
@@ -91,6 +103,11 @@ export class ExerciseReorder {
                 this.drag.surface = surface;
                 this.drag.transition = this.drag.surface.style.transition;
                 this.drag.surface.style.transition = 'none';
+                this.drag.previews = new Map();
+                this.drag.rows = [...cards.querySelectorAll('.card-wrapper')];
+                this.drag.origin = card.getBoundingClientRect().top;
+                cards.querySelectorAll('.reorder-options').forEach(options => { options.hidden = true; });
+                cards.querySelectorAll('.reorder-handle').forEach(button => button.setAttribute('aria-expanded', 'false'));
                 card.classList.add('is-reordering');
                 this.feedback('Drag to choose a position. Other unfinished exercises will adjust.');
                 this.frame = requestAnimationFrame(() => this.tick());
@@ -112,38 +129,87 @@ export class ExerciseReorder {
         cards.addEventListener('pointerup', async event => {
             const drag = this.drag;
             if (!drag || drag.pointer !== event.pointerId) return;
-            const destination = drag.active ? this.getDestination(event.clientY) : this.destination;
-            this.cancel();
-            if (!drag.active) return;
+            if (!drag.active) return this.cancel();
+            const destination = this.getDestination(event.clientY, drag.rows);
+            const animate = capturePositions(cards);
+            // Hold the preview in place until the engine replaces the DOM or rejects the drop.
+            this.drag = null;
+            cancelAnimationFrame(this.frame);
+            if (drag.handle.hasPointerCapture(drag.pointer)) drag.handle.releasePointerCapture(drag.pointer);
             this.suppressClick = true;
             setTimeout(() => { this.suppressClick = false; }, 400);
-            if (engine.state.day !== drag.day || engine.cycleId !== drag.cycle) return;
-            await this.save(drag.day, drag.slot, destination);
+            try {
+                if (engine.state.day === drag.day && engine.cycleId === drag.cycle) {
+                    await this.save(drag.day, drag.slot, destination, animate);
+                }
+            } finally {
+                if (drag.card.isConnected && !this.drag) this.clearPreview(drag);
+            }
         });
         cards.addEventListener('pointercancel', () => this.cancel());
-        cards.addEventListener('lostpointercapture', () => this.cancel());
+        cards.addEventListener('lostpointercapture', event => {
+            if (event.target === this.drag?.handle && event.pointerId === this.drag.pointer) this.cancel();
+        });
+        cards.addEventListener('exercise:gesture_cancel', () => this.cancel());
         window.addEventListener('engine:state_updated', () => this.cancel());
         window.addEventListener('blur', () => this.cancel());
     }
 
-    getDestination(y, cards = [...this.cards.querySelectorAll('.card-wrapper')]) {
-        const index = cards.findIndex(card => y < card.getBoundingClientRect().bottom);
-        return index < 0 ? cards.length - 1 : index;
+    getDestination(y, rows) {
+        const index = rows.findIndex(row => y < row.getBoundingClientRect().bottom);
+        return index < 0 ? rows.length - 1 : index;
     }
 
     tick() {
         const drag = this.drag;
         if (!drag?.active) return;
-        const cards = [...this.cards.querySelectorAll('.card-wrapper')];
-        drag.surface.style.transform = `translateY(${drag.y - drag.start}px)`;
-        this.destination = this.getDestination(drag.y, cards);
-        const target = cards[this.destination];
-        cards.forEach(card => card.classList.toggle('reorder-target', card === target));
+        // Measure the stationary wrappers, never the moving cards inside them.
+        const destination = this.getDestination(drag.y, drag.rows);
         const app = document.getElementById('app');
         const bounds = app.getBoundingClientRect();
+        const origin = drag.card.getBoundingClientRect().top;
+        if (destination !== drag.previewAt) this.preview(destination, drag.rows.map(row => row.getBoundingClientRect()));
+        drag.surface.style.transform = `translateY(${drag.y - drag.start + drag.origin - origin}px)`;
         if (drag.y < bounds.top + 80) app.scrollTop -= 9;
         else if (drag.y > bounds.bottom - 110) app.scrollTop += 9;
         this.frame = requestAnimationFrame(() => this.tick());
+    }
+
+    preview(destination, rects) {
+        const drag = this.drag;
+        drag.previewAt = destination;
+        if (!drag.previews.has(destination)) {
+            const result = this.engine.previewExerciseOrder(drag.day, drag.slot, destination);
+            drag.previews.set(destination, result?.next);
+        }
+        const order = drag.previews.get(destination);
+        const slots = drag.rows.map(row => Number(row.dataset.idx));
+        const gap = rects.length > 1 ? rects[1].top - rects[0].bottom : 0;
+        let top = rects[0].top;
+        // Preserve the actual heights of wrapped exercise names when opening the gap.
+        (order || slots).forEach((slot, position) => {
+            const index = slots.indexOf(slot);
+            const row = drag.rows[index];
+            const target = drag.rows[position];
+            const marker = !!order && slot === drag.slot;
+            target.classList.toggle('reorder-target', marker);
+            if (marker) {
+                target.style.setProperty('--drop-y', `${top - rects[position].top}px`);
+                target.style.setProperty('--drop-height', `${rects[index].height}px`);
+            }
+            if (row !== drag.card) row.querySelector('.card').style.transform = `translateY(${top - rects[index].top}px)`;
+            top += rects[index].height + gap;
+        });
+    }
+
+    clearPreview(drag) {
+        drag.surface.style.transition = drag.transition;
+        for (const row of drag.rows) {
+            row.classList.remove('is-reordering', 'reorder-target');
+            row.style.removeProperty('--drop-y');
+            row.style.removeProperty('--drop-height');
+            row.querySelector('.card').style.transform = '';
+        }
     }
 
     cancel() {
@@ -151,24 +217,22 @@ export class ExerciseReorder {
         cancelAnimationFrame(this.frame);
         const drag = this.drag;
         this.drag = null;
-        if (drag?.surface) {
-            drag.surface.style.transform = '';
-            drag.surface.style.transition = drag.transition;
-        }
+        if (drag?.surface) this.clearPreview(drag);
         if (drag?.active && drag.handle.hasPointerCapture(drag.pointer)) drag.handle.releasePointerCapture(drag.pointer);
-        this.cards.querySelectorAll('.is-reordering, .reorder-target').forEach(card => card.classList.remove('is-reordering', 'reorder-target'));
     }
 
     async move(card, direction) {
         const day = this.engine.state.day, slot = Number(card.dataset.idx);
         const order = this.engine.getExerciseOrder(day);
         let destination = order.indexOf(slot) + direction;
-        while (destination >= 0 && destination < order.length && this.engine.state.done[day]?.[`ex-${day}-${order[destination]}`]) destination += direction;
+        while (destination >= 0 && destination < order.length &&
+            (this.engine.state.done[day]?.[`ex-${day}-${order[destination]}`] || this.engine.isSkipped(day, order[destination]))) destination += direction;
         await this.save(day, slot, destination);
     }
 
-    async save(day, slot, destination) {
+    async save(day, slot, destination, animate = capturePositions(this.cards)) {
         const saved = await this.engine.reorderExercise(day, slot, destination);
+        animate(saved);
         this.feedback(saved ? this.engine.state.orderNotice : 'Choose another unfinished position');
         this.cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({ preventScroll: true });
     }

@@ -103,15 +103,19 @@ export class Kai {
         window.addEventListener('engine:state_updated', (e) => {
             const state = e.detail?.state || this.engine.state;
             const type = e.detail?.type;
+            if (this.finishedId && (this.engine.getLastCompletion()?.id !== this.finishedId ||
+                !['saving','saved','workout_finished','refresh'].includes(type))) {
+                this.finishedId = null;
+                this.els.cards.querySelector('.workout-receipt')?.remove();
+            }
             if (type === 'saving' || type === 'saved') {
                 this.exerciseCards.renderFinishButton(this.engine.getCompletionSummary());
                 this.els.cards?.setAttribute('aria-busy', String(this.engine.pending));
                 return;
             }
-            if (type === 'exercise_complete') {
+            if (type === 'exercise_complete' || (type === 'set_saved' && this.appendSavedSet()) ||
+                (type === 'refresh' && this.renderedKey === this.cardKey())) {
                 this.updateCompletionState(state);
-            } else if (type === 'exercise_swap') {
-                this.render(state);
             } else {
                 if (type === 'day_reopened') {
                     this.showFeedback(`${this.engine.protocolData[state.day].title} reopened · Exercise checks cleared; saved sets and later progress kept`);
@@ -124,12 +128,11 @@ export class Kai {
                 if (type === 'day_change' || type === 'day_reopened' || type === 'cycle_restarted') {
                     this.expandedCardId = null;
                     const app = document.getElementById('app');
-                    if (app) app.scrollTop = 0;
+                    if (app && document.body.dataset.view === 'workout') app.scrollTop = 0;
                 }
                 this.render(state);
             }
         });
-        window.addEventListener('set:logged', (e) => this.onSetLogged(e.detail));
         window.addEventListener('engine:error', event => this.showFeedback(event.detail.message, true));
         window.addEventListener('network:state_change', event => {
             renderNetworkStatus(document.getElementById('network-status'), event.detail?.state, event.detail?.personalGarmin);
@@ -154,15 +157,53 @@ export class Kai {
 
     }
 
+    // Checks and action availability update separately. Rebuild if another view
+    // changed the card order, exercise identity, prior session or existing rows.
+    cardKey(excludeLastFor) {
+        const engine = this.engine, day = engine.state.day;
+        const sealed = engine.isDaySealed(day);
+        const rows = engine.getExerciseOrder(day).map(slot => {
+            const id = engine.protocolData[day].exercises[slot]._exerciseId;
+            const sets = engine.getExerciseLogs(id);
+            const prior = engine.getPreviousLog(id, true);
+            return [slot, id, engine.isSkipped(day,slot), prior?.day_id, prior?.sets,
+                id === excludeLastFor ? sets.slice(0,-1) : sets];
+        });
+        return JSON.stringify([engine.cycleId, day, sealed, rows]);
+    }
+
+    appendSavedSet() {
+        const form = this.els.cards.querySelector('.set-form[data-saving]');
+        if (!form) return false;
+        const id = form.dataset.exercise;
+        const sets = this.engine.getExerciseLogs(id);
+        if (sets.length !== Number(form.dataset.next) + 1 || this.cardKey(id) !== this.renderedKey) return false;
+        const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === id);
+        const list = form.closest('.set-logging').querySelector('.logged-sets');
+        if (sets.length === 1) list.replaceChildren();
+        list.insertAdjacentHTML('beforeend', this.exerciseCards.logRow(exercise, sets.at(-1), false));
+        form.dataset.next = String(sets.length);
+        const history = this.engine.getPreviousLog(id, true)?.sets || [];
+        if (!form.dataset.editedWhileSaving) {
+            form.elements.phase.value = nextSet(history, sets).type;
+        }
+        if (!form.dataset.editedEffort) form.elements.rir.value = '';
+        updatePhase(form, this.engine, !form.dataset.editedWhileSaving);
+        this.renderedKey = this.cardKey();
+        return true;
+    }
+
     /**
      * Acknowledge the explicit completion before the next split settles into view.
      * This is presentation-only; WorkoutEngine remains the completion authority.
      */
     sealCompletedWorkout(session) {
-        this.showFeedback(`${session?.title || 'Workout'} saved · Next: ${this.engine.protocolData[this.engine.state.activeDay].title}`);
+        this.finishedId = session?.id;
+        const feedback = document.getElementById('session-feedback');
+        if (feedback) feedback.hidden = true;
         this.justCompletedDay = Number.isInteger(session?.day) ? session.day : null;
         const app = document.getElementById('app');
-        if (app) app.scrollTop = 0;
+        if (app && document.body.dataset.view === 'workout') app.scrollTo({top:0,behavior:'instant'});
 
         if (this.els.completionAnnouncement) {
             this.els.completionAnnouncement.textContent = `${session?.title || 'Workout'} complete.`;
@@ -177,7 +218,6 @@ export class Kai {
      */
     render(state) {
         if (!state) return;
-        this.els.cards?.classList.remove('just-finished');
 
         const previousSheet = this.els.cards?.querySelector?.('.exercise-sheet[open]');
         const savedTop = previousSheet?.scrollTop || 0;
@@ -214,6 +254,11 @@ export class Kai {
         );
         this.renderedCycle = this.engine.cycleId;
         this.renderedDay = this.engine.state.day;
+        this.renderedKey = this.cardKey();
+        const latest = this.engine.getLastCompletion();
+        if (this.finishedId && latest?.id === this.finishedId) {
+            this.els.cards.insertAdjacentHTML('afterbegin', this.exerciseCards.completionSummary(latest));
+        }
         for (const card of this.els.cards?.querySelectorAll('.card-wrapper') || []) {
             const previous = guidance.get(`${card.id}:${card.dataset.exname}`);
             if (!previous) continue;
@@ -363,6 +408,10 @@ export class Kai {
      */
     setupEventDelegation() {
         if (!this.els.cards) return;
+        this.els.cards.addEventListener('input', event => {
+            const form = event.target.closest('.set-form[data-saving]');
+            if (form) form.dataset[event.target.name === 'rir' ? 'editedEffort' : 'editedWhileSaving'] = 'true';
+        });
         this.els.cards.addEventListener('change', event => {
             if (event.target.matches('.set-form [name="phase"]')) updatePhase(event.target.form, this.engine);
         });
@@ -396,13 +445,23 @@ export class Kai {
                 return;
             }
             // Explicit completion is always available as a manual override.
-            if (e.target.closest('#continue-workout-btn')) { await this.engine.continueWorkout(); return; }
+            if (e.target.closest('#continue-workout-btn, [data-continue]')) {
+                if (await this.engine.continueWorkout()) this.els.navDock.querySelector('.nav-item.active')?.focus({preventScroll:true});
+                return;
+            }
             const finishBtn = e.target.closest('#finish-workout-btn');
             if (finishBtn) {
                 const finished = await this.engine?.finishSession?.();
                 if (finished) {
                     triggerHaptic('bulkCompleted');
-                    this.els.cards?.classList.add('just-finished');
+                    const receipt = this.els.cards.querySelector('.workout-receipt');
+                    if (receipt && document.body.dataset.view === 'workout') {
+                        receipt.querySelector('[data-continue]').focus({preventScroll:true});
+                        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                            receipt.animate([{opacity:.55,transform:'translateY(6px)'},{opacity:1,transform:'none'}],
+                                {duration:420,easing:'cubic-bezier(.2,.8,.2,1)'});
+                        }
+                    }
                 }
                 return;
             }
@@ -464,13 +523,15 @@ export class Kai {
                 return;
             }
             form.dataset.saving = 'true';
+            const session = this.engine.currentSession.session_id;
             const button = form.querySelector('button[type="submit"]');
             button.disabled = true;
             button.textContent = 'Saving…';
             form.setAttribute('aria-busy', 'true');
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
             const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value, form.elements.rir.value === '' ? null : 10 - Number(form.elements.rir.value), form.elements.phase.value);
-            const currentForm = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise);
+            const currentForm = this.engine.currentSession.session_id === session
+                ? [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise) : null;
             const currentFeedback = currentForm?.querySelector('.set-feedback');
             if (currentFeedback) {
                 currentFeedback.hidden = false;
@@ -479,7 +540,12 @@ export class Kai {
             }
             if (saved) {
                 triggerHaptic('setSaved');
-                currentForm?.closest('.card-wrapper')?.querySelector('.logged-sets li:last-child')?.classList.add('just-saved');
+                const row = currentForm?.closest('.exercise-sheet[open]')?.querySelector('.logged-sets li:last-child');
+                if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    row.classList.add('just-saved');
+                    Promise.allSettled(row.getAnimations().map(animation => animation.finished))
+                        .then(() => row.classList.remove('just-saved'));
+                }
             }
             if (currentForm) {
                 currentForm.removeAttribute('aria-busy');
@@ -491,6 +557,8 @@ export class Kai {
             form.removeAttribute('aria-busy');
             button.disabled = false;
             delete form.dataset.saving;
+            delete form.dataset.editedWhileSaving;
+            delete form.dataset.editedEffort;
         });
 
         // Share the menu's guarded actions with touch and mouse gestures.
@@ -498,11 +566,12 @@ export class Kai {
         let swipe, suppressUntil = 0;
         const cancelSwipe = () => {
             if (!swipe) return;
-            const {card, wrap, bg} = swipe;
+            const {card, wrap, bg, started, transition} = swipe;
             swipe = null;
+            if (!started) return;
             wrap.classList.remove('dragging');
+            card.style.transition = transition;
             card.style.transform = '';
-            card.style.transition = '';
             if (bg) bg.style.opacity = 0;
         };
         cards.addEventListener('click', event => {
@@ -514,7 +583,7 @@ export class Kai {
         cards.addEventListener('pointerdown', event => {
             cancelSwipe();
             suppressUntil = 0;
-            if (event.button !== 0 || event.isPrimary === false || this.engine.isDaySealed?.()) return;
+            if (event.button !== 0 || event.isPrimary === false || this.engine.pending || this.engine.isDaySealed?.()) return;
             if (event.target.closest('input, textarea, select, a, button:not(.ex-info), summary, .card-details, .reorder-options')) return;
             const card = event.target.closest('.card');
             if (!card) return;
@@ -529,93 +598,55 @@ export class Kai {
                 if (dy > 10 && dy >= Math.abs(dx)) return cancelSwipe();
                 if (Math.abs(dx) < 12 || Math.abs(dx) < dy * 1.5) return;
                 swipe.started = true;
+                swipe.transition = card.style.transition;
                 card.setPointerCapture(event.pointerId);
                 wrap.classList.add('dragging');
                 card.style.transition = 'none';
             }
             const action = wrap.querySelector(dx < 0 ? '.reorder-options [data-skip]' : '[data-busy]');
-            swipe.action = action && !action.hidden ? action : null;
-            const armed = !!swipe.action && Math.abs(dx) >= 70;
-            if (armed && !swipe.armed) triggerHaptic('exerciseSwapped');
+            const previous = swipe.action;
+            swipe.action = action && !action.hidden && !action.disabled ? action : null;
+            const travel = Math.abs(dx);
+            const armed = !!swipe.action && travel >= 70;
+            if (armed && (!swipe.armed || previous !== action)) triggerHaptic('exerciseSwapped');
             swipe.armed = armed;
-            const distance = Math.min(Math.abs(dx), swipe.action ? 116 : 14);
+            const distance = !swipe.action ? Math.min(travel * .18, 14)
+                : travel <= 70 ? travel : 70 + 46 * (1 - Math.exp(-(travel - 70) / 80));
             card.style.transform = `translateX(${Math.sign(dx)*distance}px)`;
             if (bg) {
-                bg.textContent = swipe.action?.textContent || '';
-                bg.style.justifyContent = dx < 0 ? 'flex-end' : 'flex-start';
-                bg.style.opacity = armed ? 1 : .55;
+                bg.classList.toggle('swipe-left', dx < 0);
+                bg.classList.toggle('swipe-ready', armed);
+                bg.style.opacity = swipe.action ? Math.min(1, travel / 70) : 0;
             }
         });
         cards.addEventListener('pointerup', event => {
             if (!swipe || swipe.id !== event.pointerId) return;
-            const {started,action,x,wrap} = swipe;
+            const {started,armed,action,x,wrap} = swipe;
             const dx = event.clientX - x;
             if (started) suppressUntil = performance.now() + 320;
+            // Let the action capture the current x offset before releasing the card.
+            if (armed && Math.abs(dx) >= 70 && !action.hidden && !action.disabled &&
+                action === wrap.querySelector(dx < 0 ? '.reorder-options [data-skip]' : '[data-busy]')) action.click();
             cancelSwipe();
-            if (started && Math.abs(dx) >= 70 && action && action === wrap.querySelector(dx < 0 ? '.reorder-options [data-skip]' : '[data-busy]')) action.click();
         });
         this.els.cards.addEventListener('pointercancel', cancelSwipe);
+        // The original child loses implicit touch capture when the card takes over.
+        cards.addEventListener('lostpointercapture', event => {
+            if (event.target === swipe?.card && event.pointerId === swipe.id) cancelSwipe();
+        });
+        window.addEventListener('blur', cancelSwipe);
+        cards.addEventListener('exercise:gesture_cancel', cancelSwipe);
         this.els.cards.addEventListener('exercise:reorder_started', cancelSwipe);
     }
 
-    scrollCardToTop(cardWrap) {
+    resumeExercise() {
+        const card = this.els.cards.querySelector('.card-wrapper:not(.done,.is-skipped)');
+        if (!card || this.engine.isDaySealed()) return false;
         const app = document.getElementById('app');
-        if (!app || !this.els.header) return;
-
-        const alignCard = () => {
-            if (!cardWrap.classList.contains('active')) return;
-
-            const cardTop = cardWrap.getBoundingClientRect().top;
-            const visibleTop = this.els.header.getBoundingClientRect().bottom + 12;
-            const correction = cardTop - visibleTop;
-            if (Math.abs(correction) <= 8) return;
-
-            const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-            app.scrollBy({ top: correction, behavior: reducedMotion ? 'auto' : 'smooth' });
-        };
-
-        cancelAnimationFrame(this.cardScrollFrame);
-        this.cardScrollFrame = requestAnimationFrame(alignCard);
-
-        const details = cardWrap.querySelector('.card-details');
-        details?.addEventListener('transitionend', event => {
-            if (event.propertyName === 'max-height') {
-                clearTimeout(this.cardScrollSettleTimeout);
-                alignCard();
-            }
-        }, { once: true });
-        clearTimeout(this.cardScrollSettleTimeout);
-        this.cardScrollSettleTimeout = setTimeout(alignCard, 550);
-    }
-
-    /**
-     * Micro-Interactions
-     */
-    onSetLogged(detail) {
-        if (!detail || !detail.exerciseId) return;
-
-        const cards = document.querySelectorAll('.card-wrapper');
-        let targetCard = null;
-        for (let c of cards) {
-            // Find by matching id (e.g. ex-0-1), dataset exercise name, or the resolved exerciseName
-            if (c.id === detail.exerciseId ||
-                c.dataset.exname === detail.exerciseId ||
-                (detail.exerciseName && c.dataset.exname === detail.exerciseName)) {
-                targetCard = c;
-                break;
-            }
-        }
-
-        if (targetCard) {
-            // Subtle Green Glow confirming the save
-            const innerCard = targetCard.querySelector('.card');
-            if (innerCard) {
-                const originalShadow = innerCard.style.boxShadow;
-                innerCard.style.transition = `box-shadow 0.3s ${this.memoryFoam}`;
-                innerCard.style.boxShadow = '0 0 0 2px var(--teal-dim)';
-                setTimeout(() => innerCard.style.boxShadow = originalShadow, 800);
-            }
-        }
+        const top = app.scrollTop + card.getBoundingClientRect().top - this.els.header.getBoundingClientRect().bottom - 12;
+        app.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+        card.querySelector('.ex-info').focus({preventScroll:true});
+        return true;
     }
 
     onSyncQueued(detail) {

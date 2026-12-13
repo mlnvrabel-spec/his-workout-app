@@ -221,7 +221,9 @@
                 if (cycleId && cycleId !== engine.cycleId) return;
                 if (!await engine.setDay(Number.isInteger(day) ? day : engine.state.activeDay)) return;
                 setView('workout', { reset: true });
-                document.getElementById('workout-nav-btn').focus({ preventScroll: true });
+                if (!event.detail.resume || !kai.resumeExercise()) {
+                    document.getElementById('workout-nav-btn').focus({ preventScroll: true });
+                }
             });
 
             if (garmin) {

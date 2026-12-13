@@ -24,6 +24,7 @@ for (let day = 0; day < workout.protocolData.length; day++) {
             assert.match(card.innerHTML, /data-sheet-close/);
             assert.match(card.innerHTML, /aria-expanded="false"/);
             assert.match(card.innerHTML, /aria-pressed="true"/);
+            assert.match(card.innerHTML, /class="check-box"><svg[^>]*><path pathLength="1"/);
             assert.equal(card.innerHTML.includes('class="set-form"'), !finished);
             const checkButton = card.innerHTML.match(/<button[^>]*class="check-wrap"[^>]*>/)[0];
             assert.equal(checkButton.includes(' disabled'), finished);
@@ -63,11 +64,11 @@ renderNetworkStatus(indicator, '<script>');
 assert.equal(indicator.dataset.state, 'CACHED');
 assert.doesNotMatch(indicator.innerHTML, /<script>/);
 console.log('Connection status dots retain explicit accessible labels and reject unknown states.');
-const completion = { els: { completionAnnouncement: {} }, engine: { state: { activeDay: 0 }, protocolData: [{ title: 'Pull A' }] }, showFeedback(message) { this.feedback = message; } };
+const completion = { els: { completionAnnouncement: {} } };
 document.getElementById = () => null;
-Kai.prototype.sealCompletedWorkout.call(completion, { title: 'Push A', day: 0 });
+Kai.prototype.sealCompletedWorkout.call(completion, { title: 'Push A', day: 0, id:'completed-day' });
 assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete.');
-assert.match(completion.feedback, /Push A saved/);
+assert.equal(completion.finishedId, 'completed-day');
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
 
 const {setGuidance} = await import('./src/ui/ExerciseCards.js');
@@ -99,6 +100,34 @@ assert.match(root.innerHTML,/icon-gym/);
 assert.doesNotMatch(root.innerHTML,/undefined|[\u2039\u203a]/);
 
 assert.match(root.innerHTML,/ov-pages/);
+// The indicator follows actual scrolling, including drag reversals and overscroll.
+const properties = new Map();
+const pages = {style:{setProperty:(name,value)=>properties.set(name,Number(value))}};
+const track = {clientWidth:200, children:[{}, {}, {}], scrollTo(options){this.target=options.left;}};
+const reduced = {matches:false};
+window.matchMedia=()=>reduced;
+root.querySelector=selector=>({'.ov-pages':pages,'.ov-track':track})[selector];
+overview.render();
+const pageIndicator=()=>[properties.get('--page'),properties.get('--stretch')];
+assert.deepEqual(pageIndicator(),[0,1]);
+overview.act('step:1');
+assert.equal(track.target,200);
+assert.deepEqual(pageIndicator(),[0,1], 'A smooth scroll must not jump to its destination');
+function swipe(left) {
+    track.scrollLeft=left;
+    track.onscroll();
+    return pageIndicator();
+}
+assert.deepEqual(swipe(100),[.5,2]);
+assert.deepEqual(swipe(50),[.25,1.75]);
+assert.deepEqual(swipe(-10),[0,1]);
+assert.deepEqual(swipe(200),[1,1]);
+reduced.matches=true;
+assert.deepEqual(swipe(250),[1,1]);
+overview.act('step:1');
+assert.equal(track.scrollLeft,400);
+assert.deepEqual(pageIndicator(),[2,1]);
+root.querySelector=()=>null;
 const initialView=workout.getScheduleView();
 for(const [entry,title] of [[{kind:'rest',recovery:true},'Recovery'],[{kind:'rest'},'Rest'],[{kind:'run',title:'Intervals'},'Intervals'],[null,'Available']]){
     overview.engine=Object.create(workout);
@@ -106,3 +135,105 @@ for(const [entry,title] of [[{kind:'rest',recovery:true},'Recovery'],[{kind:'res
     overview.render();
     assert.ok(root.innerHTML.split('</button>')[0].includes(title));
 }
+
+// Use the real local save and refresh events with a small mounted form fixture.
+environment();
+const flow = await engine();
+const lift = flow.protocolData[0].exercises[0];
+const rows = [];
+const list = {replaceChildren(){rows.length=0;},insertAdjacentHTML(_,html){rows.push(html);}};
+const section = {querySelector:s=>s==='.logged-sets'?list:{},querySelectorAll:()=>[]};
+const fields = {weight:{value:'40'}, reps:{value:'8'}, phase:{value:'work'}, rir:{value:'2'}};
+const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},elements:fields,closest:()=>section};
+document.addEventListener=()=>{};
+document.activeElement=fields.reps;
+let rebuilds=0, updates=0;
+const ui = Object.assign(Object.create(Kai.prototype),{
+    engine:flow, exerciseCards:new ExerciseCards(null,flow),
+    els:{cards:{querySelector:()=>form}},render(){rebuilds++;},updateCompletionState(){updates++;}
+});
+ui.renderedKey=ui.cardKey();
+ui.setupListeners();
+const agenda = new EventTarget();
+const home = new Overview(root,flow,agenda);
+home.render();
+assert.match(root.innerHTML,/data-action="open:0"/);
+assert.ok(await flow.logSet(lift._exerciseId,40,8,8));
+assert.equal(rows.length,1);
+assert.match(rows[0],/2 RIR/);
+assert.equal(fields.rir.value,'');
+assert.equal(form.dataset.next,'1');
+assert.equal(document.activeElement,fields.reps);
+await flow.refresh();
+assert.equal(rebuilds,0,'Saving and unchanged refresh keep all cards mounted');
+assert.equal(updates,2);
+home.render();
+assert.ok(root.innerHTML.includes(lift.name+' · Set 2'));
+let request;
+agenda.addEventListener('agenda:open-workout',e=>{request=e.detail;});
+home.act('resume:0');
+assert.deepEqual(request,{day:0,cycleId:flow.cycleId,resume:true});
+const carriedHome=Object.create(flow);
+carriedHome.getScheduleView=()=>({...initialView,entries:[
+    {kind:'gym',day:0,cycleId:flow.cycleId,status:'started',date:'2020-01-02'},
+    {kind:'rest',date:flow.storage.getDateKey(),status:'planned'}
+]});
+new Overview(root,carriedHome,agenda).render();
+assert.ok(root.innerHTML.includes('Rest') && root.innerHTML.includes('resume:0'),'An unfinished session keeps its Resume action alongside today’s plan');
+fields.weight.value='48';
+form.dataset.editedWhileSaving='true';
+assert.ok(await flow.logSet(lift._exerciseId,42,7));
+assert.equal(fields.weight.value,'48','A newer draft survives a pending save');
+assert.equal(rows.length,2);
+assert.equal(rebuilds,0);
+const originalSet=flow.getExerciseLogs(lift._exerciseId)[0];
+flow.getExerciseLogs(lift._exerciseId)[0]={...originalSet,reps:9};
+assert.notEqual(ui.cardKey(),ui.renderedKey,'An external correction with the same set count needs a refresh');
+flow.getExerciseLogs(lift._exerciseId)[0]=originalSet;
+
+let scrolled, focused=false;
+const app={scrollTop:90,scrollTo(opts){scrolled=opts;}};
+document.getElementById=id=>id==='app'?app:null;
+const resumeUI={engine:flow,els:{header:{getBoundingClientRect:()=>({bottom:80})},cards:{
+    querySelector(selector){
+        assert.equal(selector,'.card-wrapper:not(.done,.is-skipped)');
+        return {getBoundingClientRect:()=>({top:300}),querySelector:()=>({focus:opts=>{focused=opts.preventScroll;}})};
+    }
+}}};
+assert.ok(Kai.prototype.resumeExercise.call(resumeUI));
+assert.deepEqual(scrolled,{top:298,behavior:'instant'});
+assert.ok(focused);
+
+environment();
+const finishing=await engine();
+const finishHome=new Overview(root,finishing,agenda);
+const summaryCards=new ExerciseCards(null,finishing);
+const activeLift=finishing.protocolData[0].exercises[0]._exerciseId;
+await finishing.logSet(activeLift,10,5,null,'warmup');
+await finishing.logSet(activeLift,40,8);
+assert.ok(await finishing.toggleSkip(0,1));
+assert.ok(await finishing.reorderExercise(0,4,3));
+for(const slot of [0,2,3]) await finishing.toggleComplete('ex-0-'+slot,0);
+finishHome.render();
+assert.match(root.innerHTML,/resume:0/,'Automatically counted sessions are still editable');
+const nextSlot=finishing.getExerciseOrder(0).find(slot=>![0,1,2,3].includes(slot));
+assert.ok(root.innerHTML.includes(finishing.protocolData[0].exercises[nextSlot].name));
+assert.ok(await finishing.finishSession());
+const receipt=summaryCards.completionSummary(finishing.getLastCompletion());
+assert.match(receipt,/5 exercises · 1 skipped · 1 working set logged/);
+assert.match(receipt,/Continue to Pull A/);
+assert.doesNotMatch(receipt,/undo-workout-btn/,'Sealed session already has an Undo button');
+for (let day=1;day<4;day++) {
+    await finishing.continueWorkout();
+    assert.equal(finishing.state.day,day);
+    if(day===3) await finishing.logSet(finishing.protocolData[day].exercises[0]._exerciseId,30,9);
+    assert.ok(await finishing.finishSession());
+}
+const rollover=summaryCards.completionSummary(finishing.getLastCompletion());
+assert.match(rollover,/Pull B complete/);
+assert.match(rollover,/1 working set logged/);
+assert.match(rollover,/Continue to Push A/);
+assert.match(rollover,/undo-workout-btn/);
+assert.ok(await finishing.reopenLastDay());
+assert.equal(finishing.state.day,3);
+console.log('Workout flow: stable form, session resume, skipped exercises, working sets and cycle rollover OK');

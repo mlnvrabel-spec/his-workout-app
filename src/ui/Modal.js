@@ -1,30 +1,87 @@
-// Limit dismissal to the handle area, away from form controls.
+// Only the handle strip owns the gesture. Scrolling and form controls stay native.
 export function bindSheetDismiss(element, close) {
-    let start;
-    element.addEventListener('touchstart', event=>{
-        start=null;
-        if(event.touches.length!==1 || event.target.closest('button,input,select,textarea,a'))return;
-        const sheet=event.target.closest('.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card');
-        if(!sheet || sheet.scrollTop>0)return;
-        const point=event.touches[0];
-        const offset=point.clientY-sheet.getBoundingClientRect().top;
-        if(offset>=0 && offset<=48)start=point;
-    },{passive:true});
-    element.addEventListener('touchcancel',()=>{start=null;});
-    element.addEventListener('touchend',event=>{
-        const from=start;
-        start=null;
-        if(!from)return;
-        const end=event.changedTouches[0];
-        if(end.clientY-from.clientY>68 && Math.abs(end.clientX-from.clientX)<48)close();
-    },{passive:true});
+    let drag, frame;
+    function reset() {
+        if (!drag) return;
+        cancelAnimationFrame(frame);
+        drag.sheet.style.translate = '';
+        drag.backdrop.style.removeProperty('--sheet-dim');
+        drag = null;
+    }
+    function paint(y) {
+        drag.y = y;
+        drag.sheet.style.translate = `0 ${y}px`;
+        const dim = Math.max(0, Math.min(1, 1 - y / drag.height));
+        drag.backdrop.style.setProperty('--sheet-dim', `${dim * 100}%`);
+    }
+    function settle(dismiss) {
+        const { sheet, y, height, reduced } = drag;
+        drag.settling = true;
+        const finish = () => {
+            reset();
+            if (dismiss && sheet.isConnected && !element.hidden && sheet.open !== false) close();
+        };
+        if (reduced || (!dismiss && !y)) return finish();
+        const target = dismiss ? height + 12 : 0;
+        const duration = dismiss ? Math.max(95, 220 * (1 - y / height)) : 240;
+        const start = performance.now();
+        function step(now) {
+            if (!sheet.isConnected || element.hidden) return reset();
+            const progress = Math.max(0, Math.min(1, (now - start) / duration));
+            if (progress === 1) return finish();
+            paint(target + (y - target) * (1 - progress) ** 3);
+            frame = requestAnimationFrame(step);
+        }
+        frame = requestAnimationFrame(step);
+    }
+    element.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1) return reset();
+        if (event.target.closest('button,input,select,textarea,a,summary,[contenteditable]')) return;
+        const sheet = event.target.closest('.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card');
+        if (!sheet || sheet.scrollTop > 0 || !matchMedia('(max-width:760px)').matches) return;
+        const {clientX:x, clientY:y} = event.touches[0];
+        const rect = sheet.getBoundingClientRect();
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.top + 48) return;
+        const offset = drag?.y || 0;
+        if (drag) cancelAnimationFrame(frame);
+        const backdrop = sheet.id === 'settings-panel' ? document.getElementById('settings-backdrop') : element;
+        drag = {sheet, backdrop, x, start:y, offset, y:offset, height:rect.height,
+            lastY:y, lastTime:event.timeStamp, velocity:0, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
+    }, {passive:true});
+    element.addEventListener('touchmove', event => {
+        if (!drag || drag.settling) return;
+        if (event.touches.length !== 1 || !event.cancelable) return reset();
+        const {clientX:x, clientY:y} = event.touches[0];
+        const delta = y - drag.start;
+        if (!drag.active && Math.abs(x - drag.x) > Math.abs(delta)) return reset();
+        event.preventDefault();
+        drag.active = true;
+        const elapsed = event.timeStamp - drag.lastTime;
+        if (elapsed > 0) drag.velocity = (y - drag.lastY) / elapsed;
+        drag.lastY = y;
+        drag.lastTime = event.timeStamp;
+        const distance = delta + drag.offset;
+        if (!drag.reduced) paint(distance < 0 ? Math.max(-12, distance * .12) : distance);
+    }, {passive:false});
+    element.addEventListener('touchcancel', reset);
+    element.addEventListener('close', reset);
+    element.addEventListener('touchend', event => {
+        if (!drag || drag.settling) return;
+        const end = event.changedTouches[0];
+        const dy = end.clientY - drag.start;
+        const speed = event.timeStamp - drag.lastTime < 85 ? drag.velocity : 0;
+        const threshold = Math.min(120, Math.max(68, drag.height * .25));
+        const vertical = Math.abs(end.clientX - drag.x) < Math.abs(dy);
+        settle(drag.active && vertical && speed > -.4 && (drag.offset + dy >= threshold || (dy > 24 && speed > .65)));
+    }, {passive:true});
+    return reset;
 }
 
 // Shared focus and visibility behavior for the existing overlay surfaces.
 export class Modal {
     constructor(element, onClose, label, onReopen = null) {
         this.element = element;
-        bindSheetDismiss(element,onClose);
+        this.resetSheet = bindSheetDismiss(element,onClose);
         this.onClose = onClose;
         this.onReopen = onReopen || (() => this.open());
         this.historyId = `${Date.now()}-${Math.random()}`;
@@ -89,6 +146,7 @@ export class Modal {
         this.element.querySelector('button, input, [tabindex="0"]')?.focus({ preventScroll: true });
     }
     close() {
+        this.resetSheet();
         if (Modal.queuedOpen === this) Modal.queuedOpen = null;
         const wasOpen = !this.element.hidden;
         this.element.hidden = true;

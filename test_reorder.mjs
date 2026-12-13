@@ -19,8 +19,12 @@ let a = await engine();
 const original = a.getExerciseOrder(0);
 await a.logSet(a.protocolData[0].exercises[0]._exerciseId, 20, 8, 8);
 await a.swapExercise(0, 1, 'LEG_PRESS');
+const beforePreview = structuredClone(a.state);
+const preview = a.previewExerciseOrder(0, 2, 0).next;
+assert.deepEqual(a.state, beforePreview, 'Preview cannot apply changes or replace the undo record');
 assert.equal(await a.reorderExercise(0, 2, 0), true);
 const changed = a.getExerciseOrder(0);
+assert.deepEqual(changed, preview);
 assert.equal(changed[0], 2);
 assert.notEqual(changed[1], 0, 'Chest exercises stay separated');
 assert.equal(a.protocolData[0].exercises[1]._exerciseId, 'LEG_PRESS');
@@ -109,9 +113,11 @@ surface.querySelectorAll = () => [];
 surface.querySelector = () => null;
 let captured = false;
 let checked = false;
-const card = { dataset: { idx: '2' }, classList: { add() {}, contains: () => checked }, getBoundingClientRect: () => ({ bottom: 200 }) };
+const card = { dataset: { idx: '2' }, style: {removeProperty(){}}, classList: { add() {}, remove(){}, contains: () => checked }, getBoundingClientRect: () => ({ top:100, bottom: 200, left:0 }) };
 surface.querySelectorAll = selector => selector === '.card-wrapper' ? [card] : [];
 const cardSurface = { style: {}, closest: () => card, setPointerCapture() { captured = true; }, hasPointerCapture() { return captured; }, releasePointerCapture() { captured = false; } };
+cardSurface.getBoundingClientRect = card.getBoundingClientRect;
+card.querySelector = () => cardSurface;
 let control = null;
 const target = { closest: selector => selector === '.card' ? cardSurface : selector === '.reorder-handle' ? null : control };
 const calls = [];
@@ -189,7 +195,7 @@ card.id = 'ex-0-2';
 card.classList.remove = () => {};
 let busyCalls=0,skipCalls=0;
 const busyAction={click:()=>busyCalls++},skipAction={click:()=>skipCalls++};
-card.querySelector = selector => selector==='[data-busy]' ? busyAction : selector.includes('[data-skip]') ? skipAction : null;
+card.querySelector = selector => selector==='.card' ? cardSurface : selector==='[data-busy]' ? busyAction : selector.includes('[data-skip]') ? skipAction : null;
 let completionCalls = 0;
 const swipeEngine = { ...stubEngine, toggleComplete: () => { completionCalls++; } };
 Kai.prototype.setupEventDelegation.call({ els: { cards: combined }, engine: swipeEngine, memoryFoam: 'ease' });
@@ -212,6 +218,7 @@ combinedPointer('pointerup', 120, 160);
 assert.equal(completionCalls, 0, 'Held drag cannot also complete the exercise');
 combinedPointer('pointerdown', 20);
 combinedPointer('pointermove', 120);
+combinedPointer('lostpointercapture', 120);
 assert.equal(combinedGestures.drag, null, 'Quick horizontal movement still belongs to swipe');
 assert.equal(captured, true, 'Horizontal swipe captures only after movement');
 combinedPointer('pointerup', 120);
@@ -221,6 +228,17 @@ combinedPointer('pointerdown',120);
 combinedPointer('pointermove',20);
 combinedPointer('pointerup',20);
 assert.equal(skipCalls,1);
+combinedPointer('pointerdown',20);
+combinedPointer('pointermove',190);
+assert.ok(parseFloat(cardSurface.style.transform.slice(11)) < 116, 'Overdrag has resistance');
+combinedPointer('pointermove',42);
+combinedPointer('pointerup',42);
+assert.equal(busyCalls,1,'Retreating across the threshold cancels the action');
+combinedPointer('pointerdown',20);
+combinedPointer('pointermove',130);
+combined.dispatchEvent(new Event('exercise:gesture_cancel'));
+combinedPointer('pointerup',130);
+assert.equal(busyCalls,1,'Leaving Workouts disarms a swipe');
 combinedPointer('pointerdown',120);
 combinedPointer('pointermove',20);
 combinedPointer('pointercancel',20);
@@ -230,14 +248,18 @@ assert.equal(skipCalls,1);
 // Dropping must use the release position, not the last painted target (initially itself).
 const dropSurface = new EventTarget();
 const dropCards = [0, 1, 2, 3, 4, 5].map(slot => ({
+    id: 'ex-1-'+slot,
+    style: {setProperty(k,v){this[k]=v;},removeProperty(k){delete this[k];}},
+    surface: {style:{},getBoundingClientRect(){return dropCards[slot].getBoundingClientRect();}},
+    querySelector(){return this.surface;},
     dataset: { idx: String(slot) },
-    classList: { add() {}, remove() {}, toggle() {}, contains: () => slot < 3 },
-    getBoundingClientRect: () => ({ bottom: (slot + 1) * 100 })
+    classList: { add() {}, remove(...keys) {for(const key of keys) delete this[key];}, toggle(k,v) {this[k]=v;}, contains: () => slot < 3 },
+    getBoundingClientRect: () => ({ top:slot*100, left:0, height:88, bottom: slot * 100 + 88 })
 }));
 dropSurface.querySelectorAll = selector => selector === '.card-wrapper' ? dropCards : [];
 dropSurface.querySelector = () => null;
 const dropCardSurface = {
-    style: {}, closest: () => dropCards[5],
+    style: dropCards[5].surface.style, closest: () => dropCards[5],
     setPointerCapture() {}, hasPointerCapture: () => false
 };
 const dropTarget = { closest: selector => selector === '.card' ? dropCardSurface : null };
@@ -250,15 +272,30 @@ let dropSave;
 const dropEngine = {
     get state() { return a.state; }, get cycleId() { return a.cycleId; },
     isDaySealed: day => a.isDaySealed(day),
+    previewExerciseOrder: (...args) => a.previewExerciseOrder(...args),
     reorderExercise(...args) { dropCalls.push(args); return dropSave = a.reorderExercise(...args); }
 };
-new ExerciseReorder(dropSurface, dropEngine, () => {});
+const liveDrag = new ExerciseReorder(dropSurface, dropEngine, () => {});
 function dropPointer(type, y) {
     const event = new Event(type, { cancelable: true });
     Object.assign(event, { button: 0, pointerId: 2, clientX: 20, clientY: y });
     Object.defineProperty(event, 'target', { value: dropTarget });
     dropSurface.dispatchEvent(event);
 }
+globalThis.document = {getElementById: () => ({getBoundingClientRect:()=>({top:0,bottom:750})})};
+dropPointer('pointerdown', 550); held();
+dropPointer('pointermove', 450);
+liveDrag.tick();
+assert.equal(dropCards[4].classList['reorder-target'],true);
+assert.equal(dropCardSurface.style.transform,'translateY(-100px)');
+assert.equal(dropCards[0].surface.style.transform,'translateY(0px)');
+assert.equal(dropCalls.length,0);
+dropPointer('pointermove', 150);
+liveDrag.tick();
+assert.ok(!dropCards.some(row=>row.classList['reorder-target']), 'Locked destinations show no gap');
+dropPointer('pointercancel',150);
+assert.ok(dropCards.every(row=>row.surface.style.transform===''));
+assert.equal(dropCalls.length,0);
 dropPointer('pointerdown', 550); held();
 dropPointer('pointermove', 450);
 dropPointer('pointerup', 450);
@@ -289,6 +326,33 @@ assert.deepEqual(a.state.done, dropChecks);
 assert.deepEqual(sortedLogs(), savedSets);
 globalThis.setTimeout = realTimer;
 console.log('Exercise ordering tests passed');
+
+// The old card remains displaced while a busy action is being saved. The
+// replacement starts at that same visible position and moves on both axes.
+const busyList = new EventTarget();
+let released = false, firstFrame, applyBusy;
+const oldCard = {
+    style:{transform:'translateX(82px)'},
+    getBoundingClientRect:()=>({left:98,top:100}),
+    animate:()=>({cancel(){released=true;}})
+};
+const oldRow = {id:'ex-0-0',dataset:{idx:'0'},querySelector:()=>oldCard};
+let rendered = [oldRow];
+busyList.querySelectorAll = () => rendered;
+busyList.querySelector = selector => selector === '.dragging > .card' ? oldCard : null;
+new ExerciseReorder(busyList, {
+    state:{day:0}, getExerciseOrder:()=>[0,1],
+    reorderExercise:()=>new Promise(resolve=>{applyBusy=resolve;})
+},()=>{});
+const busyClick = new Event('click');
+Object.defineProperty(busyClick,'target',{value:{closest:selector=>selector==='[data-busy]'?{closest:()=>oldRow}:null}});
+busyList.dispatchEvent(busyClick);
+assert.equal(released,false);
+rendered=[{id:'ex-0-0',getBoundingClientRect:()=>({left:16,top:200}),animate:frames=>{firstFrame=frames[0];}}];
+applyBusy(true);
+await Promise.resolve();
+assert.equal(released,true);
+assert.equal(firstFrame.transform,'translate(82px,-100px)');
 
 environment();
 const gym = await engine();

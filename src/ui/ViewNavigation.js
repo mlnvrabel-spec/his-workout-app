@@ -14,6 +14,7 @@ export class ViewNavigation {
         if (!order.includes(view) || !this.buttons[view]) return;
         const previous = this.body.dataset.view;
         if (previous === view && !reset) return;
+        if (previous === 'workout') this.app.querySelector('#cards')?.dispatchEvent?.(new CustomEvent('exercise:gesture_cancel'));
         this.positions.set(previous, this.app.scrollTop);
         this.animation?.cancel();
         this.body.dataset.view = view;
@@ -32,7 +33,7 @@ export class ViewNavigation {
                 { duration: 385, easing: 'ease-out' });
         }
         this.animation = !this.reducedMotion() && content?.animate
-            ? content.animate([{ opacity: .38, transform: `translateX(${direction * 26}px) scale(.972)` }, { opacity: 1, transform: 'translateX(0) scale(1)' }],
-                { duration: 330, easing: 'cubic-bezier(.2,.8,.2,1)' }) : null;
+            ? content.animate([{ opacity: .85, transform: `translateX(${direction * 6}px)` }, { opacity: 1, transform: 'translateX(0)' }],
+                { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' }) : null;
     }
 }

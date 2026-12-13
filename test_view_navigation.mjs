@@ -7,10 +7,14 @@ const app = { scrollTop: 320, querySelector: () => ({ animate: (...args) => { ca
 const body = { dataset: { view: 'workout' } };
 const navigation = new ViewNavigation(app, body, { workout: button('workout'), agenda: button('agenda') }, () => reduced);
 navigation.show('agenda');
+assert.equal(calls[0][0][0].transform, 'translateX(-6px)');
+assert.equal(calls[0][0][0].opacity, .85);
+assert.equal(calls[0][1].duration, 180);
 assert.equal(app.scrollTop, 0);
 assert.equal(attributes.get('agenda:aria-current'), 'page');
 app.scrollTop = 460;
 navigation.show('workout');
+assert.equal(calls[1][0][0].transform, 'translateX(6px)');
 assert.equal(app.scrollTop, 320);
 assert.equal(attributes.has('agenda:aria-current'), false);
 assert.equal(canceled, 1);

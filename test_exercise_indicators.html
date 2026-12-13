@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise completion indicators regression</title>
+<body>
+<script type="module">
+import { ExerciseCards } from './src/ui/ExerciseCards.js';
+import { Kai } from './src/ui/Kai.js';
+import { buildProtocolData } from './src/core/ProtocolData.js';
+
+// Actual renderer, event delegation and styles; synthetic state only.
+// No WorkoutEngine, persistence, service-worker registration or provider calls.
+const params = new URLSearchParams(location.search);
+const revision = Date.now();
+if (!params.has('width')) {
+    document.body.style.cssText = 'font:16px sans-serif;margin:16px';
+    document.body.innerHTML = '<h1>Exercise completion indicators regression</h1><p>Synthetic data. Left: numbered action. Right: completion check. Toggle a check with pointer or keyboard.</p>';
+    for (const theme of ['dark', 'light']) {
+        for (const width of [320, 390, 1280]) {
+            const result = document.createElement('p');
+            result.textContent = `${theme} ${width}px: checking…`;
+            const frame = document.createElement('iframe');
+            frame.title = `${theme} exercise indicators at ${width}px`;
+            frame.style.cssText = `display:block;width:${width}px;height:510px;border:1px solid #888`;
+            frame.src = `?width=${width}&theme=${theme}&revision=${revision}`;
+            document.body.append(result, frame);
+            window.addEventListener('message', event => {
+                if (event.source === frame.contentWindow && event.origin === location.origin) {
+                    result.textContent = `${theme} ${width}px: ${event.data}`;
+                }
+            });
+        }
+    }
+} else {
+    const styles = Promise.all(['Elena.css', 'TrainingAgenda.css'].map(name => new Promise((resolve, reject) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = `/src/ui/${name}?indicators=${revision}`;
+        link.onload = resolve;
+        link.onerror = () => reject(new Error(`Could not load ${name}`));
+        document.head.append(link);
+    })));
+    document.body.dataset.theme = params.get('theme') === 'light' ? 'light' : 'dark';
+    document.body.dataset.view = 'workout';
+    document.body.innerHTML = '<main id="app"><p id="fixture-result" role="status" style="padding:16px;font:14px/1.5 sans-serif"></p><section id="cards" class="cards" aria-label="Synthetic exercise states"></section></main>';
+    const protocol = await fetch('/src/data/core_protocol.json').then(response => response.json());
+    const workout = buildProtocolData(protocol)[0];
+    const state = { day: 0, done: { 0: { 'ex-0-1': true, 'ex-0-2': true } } };
+    let sealed = false;
+    let toggles = 0;
+    const engine = {
+        state, cycleId: 'synthetic-indicators',
+        isDaySealed: () => sealed,
+        async toggleComplete(id) {
+            state.done[0][id] = !state.done[0][id];
+            toggles++;
+            const focusedControl = document.activeElement;
+            Kai.prototype.updateCompletionState.call(ui, state);
+            await settleCards();
+            check(document.activeElement === focusedControl);
+        }
+    };
+    const container = document.getElementById('cards');
+    const renderer = new ExerciseCards(container, engine, 'ease');
+    for (let index = 0; index < 3; index++) {
+        sealed = index === 2;
+        const card = renderer.createCard(0, workout, workout.exercises[index], index, `ex-0-${index}`, index > 0, false);
+        card.dataset.fixtureState = sealed ? 'sealed' : index ? 'checked' : 'unchecked';
+        container.append(card);
+    }
+    sealed = false;
+    const ui = { engine, exerciseCards: renderer, renderedDay: 0, renderedCycle: engine.cycleId, els: { cards: container }, updateNavState() {} };
+    Kai.prototype.setupEventDelegation.call(ui);
+    await styles;
+    await document.fonts.ready;
+    const rect = element => element.getBoundingClientRect();
+    function settleCards() {
+        return Promise.allSettled(container.getAnimations({ subtree: true }).map(animation => animation.finished));
+    }
+    function check(focusRetained = true) {
+        const failures = [];
+        const assert = (condition, message) => { if (!condition) failures.push(message); };
+        assert(focusRetained, 'Toggle moved focus');
+        const circle = element => {
+            const box = rect(element);
+            const css = getComputedStyle(element);
+            const radii = [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius];
+            return Math.abs(box.width - box.height) < 1 && radii.every(value => value.endsWith('%') ? parseFloat(value) >= 50 : parseFloat(value) >= box.width / 2);
+        };
+        const next = container.querySelector('.card-wrapper:not(.done,.is-skipped)');
+        for (const card of container.querySelectorAll('.card-wrapper')) {
+            const number = card.querySelector('.ex-num');
+            const button = card.querySelector('.check-wrap');
+            const checked = card.classList.contains('done');
+            const surface = card.querySelector('.card');
+            assert(getComputedStyle(surface).animationName === 'none', 'Card replays its entrance');
+            assert(getComputedStyle(surface,'::before').opacity === (card === next ? '1' : '0'), 'Wrong next exercise');
+            assert(getComputedStyle(number).backgroundColor === 'rgba(0, 0, 0, 0)', 'Exercise number has a filled background');
+            assert(getComputedStyle(button.querySelector('svg')).opacity === (checked ? '1' : '0'), 'Checkmark visibility differs from completion');
+            assert(circle(button.querySelector('.check-box')), 'Completion check is not circular');
+            assert(button.getAttribute('aria-pressed') === String(checked), 'Pressed state differs from card state');
+            assert(button.getAttribute('aria-label').endsWith(' completed'), 'Missing completion name');
+            for (const control of card.querySelectorAll('.card-head button.ex-num, .check-wrap:not(:disabled)')) {
+                const box = rect(control);
+                assert(box.width >= 44 && box.height >= 44, 'Target smaller than 44px');
+                assert(box.left >= 0 && box.right <= innerWidth, 'Target overflows viewport');
+            }
+            const title = card.querySelector('.ex-info');
+            assert(rect(number).right <= rect(title).left && rect(title).right <= rect(button).left, 'Controls overlap exercise title');
+        }
+        assert(container.querySelector('[data-fixture-state="sealed"] .check-wrap').disabled, 'Sealed completion became editable');
+        assert(document.getElementById('app').scrollWidth <= innerWidth, 'Horizontal overflow');
+        window.indicatorResult = `${failures.length ? 'FAIL' : 'PASS'} | ${innerWidth}px ${document.body.dataset.theme} | ${toggles} toggles | ${failures.join('; ') || 'next exercise, circular checks, 44px targets and layout OK'}`;
+        document.getElementById('fixture-result').textContent = window.indicatorResult;
+        document.title = window.indicatorResult;
+        parent.postMessage(window.indicatorResult, location.origin);
+    }
+    await settleCards();
+    check();
+}
+</script>
+</body>
+</html>
