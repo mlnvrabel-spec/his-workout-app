@@ -538,7 +538,6 @@ export function proposeSchedule(saved, intent, context) {
     let exactId = null, exactDate = null;
     let recordedGym = null;
     let restartedCycleId = null;
-    let removedGym = null;
     let removedRecord = null;
     let correctedGym = null;
     const notices = [];
@@ -732,7 +731,7 @@ export function proposeSchedule(saved, intent, context) {
         recorded.status = 'completed';
     } else throw new Error('Unknown calendar action.');
     planTraining(schedule, context, { exactId, exactDate, strict: true });
-    return { schedule, recordedGym, restartedCycleId, removedGym, removedRecord, correctedGym, changes: entryDiff(before, schedule, context), warnings: [...notices, ...warningsFor(schedule, context)] };
+    return { schedule, recordedGym, restartedCycleId, removedRecord, correctedGym, changes: entryDiff(before, schedule, context), warnings: [...notices, ...warningsFor(schedule, context)] };
 }
 
 /** The next generated cadence appointment, distinct from an explicitly chosen run. */

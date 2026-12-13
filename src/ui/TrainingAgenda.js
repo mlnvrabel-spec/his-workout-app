@@ -1,13 +1,9 @@
+import { addDays } from '../core/TrainingSchedule.js';
 import { icon } from './Icons.js';
 import { Modal } from './Modal.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const dayDate = value => new Date(`${value}T12:00:00`);
-const shiftDate = (value, amount) => {
-    const date = dayDate(value);
-    date.setDate(date.getDate() + amount);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-};
 const dateLabel = value => value ? dayDate(value).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled';
 
 /** A projection of engine-owned scheduling state. Dialogs only hold unsaved intent. */
@@ -49,7 +45,7 @@ export class TrainingAgenda {
         const focusAction = this.element.contains(focused) ? focused.dataset.agendaAction : null;
         const focusId = focused?.dataset.entryId;
         const focusDate = focused?.dataset.date;
-        this.view = this.engine.getScheduleView(this.view?.today ? shiftDate(this.view.today, -this.daysBefore) : null);
+        this.view = this.engine.getScheduleView(this.view?.today ? addDays(this.view.today, -this.daysBefore) : null);
         const { entries, today } = this.view;
         if (!today) return;
         const recordings = this.engine.garminActivities || [];
@@ -66,7 +62,7 @@ export class TrainingAgenda {
         this.selectedDate ||= today;
         const selected = this.selectedDate;
         const dates = [];
-        for (let offset = -this.daysBefore; offset <= this.daysAfter; offset++) dates.push(shiftDate(today, offset));
+        for (let offset = -this.daysBefore; offset <= this.daysAfter; offset++) dates.push(addDays(today, offset));
         const overdue = entries.filter(entry => entry.date < dates[0] && entry.status !== 'completed' && ['gym', 'run'].includes(entry.kind));
         this.element.innerHTML = `
             <div class="agenda-toolbar">
@@ -188,14 +184,14 @@ export class TrainingAgenda {
             case 'earlier': this.daysBefore += 7; this.render(); break;
             case 'hide-earlier':
                 this.daysBefore = 2;
-                if (this.selectedDate < shiftDate(this.view.today, -this.daysBefore)) this.selectedDate = this.view.today;
+                if (this.selectedDate < addDays(this.view.today, -this.daysBefore)) this.selectedDate = this.view.today;
                 this.render();
                 this.element.querySelector('[data-agenda-action="earlier"]')?.focus({ preventScroll: true });
                 break;
             case 'later': this.daysAfter += 7; this.render(); break;
             case 'hide-later':
                 this.daysAfter = 9;
-                if (this.selectedDate > shiftDate(this.view.today, this.daysAfter)) this.selectedDate = this.view.today;
+                if (this.selectedDate > addDays(this.view.today, this.daysAfter)) this.selectedDate = this.view.today;
                 this.render();
                 this.element.querySelector('[data-agenda-action="later"]')?.focus({ preventScroll: true });
                 break;
@@ -309,7 +305,7 @@ export class TrainingAgenda {
     addDialog(date) {
         if (date >= this.view.today) return this.plannedDialog(null, date);
         const workouts = this.view.workouts || [];
-        this.dialogHTML('Add to your agenda', `<form id="agenda-add-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Gym session (past)</option><option value="run">Norwegian 4×4</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><div class="agenda-gym-fields" hidden><label>Workout performed<select name="workoutDay" required><option value="">Choose workout</option>${workouts.map(workout => `<option value="${workout.day}">${escape(workout.title)}</option>`).join('')}</select></label></div><label>Date<input name="date" type="date" value="${date}" max="${shiftDate(this.view.today, -1)}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" placeholder="For example, a hike"></label><label class="agenda-checkbox"><input name="demanding" type="checkbox">Demanding activity</label></div><p class="agenda-form-help" aria-live="polite"></p></form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-add-form">Save activity</button>');
+        this.dialogHTML('Add to your agenda', `<form id="agenda-add-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Gym session (past)</option><option value="run">Norwegian 4×4</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><div class="agenda-gym-fields" hidden><label>Workout performed<select name="workoutDay" required><option value="">Choose workout</option>${workouts.map(workout => `<option value="${workout.day}">${escape(workout.title)}</option>`).join('')}</select></label></div><label>Date<input name="date" type="date" value="${date}" max="${addDays(this.view.today, -1)}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" placeholder="For example, a hike"></label><label class="agenda-checkbox"><input name="demanding" type="checkbox">Demanding activity</label></div><p class="agenda-form-help" aria-live="polite"></p></form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-add-form">Save activity</button>');
         const form = this.dialog.querySelector('form');
         const submit = this.dialog.querySelector('[form="agenda-add-form"]');
         form.elements.kind.value = date < this.view.today ? 'gym' : 'run';

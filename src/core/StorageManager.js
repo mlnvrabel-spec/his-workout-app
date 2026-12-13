@@ -1,3 +1,5 @@
+import { dateKey } from './TrainingSchedule.js';
+
 /**
  * @typedef {Object} WorkoutSet
  * @property {number} set_number - The sequential set number.
@@ -23,8 +25,8 @@ const DB_VERSION = 3;
 /**
  * StorageManager
  * Implements a dual-tier storage system:
- * - standard localStorage for light state (like hv2_memory)
- * - a lightweight, promise-based IndexedDB wrapper for heavy states (hv3_logs, hv3_archive)
+ * - localStorage for preferences and derived summaries
+ * - IndexedDB for resumable workouts, history, sets and legacy logs
  */
 export class StorageManager {
     constructor() {
@@ -152,10 +154,7 @@ export class StorageManager {
      * @param {Date} date
      */
     getDateKey(date = new Date()) {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, '0');
-        const day = String(date.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
+        return dateKey(date);
     }
 
     /**
@@ -182,14 +181,6 @@ export class StorageManager {
         const weeklyStats = this.getWeeklyStats();
         this.setLightState('hv3_weekly', weeklyStats);
         return weeklyStats;
-    }
-
-    loadLog(dayId, exName) {
-        return this.getLightState(`hv3_quicklog_${dayId}_${exName}`) || { weight: '', reps: '', isGhost: true };
-    }
-
-    saveLightLog(dayId, exName, weight, reps) {
-        this.setLightState(`hv3_quicklog_${dayId}_${exName}`, { weight, reps, isGhost: false });
     }
 
     async loadActiveWorkout() {
@@ -287,96 +278,6 @@ export class StorageManager {
     }
 
     /**
-     * Writes the completed-day history and next resumable state in one IndexedDB transaction.
-     */
-    async completeWorkoutDay(summary, nextWorkout) {
-        await this.init();
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction(
-                ['hv3_active_workout', 'hv3_completed_workouts'],
-                'readwrite'
-            );
-            transaction.objectStore('hv3_completed_workouts').put(summary);
-            transaction.objectStore('hv3_active_workout').put({ ...nextWorkout, id: 'current' });
-            transaction.oncomplete = () => resolve();
-            transaction.onerror = event => reject(event.target.error);
-            transaction.onabort = event => reject(event.target.error);
-        });
-    }
-
-    async findLatestCompletedWorkout(cycleId) {
-        await this.init();
-        return new Promise((resolve, reject) => {
-            const request = this.db.transaction(['hv3_completed_workouts'], 'readonly')
-                .objectStore('hv3_completed_workouts').getAll();
-            request.onsuccess = () => {
-                const summaries = request.result
-                    .filter(summary => summary.cycleId === cycleId)
-                    .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
-                resolve(summaries[0] || null);
-            };
-            request.onerror = event => reject(event.target.error);
-        });
-    }
-
-    async reopenWorkoutDay(summaryId, restoredWorkout, sessionId) {
-        await this.init();
-        return new Promise((resolve, reject) => {
-            const transaction = this.db.transaction(
-                ['hv3_active_workout', 'hv3_completed_workouts'],
-                'readwrite'
-            );
-            const completedWorkouts = transaction.objectStore('hv3_completed_workouts');
-            let hasAnotherSessionOnDate = false;
-            let previousCompletion = null;
-            const summariesRequest = completedWorkouts.getAll();
-
-            summariesRequest.onsuccess = () => {
-                const remainingSummaries = summariesRequest.result.filter(summary => summary.id !== summaryId);
-                hasAnotherSessionOnDate = remainingSummaries.some(summary => summary.sessionId === sessionId);
-                previousCompletion = remainingSummaries
-                    .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt))[0] || null;
-                transaction.objectStore('hv3_active_workout').put({ ...restoredWorkout, id: 'current' });
-                completedWorkouts.delete(summaryId);
-            };
-            summariesRequest.onerror = event => reject(event.target.error);
-
-            transaction.oncomplete = () => {
-                const sessions = new Set(this.getLightState('hv3_completed_sessions') || []);
-                if (!hasAnotherSessionOnDate) sessions.delete(sessionId);
-                this.setLightState('hv3_completed_sessions', [...sessions].sort());
-                this.setLightState('hv3_weekly', this.getWeeklyStats());
-                this.setLightState('hv3_memory', previousCompletion ? {
-                    time: new Date(previousCompletion.completedAt).getTime(),
-                    title: previousCompletion.title,
-                    subtitle: previousCompletion.subtitle,
-                    dayIndex: previousCompletion.day
-                } : null);
-                resolve();
-            };
-            transaction.onerror = event => reject(event.target.error);
-            transaction.onabort = event => reject(event.target.error);
-        });
-    }
-
-    /**
-     * TIER 2: IndexedDB (Heavy State)
-     * Saves a WorkoutLog to IndexedDB.
-     * @param {WorkoutLog} log
-     * @returns {Promise<void>}
-     */
-    async saveWorkoutLog(log) { return this._put('hv3_logs', log); }
-
-    /**
-     * Method to fulfill direct pushes of sets to the StorageManager.
-     * @param {WorkoutLog} log
-     * @returns {Promise<void>}
-     */
-    async saveSet(log) {
-        return this.saveWorkoutLog(log);
-    }
-
-    /**
      * Retrieves all workout logs from the current session state.
      * @returns {Promise<WorkoutLog[]>}
      */
@@ -415,13 +316,6 @@ export class StorageManager {
             tx.onabort = tx.onerror = () => reject(tx.error);
         });
     }
-
-    /**
-     * Archives a workout log to historical persistence.
-     * @param {WorkoutLog} log
-     * @returns {Promise<void>}
-     */
-    async archiveLog(log) { return this._put('hv3_archive', log); }
 
     /**
      * Retrieves the most recent log for a specific exercise from the archive.

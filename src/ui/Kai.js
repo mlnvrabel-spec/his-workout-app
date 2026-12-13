@@ -62,16 +62,14 @@ export class Kai {
             completionAnnouncement: document.getElementById('flow-completion-announcement')
         };
 
-        // Motion Physics Curve: "Memory Foam"
-        this.memoryFoam = 'cubic-bezier(0.22, 1, 0.36, 1)';
         this.expandedCardId = null;
         this.heroHeader = new HeroHeader();
-        this.exerciseCards = new ExerciseCards(this.els.cards, this.engine, this.memoryFoam);
+        this.exerciseCards = new ExerciseCards(this.els.cards, this.engine);
 
         this.drafts = new Map();
         this.setEditor = new SetEditor(engine, message => this.showFeedback(message));
-        renderNetworkStatus(document.getElementById('network-status'));
         const networkButton = document.getElementById('network-status');
+        renderNetworkStatus(networkButton);
         const networkDescription = document.getElementById('network-description');
         const closeNetworkDescription = () => {
             networkDescription.hidden = true;
@@ -248,12 +246,11 @@ export class Kai {
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
             this.drafts.set(`${this.renderedCycle}:${this.renderedDay}:${form.dataset.exercise}:${form.dataset.next}`, { weight: form.elements.weight.value, reps: form.elements.reps.value, phase: form.elements.phase.value, rir: form.elements.rir.value });
         }
-        const workout = this.engine?.protocolData?.[state.day] || state.currentDayOpts;
+        const workout = this.engine.protocolData?.[state.day];
         if (!workout) return;
 
-        const doneIds = state.done?.[state.day]
-            ? Object.keys(state.done[state.day]).filter(id => state.done[state.day][id])
-            : (this.engine?.getDoneArray ? this.engine.getDoneArray(state.day) : []);
+        const checks = state.done?.[state.day] || {};
+        const doneIds = Object.keys(checks).filter(id => checks[id]);
         this.exerciseCards.render(
             state.day,
             workout,
@@ -343,29 +340,6 @@ export class Kai {
         feedback.classList.toggle('is-error', error);
     }
 
-    updateSwappedCard(state, detail) {
-        const day = detail?.dayIndex;
-        const exerciseSlot = detail?.exerciseSlot;
-        const workout = this.engine?.protocolData?.[day] || state.currentDayOpts;
-        if (!Number.isInteger(day) || !Number.isInteger(exerciseSlot) || !workout) {
-            this.render(state);
-            return;
-        }
-
-        const doneIds = state.done?.[day]
-            ? Object.keys(state.done[day]).filter(id => state.done[day][id])
-            : (this.engine?.getDoneArray ? this.engine.getDoneArray(day) : []);
-        this.exerciseCards.replaceCard(
-            day,
-            workout,
-            exerciseSlot,
-            doneIds,
-            this.expandedCardId,
-            card => this.toggleCard(card),
-            (card, event) => this.closeExpandedCard(card, event)
-        );
-    }
-
     /**
      * Surgically update the DOM for exercise completions without destroying existing elements,
      * preventing visual blinking and loss of expanded state.
@@ -377,25 +351,24 @@ export class Kai {
             return;
         }
 
-        const doneArr = state.done?.[state.day]
-            ? Object.keys(state.done[state.day]).filter(id => state.done[state.day][id])
-            : (this.engine?.getDoneArray ? this.engine.getDoneArray(state.day) : []);
+        const checks = state.done?.[state.day] || {};
 
         const movable = this.engine.busySlots?.(state.day) || [];
         // 1. Update Exercise Cards
         const cards = document.querySelectorAll('.card-wrapper');
         cards.forEach(card => {
-            card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(doneArr.includes(card.id)));
+            const done = Boolean(checks[card.id]);
+            card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(done));
             const handle = card.querySelector('.reorder-handle');
             if (handle) {
                 this.exerciseCards.updateBusyButton?.(card, movable);
                 handle.setAttribute('aria-expanded', 'false');
                 card.querySelector('.reorder-options').hidden = true;
-                card.querySelectorAll('[data-move]').forEach(button => { button.disabled = doneArr.includes(card.id); });
+                card.querySelectorAll('[data-move]').forEach(button => { button.disabled = done; });
                 const note = card.querySelector('.reorder-note');
-                if (note) note.hidden = !doneArr.includes(card.id);
+                if (note) note.hidden = !done;
             }
-            if (doneArr.includes(card.id)) {
+            if (done) {
                 card.classList.add('done');
             } else {
                 card.classList.remove('done');
@@ -404,12 +377,8 @@ export class Kai {
 
         this.updateNavState(state.day);
 
-        // 2. Update Finish Session Button State
-        const protocolLen = this.engine?.protocolData?.length || 1;
-        const mappedDay = state.day % protocolLen;
-        const dOpts = this.engine?.protocolData?.[mappedDay] || state.currentDayOpts;
-        if (dOpts && dOpts.exercises) {
-            this.exerciseCards.renderFinishButton(this.engine?.getCompletionSummary?.(state.day));
+        if (this.engine.protocolData?.[state.day]?.exercises) {
+            this.exerciseCards.renderFinishButton(this.engine.getCompletionSummary(state.day));
         }
     }
 
@@ -659,39 +628,6 @@ export class Kai {
         return true;
     }
 
-    onSyncQueued(detail) {
-        // Frosted-glass "Syncing..." pill
-        let pill = document.getElementById('kai-sync-pill');
-        if (!pill) {
-            pill = document.createElement('div');
-            pill.id = 'kai-sync-pill';
-            pill.innerText = 'Syncing...';
-            Object.assign(pill.style, {
-                position: 'fixed',
-                top: '20px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                padding: '8px 16px',
-                background: 'rgba(255, 255, 255, 0.1)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
-                borderRadius: '20px',
-                color: 'var(--text1)',
-                fontSize: '0.9rem',
-                fontWeight: '600',
-                zIndex: '9999',
-                opacity: '0',
-                transition: `opacity 0.3s ${this.memoryFoam}`
-            });
-            document.body.appendChild(pill);
-            void pill.offsetWidth; // Reflow
-        }
-
-        pill.style.opacity = '1';
-        clearTimeout(this.syncPillTimeout);
-        this.syncPillTimeout = setTimeout(() => pill.style.opacity = '0', 1500);
-    }
-
     setupNavGestures() {
         if (!this.els.navDock) return;
 
@@ -812,64 +748,5 @@ export class Kai {
                 }, 280);
             });
         }, 170);
-    }
-
-    initWebGL() {
-        const wrap = document.getElementById('canvas-wrap');
-        if (!wrap || !window.THREE) return;
-        const scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(0x0a0a0d, 0.002);
-
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 1000);
-        camera.position.z = 40;
-
-        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        wrap.appendChild(renderer.domElement);
-
-        const geometry = new THREE.BufferGeometry();
-        const vertices = [];
-        const size = 200;
-        for ( let i = 0; i < 800; i ++ ) {
-            const x = (Math.random() - 0.5) * size;
-            const y = (Math.random() - 0.5) * size;
-            const z = (Math.random() - 0.5) * size;
-            vertices.push(x, y, z);
-        }
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-
-        const material = new THREE.PointsMaterial({
-            color: 0xc9a96e,
-            size: 0.3,
-            transparent: true,
-            opacity: 0.15
-        });
-
-        const particles = new THREE.Points(geometry, material);
-        scene.add(particles);
-
-        let mx = 0, my = 0;
-        window.addEventListener('mousemove', e => {
-            mx = (e.clientX / window.innerWidth) * 2 - 1;
-            my = -(e.clientY / window.innerHeight) * 2 + 1;
-        });
-
-        function animate() {
-            requestAnimationFrame(animate);
-            particles.rotation.y += 0.0002;
-            particles.rotation.x += 0.0001;
-            camera.position.x += (mx * 5 - camera.position.x) * 0.02;
-            camera.position.y += (my * 5 - camera.position.y) * 0.02;
-            camera.lookAt(scene.position);
-            renderer.render(scene, camera);
-        }
-        animate();
-
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
     }
 }

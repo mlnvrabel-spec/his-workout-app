@@ -125,7 +125,7 @@ assert.match(backendCoachSource, /Maximum 3 sentences/);
 // PRODUCT_SPEC §5: long-press reset and installable PWA shell remain wired.
 assert.match(kaiSource, /addEventListener\('pointerdown', startPress\)/);
 assert.match(kaiSource, /resetDayLogs/);
-assert.match(indexHtml, /id="canvas-wrap"/);
+assert.match(indexHtml, /<link rel="manifest" href="\/public\/manifest\.json">/);
 assert.equal(manifest.display, 'standalone');
 assert.equal(manifest.orientation, 'portrait-primary');
 assert.deepEqual(manifest.icons.map(icon => icon.sizes), ['192x192', '512x512']);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { trainingAverages, muscleVolume } from './src/core/TrainingStats.js';
+import { trainingAverages, muscleVolume, checkedByMuscle } from './src/core/TrainingStats.js';
 
 const actual = (id, date, kind = 'gym', status = 'completed') => ({ id, date, kind, status });
 const entries = [actual('a', '2026-10-07'), actual('b', '2026-10-20'), actual('b', '2026-10-20'),
@@ -30,7 +30,23 @@ for (let i=0;i<4;i++) assert.equal(nextSet(phases, phases.slice(0,i)).draft,phas
 assert.equal(nextSet(phases,[phases[2]]).draft,phases[3]);
 assert.equal(muscleVolume({logs:[{...press,sets:phases}]},{p:{sequencing:{primary:'chest'}}},'2026-10-20',7)[0].current,2);
 
-import { checkedByMuscle } from './src/core/TrainingStats.js';
 const checked = {day:0, exercises:[{_exerciseId:'p'},{_exerciseId:'p'}], done:{0:{'ex-0-0':true}}};
 assert.deepEqual(checkedByMuscle({workouts:['13','14','20'].map(day=>({...checked,sessionId:'2026-10-'+day}))},
     {p:{sequencing:{primary:'chest'}}},'2026-10-20',7), [{muscle:'chest',current:2,prior:1}]);
+
+// Checks and logged sets use the same muscle grouping and chest-first ordering.
+const exercises = ['row', 'unknown', 'press', 'row'].map(_exerciseId => ({ _exerciseId }));
+const library = { row: { sequencing: { primary: 'back' } }, press: { sequencing: { primary: 'chest' } } };
+const snapshot = {
+    workouts: [{ day: 0, sessionId: '2026-10-20', exercises,
+        done: { 0: Object.fromEntries(exercises.map((_, i) => [`ex-0-${i}`, true])) } }],
+    logs: exercises.map(({ _exerciseId }, i) => ({ exercise_id: _exerciseId, session_id: 's',
+        sets: [{ set_number: i + 1, timestamp: '2026-10-20T12:00:00' }] }))
+};
+for (const measure of [muscleVolume, checkedByMuscle]) {
+    assert.deepEqual(measure(snapshot, library, '2026-10-20', 7), [
+        { muscle: 'chest', current: 1, prior: 0 },
+        { muscle: 'back', current: 2, prior: 0 },
+        { muscle: 'unclassified', current: 1, prior: 0 }
+    ]);
+}

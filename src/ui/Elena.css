@@ -26,22 +26,18 @@
             --accent-glow: rgba(201, 169, 110, 0.18);
             --teal: #5ec4b6;
             --teal-dim: rgba(94, 196, 182, 0.10);
-            --teal-glow: rgba(94, 196, 182, 0.20);
             --green: #4ade80;
             --green-dim: rgba(74, 222, 128, 0.10);
             --amber: #fbbf24;
-            --amber-dim: rgba(251, 191, 36, 0.10);
             --red: #f87171;
             --red-dim: rgba(248, 113, 113, 0.10);
             --nav-bg: rgba(0, 0, 0, 0.80);
             --overlay: rgba(0, 0, 0, 0.85);
             --glow1: rgba(255, 255, 255, 0.02);
-            --glow2: rgba(94, 196, 182, 0.03);
             --shadow1: 0 4px 24px rgba(0, 0, 0, 0.4);
             --shadow2: 0 12px 40px rgba(0, 0, 0, 0.6);
             --shadow3: 0 20px 60px rgba(0, 0, 0, 0.8);
             --card-gradient: radial-gradient(ellipse at top left, #1c1c1e 0%, #0a0a0c 100%);
-            --readiness-gradient: radial-gradient(ellipse at top left, #0A2E2E 0%, #0a0f12 100%);
         }
 
         [data-theme="light"] {
@@ -62,22 +58,18 @@
             --accent-glow: rgba(139, 105, 20, 0.10);
             --teal: #2a9d8f;
             --teal-dim: rgba(42, 157, 143, 0.08);
-            --teal-glow: rgba(42, 157, 143, 0.15);
             --green: #16a34a;
             --green-dim: rgba(22, 163, 74, 0.08);
             --amber: #d97706;
-            --amber-dim: rgba(217, 119, 6, 0.08);
             --red: #dc2626;
             --red-dim: rgba(220, 38, 38, 0.08);
             --nav-bg: rgba(248, 247, 244, 0.80);
             --overlay: rgba(0, 0, 0, 0.25);
             --glow1: rgba(139, 105, 20, 0.04);
-            --glow2: rgba(42, 157, 143, 0.03);
             --shadow1: 0 1px 6px rgba(0, 0, 0, 0.04), 0 0 1px rgba(0, 0, 0, 0.04);
             --shadow2: 0 6px 20px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.06);
             --shadow3: 0 12px 40px rgba(0, 0, 0, 0.1);
             --card-gradient: linear-gradient(135deg, #ffffff 0%, #faf9f6 100%);
-            --readiness-gradient: linear-gradient(135deg, rgba(42,157,143,0.08) 0%, rgba(139,105,20,0.04) 100%)
         }
 
         * {
@@ -106,55 +98,6 @@
             transition: none
         }
 
-        #canvas-wrap {
-            display: none;
-        }
-
-        .ambient-blob {
-            position: absolute;
-            border-radius: 50%;
-            opacity: 0.25;
-            animation: float-blob 20s infinite alternate ease-in-out;
-            will-change: transform;
-            pointer-events: none;
-        }
-
-        [data-theme="light"] .ambient-blob {
-            opacity: 0.15;
-            /* Subtler in light mode */
-        }
-
-        @keyframes float-blob {
-            0% {
-                transform: translate(0, 0) scale(1);
-            }
-
-            33% {
-                transform: translate(30vw, 20vh) scale(1.2);
-            }
-
-            66% {
-                transform: translate(-20vw, 40vh) scale(0.8);
-            }
-
-            100% {
-                transform: translate(10vw, -10vh) scale(1.1);
-            }
-        }
-
-        canvas {
-            display: block;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            mix-blend-mode: screen
-        }
-
-        [data-theme="light"] canvas {
-            mix-blend-mode: multiply;
-            opacity: 0.3
-        }
-
         #app {
             position: relative;
             z-index: 1;
@@ -165,25 +108,7 @@
             padding-bottom: calc(var(--nav-h) + 28px + env(safe-area-inset-bottom) + var(--visual-viewport-bottom))
         }
 
-
-        .hero-bento {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-            margin: 10px 0 0;
-            max-height: 500px;
-            transition:
-                max-height  0.42s cubic-bezier(0.34, 1.2, 0.64, 1),
-                opacity     0.3s  cubic-bezier(0.34, 1.2, 0.64, 1),
-                margin      0.38s cubic-bezier(0.34, 1.2, 0.64, 1),
-                transform   0.38s cubic-bezier(0.34, 1.2, 0.64, 1);
-            transform-origin: top center;
-            overflow: visible;
-            will-change: max-height, opacity;
-        }
-
-
-        /* â”€â”€ Header Controls Group â”€â”€ */
+        /* Header Controls Group */
 
         .ctrl-btn {
             width: 40px;
@@ -209,74 +134,7 @@
             fill: var(--text2);
         }
 
-
-        .theme-btn {
-            width: 40px;
-            height: 40px;
-            border-radius: 14px;
-            border: 1px solid var(--border2);
-            background: var(--surface);
-            backdrop-filter: blur(16px);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: all var(--dur)
-        }
-
-        .theme-btn:active {
-            transform: scale(0.9)
-        }
-
-        .theme-btn svg {
-            width: 18px;
-            height: 18px;
-            fill: var(--text2)
-        }
-
-        /* â”€â”€ Garmin Status Pill â”€â”€ */
-        .garmin-pill {
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            padding: 5px 10px;
-            border-radius: 20px;
-            border: 1px solid currentColor;
-            opacity: 0.75;
-            transition: all 0.4s var(--ease);
-            align-self: flex-start;
-            white-space: nowrap;
-        }
-
-        .garmin-pill.live {
-            color: var(--accent);
-            background: var(--accent-dim);
-            border-color: transparent;
-            animation: none;
-        }
-
-        .garmin-pill.cached {
-            color: var(--text3);
-            background: rgba(128,128,128,0.07);
-            border-color: transparent;
-            animation: none;
-        }
-
-        .garmin-pill.syncing {
-            color: var(--teal);
-            background: var(--teal-dim);
-            border-color: transparent;
-            animation: pulse-sync 1.5s infinite var(--ease);
-        }
-
-        @keyframes pulse-sync {
-            0% { opacity: 0.6; transform: scale(0.98); }
-            50% { opacity: 1; transform: scale(1.02); }
-            100% { opacity: 0.6; transform: scale(0.98); }
-        }
-
-        /* â”€â”€ Settings Panel â”€â”€ */
+        /* Settings Panel */
         #settings-backdrop {
             position: fixed;
             inset: 0;
@@ -446,151 +304,6 @@
             background: var(--red-dim);
         }
 
-        /* â”€â”€ Training Flow Hero â”€â”€ */
-        .training-flow {
-            grid-column: 1 / -1;
-            min-height: 122px;
-            padding: 18px 20px;
-            border-radius: var(--radius);
-            background: var(--card-gradient);
-            box-shadow: var(--shadow1);
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            animation: fadeSlide .4s var(--ease) backwards;
-        }
-
-        .readiness-card[hidden],
-        .memory-strip[hidden] {
-            display: none;
-        }
-
-        .flow-header,
-        .flow-steps,
-        .week-rhythm {
-            display: flex;
-            align-items: center;
-        }
-
-        .flow-header,
-        .flow-step-meta,
-        .flow-step-current + .flow-arrow,
-        .flow-step-current + .flow-arrow + .flow-step {
-            display: none;
-        }
-
-        .flow-header {
-            justify-content: space-between;
-        }
-
-        .flow-label,
-        .flow-step-label {
-            font-size: 10px;
-            font-weight: 800;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-        }
-
-        .flow-label {
-            color: var(--accent);
-        }
-
-        .flow-week-count {
-            color: var(--text2);
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.8px;
-        }
-
-        .flow-steps {
-            width: 100%;
-            gap: 10px;
-            justify-content: center;
-        }
-
-        .flow-step {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .flow-step-label {
-            color: var(--text2);
-            margin-bottom: 7px;
-        }
-
-        .flow-step-current .flow-step-label {
-            color: var(--accent);
-        }
-
-        .flow-step-title {
-            color: var(--text1);
-            font-family: var(--font);
-            font-size: 19px;
-            font-weight: 300;
-            line-height: 1.05;
-            letter-spacing: -0.5px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .flow-step-current .flow-step-title {
-            font-size: 19px;
-        }
-
-        .flow-step-meta {
-            min-height: 14px;
-            margin-top: 5px;
-            color: var(--text2);
-            font-size: 10px;
-            font-weight: 600;
-            letter-spacing: 0.4px;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            text-transform: uppercase;
-            white-space: nowrap;
-        }
-
-        .flow-arrow {
-            color: var(--border2);
-            font-size: 18px;
-            flex: 0 0 auto;
-        }
-
-        .week-rhythm {
-            width: 100%;
-            justify-content: space-between;
-            margin-top: 14px;
-        }
-
-        .week-day {
-            display: flex;
-            flex: 1;
-            flex-direction: column;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .week-day-label {
-            color: var(--text2);
-            font-size: 9px;
-            font-weight: 700;
-            text-transform: uppercase;
-        }
-
-        .week-day-marker {
-            width: 100%;
-            max-width: 28px;
-            height: 3px;
-            border-radius: 2px;
-            background: var(--border2);
-        }
-
-        .week-day-marker.is-complete {
-            background: var(--accent);
-            box-shadow: 0 0 8px var(--accent-glow);
-        }
-
         .flow-completion-announcement {
             position: absolute;
             width: 1px;
@@ -603,280 +316,7 @@
             border: 0;
         }
 
-        .training-flow.is-sealing .flow-step-current {
-            animation: session-settle 620ms var(--ease) both;
-        }
-
-        .training-flow.is-sealing .week-day.is-today .week-day-marker.is-complete {
-            animation: session-marker-seal 560ms var(--ease) 100ms both;
-        }
-
-        @keyframes session-settle {
-            0% {
-                opacity: 0;
-                transform: translateY(8px);
-            }
-            100% {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-
-        @keyframes session-marker-seal {
-            0% {
-                opacity: 0.38;
-                transform: scaleX(0.28);
-            }
-            58% {
-                opacity: 1;
-                transform: scaleX(1.08);
-            }
-            100% {
-                opacity: 1;
-                transform: scaleX(1);
-            }
-        }
-
-        /* Legacy Hero card styles remain below for a non-breaking app shell migration. */
-        .readiness-card {
-            padding: 20px;
-            background: var(--readiness-gradient);
-            border: none;
-            border-radius: var(--radius);
-            box-shadow: var(--shadow1);
-            position: relative;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            min-height: 160px;
-            animation: fadeSlide .5s var(--ease);
-            transition: all 0.4s var(--ease);
-        }
-
-        .readiness-card.overdrive {
-            background: radial-gradient(ellipse at top left, #290a2e 0%, #0a0f12 100%);
-            box-shadow: 0 0 30px rgba(180, 80, 255, 0.2);
-        }
-
-        [data-theme="light"] .readiness-card.overdrive {
-            background: linear-gradient(135deg, rgba(180, 80, 255, 0.08) 0%, rgba(139, 105, 20, 0.04) 100%);
-            box-shadow: 0 0 20px rgba(180, 80, 255, 0.15);
-        }
-
-        .readiness-card::before {
-            content: '';
-            position: absolute;
-            top: -40%;
-            right: -20%;
-            width: 200px;
-            height: 200px;
-            border-radius: 50%;
-            background: radial-gradient(circle, var(--teal-glow) 0%, transparent 70%);
-            pointer-events: none;
-            transition: background 0.4s var(--ease);
-        }
-
-        .readiness-card.overdrive::before {
-            background: radial-gradient(circle, rgba(180, 80, 255, 0.25) 0%, transparent 70%);
-        }
-
-        .readiness-header {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            margin-bottom: 12px;
-            position: relative;
-            z-index: 1
-        }
-
-        .readiness-left {
-            display: flex;
-            flex-direction: column;
-            gap: 2px
-        }
-
-        .readiness-label {
-            font-size: 10px;
-            font-weight: 800;
-            letter-spacing: 2.5px;
-            text-transform: uppercase;
-            color: var(--teal);
-            opacity: 0.9;
-            transition: color 0.3s var(--ease);
-        }
-
-        .readiness-card.overdrive .readiness-label {
-            color: #b450ff;
-        }
-
-        .readiness-score {
-            font-family: var(--font);
-            font-size: 64px;
-            font-weight: 200;
-            line-height: 1;
-            color: var(--text1);
-            letter-spacing: -3px;
-        }
-
-        .readiness-status {
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            margin-top: 4px;
-        }
-
-        .readiness-sparkline {
-            position: relative;
-            z-index: 1;
-            margin-top: 8px;
-            height: 40px
-        }
-
-        .readiness-sparkline svg {
-            width: 100%;
-            height: 40px;
-            overflow: visible
-        }
-
-        .sparkline-path {
-            fill: none;
-            stroke: var(--teal);
-            stroke-width: 1.5;
-            stroke-linecap: round;
-            stroke-linejoin: round;
-            filter: drop-shadow(0 0 6px var(--teal-glow));
-            transition: stroke 0.4s, filter 0.4s;
-        }
-
-        .readiness-card.overdrive .sparkline-path {
-            stroke: #b450ff;
-            filter: drop-shadow(0 0 8px rgba(180, 80, 255, 0.3));
-        }
-
-        .sparkline-area {
-            fill: url(#sparkGrad);
-            opacity: 0.3;
-            transition: fill 0.4s;
-        }
-
-        .readiness-card.overdrive .sparkline-area {
-            fill: url(#sparkGradOverdrive);
-        }
-
-        /* Ã¢â€â‚¬Ã¢â€â‚¬ Memory Strip (Bento Right Side) Ã¢â€â‚¬Ã¢â€â‚¬ */
-        .memory-strip {
-            padding: 20px;
-            background: var(--card-gradient);
-            border: none;
-            border-radius: var(--radius);
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            justify-content: space-between;
-            box-shadow: var(--shadow1);
-            min-height: 160px;
-            animation: fadeSlide .4s var(--ease) .1s backwards;
-        }
-
-        @keyframes fadeSlide {
-            from {
-                opacity: 0;
-                transform: translateY(-8px)
-            }
-        }
-
-        .mem-icon {
-            width: 36px;
-            height: 36px;
-            border-radius: 12px;
-            background: var(--surface2);
-            border: 1px solid var(--border2);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-        }
-
-        .mem-icon svg {
-            width: 20px;
-            height: 20px;
-            fill: var(--text2)
-        }
-
-        .mem-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            width: 100%;
-        }
-
-        .mem-date {
-            font-size: 11px;
-            font-weight: 600;
-            color: var(--text2);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .mem-bottom {
-            width: 100%;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .mem-label {
-            font-size: 10px;
-            color: var(--accent);
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-            font-weight: 700;
-        }
-
-        .mem-title {
-            font-family: var(--font);
-            font-size: 26px;
-            font-weight: 300;
-            color: var(--text1);
-            line-height: 1;
-            margin-bottom: 12px;
-            letter-spacing: -0.5px;
-        }
-
-        .mem-prog-wrap {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .mem-prog-bar {
-            flex: 1;
-            height: 4px;
-            background: rgba(255, 255, 255, 0.08);
-            border-radius: 2px;
-            overflow: hidden;
-        }
-
-        .mem-prog-fill {
-            height: 100%;
-            background: var(--text1);
-            border-radius: 2px;
-        }
-
-        .mem-prog-text {
-            font-size: 11px;
-            color: var(--text2);
-            font-weight: 600;
-        }
-
-        .mem-text strong {
-            color: var(--accent2);
-            font-weight: 700
-        }
-
-        /* Ã¢â€â‚¬Ã¢â€â‚¬ Uniform List Layout Ã¢â€â‚¬Ã¢â€â‚¬ */
+        /* Uniform List Layout */
         .cards {
             padding: 8px 24px 24px;
             display: flex;
@@ -939,19 +379,6 @@
             box-shadow: var(--shadow2), 0 0 20px var(--glow1)
         }
 
-        /* Live Card Border Ã¢â‚¬â€ slow orbiting arc */
-        @property --angle {
-            syntax: '<angle>';
-            initial-value: 0deg;
-            inherits: false;
-        }
-
-        @keyframes borderOrbit {
-            to { --angle: 360deg; }
-        }
-
-        /* Removed exercise target cycle highlight */
-
         /* Done-state: desaturation + gold checkmark bloom */
         .card-wrapper.done .card {
             filter: grayscale(0.5) brightness(0.85);
@@ -1006,49 +433,7 @@
             will-change: transform;
         }
 
-        @keyframes exNameSwap {
-            0%   { opacity: 1; transform: translateX(0); }
-            35%  { opacity: 0; transform: translateX(-28px); }
-            65%  { opacity: 0; transform: translateX(28px); }
-            100% { opacity: 1; transform: translateX(0); }
-        }
-
-        .ex-name--swap {
-            animation: exNameSwap 0.34s ease forwards;
-        }
-
-        /* Swap position dots â€” shown inline in ex-meta for swappable exercises */
-        .swap-dots {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            margin-left: 2px;
-        }
-
-        .swap-dot {
-            width: 5px;
-            height: 5px;
-            border-radius: 50%;
-            background: var(--text3);
-            transition: background 0.2s, transform 0.2s;
-        }
-
-        .swap-dot.active {
-            background: var(--accent);
-            transform: scale(1.3);
-        }
-
-        .card-wrapper.done .swap-dots {
-            display: none;
-        }
-
-        .card-wrapper.done .ex-name {
-            opacity: .35;
-            text-decoration: line-through;
-            text-decoration-color: var(--text3)
-        }
-
-        /* â”€â”€ Custom Exercise Indicator â”€â”€ */
+        /* Custom Exercise Indicator */
         .ex-custom-tag {
             display: inline-flex;
             align-items: center;
@@ -1288,11 +673,6 @@
             color: var(--text2)
         }
 
-        /* Intensity indicator bar - removed for Oura pebble aesthetic */
-        .intensity-bar {
-            display: none;
-        }
-
         .workout-actions {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
@@ -1330,23 +710,6 @@
             color: var(--text1);
             box-shadow: none;
             border: 1px solid var(--border2);
-        }
-
-        .reset-btn {
-            flex: 1;
-            padding: 18px;
-            border-radius: var(--radius-sm);
-            background: var(--surface2);
-            color: var(--text2);
-            font-size: 14px;
-            font-weight: 700;
-            border: 1px solid var(--border);
-            cursor: pointer;
-            transition: all var(--dur) var(--ease);
-        }
-
-        .reset-btn:active {
-            transform: scale(0.96);
         }
 
         .card-wrapper.done .ex-name {
@@ -1411,54 +774,8 @@
             transition: color .3s
         }
 
-        .nav-sub {
-            font-size: 12px;
-            font-weight: 600;
-            color: var(--text2);
-            margin-top: 2px;
-            transition: color .3s
-        }
-
         .nav-item.active .nav-label {
             color: var(--accent)
-        }
-
-        .nav-item.active .nav-sub {
-            color: var(--text1)
-        }
-
-        /* Live target session border */
-        .nav-item.live::after {
-            content: '';
-            position: absolute;
-            inset: 0px;
-            border-radius: 18px;
-            border: 2px solid transparent;
-            z-index: -1;
-            background: conic-gradient(
-                from var(--angle),
-                transparent 0%,
-                transparent 60%,
-                rgba(201, 169, 110, 0.2) 80%,
-                rgba(226, 201, 146, 0.45) 90%,
-                rgba(201, 169, 110, 0.2) 100%
-            ) border-box;
-            -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
-            -webkit-mask-composite: xor;
-            mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
-            mask-composite: exclude;
-            animation: borderOrbit 10s linear infinite;
-        }
-
-        [data-theme="light"] .nav-item.live::after {
-            background: conic-gradient(
-                from var(--angle),
-                transparent 0%,
-                transparent 60%,
-                rgba(139, 105, 20, 0.15) 80%,
-                rgba(165, 125, 30, 0.35) 90%,
-                rgba(139, 105, 20, 0.15) 100%
-            ) border-box;
         }
 
         .ai-fab {
@@ -1615,55 +932,6 @@
             fill: var(--text2)
         }
 
-        .api-cfg {
-            max-height: 0;
-            overflow: hidden;
-            transition: max-height .3s;
-            padding: 0 24px;
-            background: var(--surface2);
-            position: relative;
-            z-index: 1
-        }
-
-        .api-cfg.show {
-            max-height: 160px;
-            padding: 16px 24px
-        }
-
-        .api-input {
-            width: 100%;
-            background: var(--bg2);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 12px 14px;
-            color: var(--text1);
-            font-family: var(--font);
-            font-size: 13px;
-            outline: none;
-            margin-bottom: 10px
-        }
-
-        .api-input:focus {
-            border-color: var(--accent)
-        }
-
-        .save-btn {
-            width: 100%;
-            padding: 12px;
-            border-radius: 12px;
-            background: var(--text1);
-            color: var(--bg);
-            font-weight: 700;
-            font-size: 13px;
-            border: none;
-            cursor: pointer;
-            transition: opacity .2s
-        }
-
-        .save-btn:active {
-            opacity: 0.8
-        }
-
         .chat-body {
             flex: 1;
             padding: 24px;
@@ -1787,9 +1055,7 @@
             fill: currentColor
         }
 
-        /* â”€â”€ Tonal Performance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-           A calmer, more legible dark system: materials establish hierarchy,
-           while accent colours remain reserved for status and progress. */
+        /* Theme colors, shadows and spacing */
         :root {
             --radius: 24px;
             --radius-sm: 18px;
@@ -1816,22 +1082,18 @@
             --accent-glow: rgba(201, 177, 121, 0.24);
             --teal: #7bc9bc;
             --teal-dim: rgba(123, 201, 188, 0.14);
-            --teal-glow: rgba(123, 201, 188, 0.24);
             --green: #8bcf9b;
             --green-dim: rgba(139, 207, 155, 0.14);
             --amber: #e1ad7c;
-            --amber-dim: rgba(225, 173, 124, 0.14);
             --red: #e08b82;
             --red-dim: rgba(224, 139, 130, 0.14);
             --nav-bg: rgba(31, 34, 38, 0.92);
             --overlay: rgba(11, 13, 15, 0.78);
             --glow1: rgba(123, 201, 188, 0.08);
-            --glow2: rgba(201, 177, 121, 0.06);
             --shadow1: 0 12px 30px rgba(4, 6, 8, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.045);
             --shadow2: 0 18px 40px rgba(4, 6, 8, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.07);
             --shadow3: 0 24px 52px rgba(4, 6, 8, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
             --card-gradient: linear-gradient(145deg, #282b2f 0%, #202327 100%);
-            --readiness-gradient: linear-gradient(145deg, #20353b 0%, #1b2529 100%);
         }
 
         body[data-theme="light"] {
@@ -1853,108 +1115,27 @@
             --accent-glow: rgba(142, 114, 61, 0.18);
             --teal: #287a71;
             --teal-dim: rgba(40, 122, 113, 0.10);
-            --teal-glow: rgba(40, 122, 113, 0.16);
             --green: #317948;
             --green-dim: rgba(49, 121, 72, 0.12);
             --amber: #a85d32;
-            --amber-dim: rgba(168, 93, 50, 0.12);
             --red: #ad514d;
             --red-dim: rgba(173, 81, 77, 0.12);
             --nav-bg: rgba(250, 249, 245, 0.9);
             --overlay: rgba(23, 25, 25, 0.28);
             --glow1: rgba(40, 122, 113, 0.06);
-            --glow2: rgba(142, 114, 61, 0.06);
             --shadow1: 0 10px 24px rgba(35, 37, 35, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.8);
             --shadow2: 0 18px 36px rgba(35, 37, 35, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.9);
             --shadow3: 0 24px 48px rgba(35, 37, 35, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
             --card-gradient: linear-gradient(145deg, #ffffff 0%, #f6f5f1 100%);
-            --readiness-gradient: linear-gradient(145deg, #e3f1ed 0%, #f1f3ef 100%);
         }
 
-        .ctrl-btn,
-        .theme-btn {
+        .ctrl-btn {
             width: 42px;
             height: 42px;
             border: 0;
             border-radius: 50%;
             background: var(--surface2);
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-        }
-
-        .ctrl-btn svg,
-        .theme-btn svg {
-            fill: var(--text2);
-        }
-
-        .hero-bento {
-            margin-top: 22px;
-        }
-
-        .training-flow {
-            min-height: 134px;
-            padding: 20px;
-            border-radius: var(--radius);
-            background: linear-gradient(140deg, #263b45 0%, #202b30 54%, #242528 100%);
-            box-shadow: var(--shadow2);
-            overflow: hidden;
-            position: relative;
-        }
-
-        .training-flow::after {
-            content: '';
-            position: absolute;
-            width: 160px;
-            height: 160px;
-            right: -70px;
-            bottom: -102px;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(123, 201, 188, 0.18) 0%, transparent 68%);
-            pointer-events: none;
-        }
-
-        .flow-steps,
-        .week-rhythm {
-            position: relative;
-            z-index: 1;
-        }
-
-        .flow-step-label {
-            color: rgba(244, 241, 236, 0.62);
-            font-size: 9px;
-            letter-spacing: 1.8px;
-        }
-
-        .flow-step-current .flow-step-label {
-            color: var(--accent2);
-        }
-
-        .flow-step-title,
-        .flow-step-current .flow-step-title {
-            font-size: 20px;
-            font-weight: 420;
-            letter-spacing: -0.7px;
-        }
-
-        .flow-arrow {
-            color: rgba(244, 241, 236, 0.34);
-        }
-
-        .week-rhythm {
-            margin-top: 17px;
-        }
-
-        .week-day-label {
-            color: rgba(244, 241, 236, 0.56);
-        }
-
-        .week-day-marker {
-            height: 2px;
-            background: rgba(244, 241, 236, 0.18);
-        }
-
-        .week-day-marker.is-complete {
-            background: var(--teal);
-            box-shadow: 0 0 7px rgba(123, 201, 188, 0.28);
         }
 
         .cards {
@@ -2052,14 +1233,6 @@
             color: var(--amber);
         }
 
-        .swap-dot {
-            background: var(--text3);
-        }
-
-        .swap-dot.active {
-            background: var(--accent2);
-        }
-
         .check-wrap {
             width: 44px;
             height: 44px;
@@ -2127,12 +1300,6 @@
             border: 0;
         }
 
-        .finish-btn--locked {
-            background: var(--surface2);
-            color: var(--text3);
-            box-shadow: none;
-        }
-
         .nav-item.completed::before {
             content: '';
             position: absolute;
@@ -2191,16 +1358,8 @@
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
         }
 
-        .nav-item.live::after {
-            display: none;
-        }
-
         .nav-label {
             color: var(--text3);
-        }
-
-        .nav-sub {
-            color: var(--text2);
         }
 
         .nav-item.active .nav-label {
@@ -2241,8 +1400,7 @@
             border-color: var(--border);
         }
 
-        .chat-input-wrap,
-        .api-input {
+        .chat-input-wrap {
             background: var(--surface-inset);
             border-color: var(--border);
         }
@@ -2286,45 +1444,6 @@
             }
         }
 
-        /* â”€â”€ Soft daylight and dock veil â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-        body[data-theme="light"] .training-flow {
-            background: linear-gradient(140deg, #dce9ea 0%, #e8ece8 52%, #e9e5de 100%);
-            box-shadow: var(--shadow2);
-        }
-
-        body[data-theme="light"] .training-flow::after {
-            background: radial-gradient(circle, rgba(40, 122, 113, 0.13) 0%, transparent 68%);
-        }
-
-        body[data-theme="light"] .flow-step-label {
-            color: rgba(29, 32, 31, 0.58);
-        }
-
-        body[data-theme="light"] .flow-step-current .flow-step-label {
-            color: var(--accent);
-        }
-
-        body[data-theme="light"] .flow-step-title {
-            color: var(--text1);
-        }
-
-        body[data-theme="light"] .flow-arrow {
-            color: rgba(29, 32, 31, 0.34);
-        }
-
-        body[data-theme="light"] .week-day-label {
-            color: rgba(29, 32, 31, 0.54);
-        }
-
-        body[data-theme="light"] .week-day-marker {
-            background: rgba(29, 32, 31, 0.16);
-        }
-
-        body[data-theme="light"] .week-day-marker.is-complete {
-            background: var(--teal);
-            box-shadow: 0 0 7px var(--teal-glow);
-        }
-
         .dock-veil {
             position: fixed;
             z-index: 950;
@@ -2334,7 +1453,6 @@
             background: linear-gradient(transparent, var(--bg) 90%);
         }
 
-        /* Exercise cards share the Hero's molded, quietly lit surfaceâ€”not its color. */
         body[data-theme="light"] .card {
             background: var(--surface2);
             box-shadow: none;
@@ -2457,8 +1575,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .network-status[data-state="SYNCING"] { color: var(--accent); }
 .session-feedback { margin: 0 20px 14px; padding: 12px 4px; color: var(--teal); font-size: 13px; line-height: 1.5; }
 .session-feedback.is-error { color: var(--red); }
-.completion-count { font-size: 12px; line-height: 1.5; text-align: center; color: var(--text2); }
-.completed-caption { color: var(--teal); text-align: center; line-height: 1.5; }
 .card-wrapper.active .card-details { max-height: none; }
 .set-logging { padding-bottom: 24px; }
 .logged-sets { list-style: none; margin: 12px 0; }
@@ -2515,7 +1631,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .logged-sets li { align-items: center; flex-wrap: wrap; }
 .logged-sets li > span { flex: 1 1 90px; }
 .logged-sets strong { color: var(--text1); }
-.set-effort { display: block; font-size: 11px; line-height: 1.5; margin-top: 4px; color: var(--text2); }
 .edit-set-btn { min-width: 48px; min-height: 48px; border: 0; border-radius: 12px; background: var(--surface2); color: var(--text1); font: inherit; cursor: pointer; }
 .technique-disclosure { margin-top: 22px; border-top: 1px solid var(--border); }
 .technique-disclosure > summary { min-height: 48px; padding: 16px 0; color: var(--text2); cursor: pointer; font-size: 13px; }

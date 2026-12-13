@@ -18,6 +18,18 @@ export function trainingAverages(entries, today) {
     });
 }
 
+function countExercise(counts, library, exerciseId, period) {
+    const muscle = library[exerciseId]?.sequencing?.primary || 'unclassified';
+    const row = counts.get(muscle) || { muscle, current: 0, prior: 0 };
+    row[period]++;
+    counts.set(muscle, row);
+}
+
+function sortedMuscles(counts) {
+    return [...counts.values()].sort((a,b) => Number(b.muscle === 'chest') - Number(a.muscle === 'chest')
+        || b.current - a.current || a.muscle.localeCompare(b.muscle));
+}
+
 // Use the date of the logged effort, including sets in an unfinished session.
 export function muscleVolume(snapshot, library, today, days) {
     const start = addDays(today, 1 - days);
@@ -25,7 +37,6 @@ export function muscleVolume(snapshot, library, today, days) {
     const counts = new Map();
     const seen = new Set();
     for (const log of snapshot.logs) {
-        const primary = library[log.exercise_id]?.sequencing?.primary || 'unclassified';
         for (const set of log.sets) {
             if (!isWorking(set) || !set.timestamp || !Number.isFinite(Date.parse(set.timestamp))) continue;
             const date = dateKey(new Date(set.timestamp));
@@ -33,13 +44,10 @@ export function muscleVolume(snapshot, library, today, days) {
             const key = JSON.stringify([log.session_id || log.workout_id, log.exercise_id, set.set_number, set.timestamp]);
             if (seen.has(key)) continue;
             seen.add(key);
-            const row = counts.get(primary) || { muscle: primary, current: 0, prior: 0 };
-            row[date >= start ? 'current' : 'prior']++;
-            counts.set(primary, row);
+            countExercise(counts, library, log.exercise_id, date >= start ? 'current' : 'prior');
         }
     }
-    return [...counts.values()].sort((a,b) => Number(b.muscle === 'chest') - Number(a.muscle === 'chest')
-        || b.current - a.current || a.muscle.localeCompare(b.muscle));
+    return sortedMuscles(counts);
 }
 
 // Compare completed exercises independently of logging habits.
@@ -51,12 +59,8 @@ export function checkedByMuscle(snapshot, library, today, days) {
         if (!w.sessionId || w.sessionId < previous || w.sessionId > today) continue;
         (w.exercises || []).forEach((exercise, index) => {
             if (!w.done?.[w.day]?.[`ex-${w.day}-${index}`]) return;
-            const muscle = library[exercise._exerciseId]?.sequencing?.primary || 'unclassified';
-            const row = counts.get(muscle) || { muscle, current: 0, prior: 0 };
-            row[w.sessionId >= start ? 'current' : 'prior']++;
-            counts.set(muscle, row);
+            countExercise(counts, library, exercise._exerciseId, w.sessionId >= start ? 'current' : 'prior');
         });
     }
-    return [...counts.values()].sort((a,b) => Number(b.muscle === 'chest') - Number(a.muscle === 'chest')
-        || b.current - a.current || a.muscle.localeCompare(b.muscle));
+    return sortedMuscles(counts);
 }

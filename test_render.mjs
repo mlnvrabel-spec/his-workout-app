@@ -13,7 +13,7 @@ for (const day of [0, 1, 0]) {
 }
 await workout.toggleComplete('ex-0-0', 0);
 globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '', querySelector: () => null }) };
-const cards = new ExerciseCards(null, workout, 'ease');
+const cards = new ExerciseCards(null, workout);
 for (let day = 0; day < workout.protocolData.length; day++) {
     await workout.setDay(day);
     for (const finished of [false, true]) {
@@ -22,10 +22,14 @@ for (let day = 0; day < workout.protocolData.length; day++) {
             const card = cards.createCard(day, workout.protocolData[day], exercise, index, `ex-${day}-${index}`, true, false);
             assert.match(card.innerHTML, /<dialog class="card-details exercise-sheet"/);
             assert.match(card.innerHTML, /data-sheet-close/);
+            assert.doesNotMatch(card.innerHTML, /transition:[^"]*undefined/);
             assert.match(card.innerHTML, /aria-expanded="false"/);
             assert.match(card.innerHTML, /aria-pressed="true"/);
             assert.match(card.innerHTML, /class="check-box"><svg[^>]*><path pathLength="1"/);
             assert.equal(card.innerHTML.includes('class="set-form"'), !finished);
+            const hasAlternatives = !finished && workout.getSwapOptions(exercise._exerciseId).length > 0;
+            assert.equal(card.innerHTML.includes('class="swap-indicator"'), hasAlternatives);
+            assert.equal(card.innerHTML.includes('data-replace-exercise='), hasAlternatives);
             const checkButton = card.innerHTML.match(/<button[^>]*class="check-wrap"[^>]*>/)[0];
             assert.equal(checkButton.includes(' disabled'), finished);
             assert.equal(card.innerHTML.includes('class="ex-num reorder-handle"'), !finished);
