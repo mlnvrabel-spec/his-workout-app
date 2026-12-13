@@ -8,6 +8,7 @@ import { ExerciseCards, setGuidance } from './ExerciseCards.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
+import { animateSelection } from './ViewNavigation.js';
 
 function updatePhase(form, engine, refill = true) {
     const id = form.dataset.exercise;
@@ -130,7 +131,16 @@ export class Kai {
                     const app = document.getElementById('app');
                     if (app && document.body.dataset.view === 'workout') app.scrollTop = 0;
                 }
+                const previousDay = this.renderedDay;
                 this.render(state);
+                if (type === 'day_change' && document.body.dataset.view === 'workout' &&
+                    Number.isInteger(previousDay) && previousDay !== state.day) {
+                    this.cancelDayMotion?.();
+                    this.cancelDayMotion = animateSelection(
+                        this.els.navDock?.querySelector('.nav-item.active'), this.els.cards,
+                        Math.sign(state.day - previousDay), window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    );
+                }
             }
         });
         window.addEventListener('engine:error', event => this.showFeedback(event.detail.message, true));

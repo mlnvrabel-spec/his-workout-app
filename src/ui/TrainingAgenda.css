@@ -82,19 +82,17 @@ body[data-theme="dark"] {
 .app-nav-item:focus-visible, .coach-launcher:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
 .coach-launcher { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: 0 0 64px; width: 64px; height: 64px; border: 0; border-radius: 50%; font: 500 12px var(--font); cursor: pointer; }
 body .workout-session-nav.nav-dock { display: flex; max-width: 696px; width: calc(100% - 48px); margin: 8px auto 12px; padding: 4px; height: 52px; border-radius: 16px; gap: 4px; border: 0; box-shadow: none; background: var(--split-track); backdrop-filter: none; -webkit-backdrop-filter: none; }
-.workout-session-nav::after {
-    content: ''; position: absolute; inset: 4px auto 4px 4px; pointer-events: none;
+.session-lens {
+    position: absolute; inset: 4px auto 4px 4px; pointer-events: none;
     /* Four equal buttons, three gaps and two insets of 4px. */
     width: calc((100% - 20px) / 4); border-radius: 12px;
     background: var(--split-fill);
     box-shadow: inset 0 1px 0 var(--rim), 0 2px 6px #0002;
     transform: translateX(calc(var(--selected-index, 0) * (100% + 4px)));
-    transition: transform var(--ui-state) var(--ui-ease);
 }
 .workout-session-nav .nav-item { flex: 1; min-width: 0; height: 44px; padding: 0; border-radius: 12px; transition: transform var(--ui-fast) var(--ui-ease); }
 body .workout-session-nav .nav-item.active { background: transparent; box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
-    .workout-session-nav .nav-item:active { transform: scale(.96); }
     .check-wrap:active:not(:disabled) .check-box { transform: scale(.92); transition-duration: 90ms; }
 }
 .workout-session-nav .nav-item .nav-label { font: 500 13px var(--font); text-transform: none; letter-spacing: -.015em; color: var(--text2); }
@@ -338,7 +336,7 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
     .settings-body { padding-inline: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .workout-session-nav::after, .check-box svg, :where(button) { transition: none !important; }
+    .session-lens, .check-box svg, :where(button) { transition: none !important; }
     .logged-sets .just-saved, .card-wrapper.active .details-inner,
     .agenda-dialog:not([hidden]) .agenda-dialog-panel, .set-editor:not([hidden]) .set-editor-form,
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
@@ -357,8 +355,14 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .app-nav .app-nav-item{position:relative;padding:0}
 .app-nav .app-nav-item[aria-current]{background:transparent;box-shadow:none}
 @media(prefers-reduced-motion:no-preference){
- .nav-lens{transition:transform .38s cubic-bezier(.22,.82,.22,1)}
- .nav-lens::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--rim);opacity:0}
+ .nav-lens,.session-lens{transition:transform .38s cubic-bezier(.22,.82,.22,1)}
+ .nav-lens::after,.session-lens::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--rim);opacity:0}
+ /* Distinct names restart the rim on every switch, including jumps across tabs. */
+ .session-lens:has(~ .active[data-day="0"])::after{animation:squashHome .36s}
+ .session-lens:has(~ .active[data-day="1"])::after{animation:squashCalendar .36s}
+ .session-lens:has(~ .active[data-day="2"])::after{animation:squashWorkout .36s}
+ .session-lens:has(~ .active[data-day="3"])::after{animation:squashFourth .36s}
+ @keyframes squashFourth{42%{opacity:1;transform:scale(1.09,.86)}}
  [data-view=home] .nav-lens::after{animation:squashHome .36s}
  [data-view=agenda] .nav-lens::after{animation:squashCalendar .36s}
  [data-view=workout] .nav-lens::after{animation:squashWorkout .36s}

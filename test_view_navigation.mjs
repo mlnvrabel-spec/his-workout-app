@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ViewNavigation } from './src/ui/ViewNavigation.js';
+import { ViewNavigation, animateSelection } from './src/ui/ViewNavigation.js';
 const calls = [], attributes = new Map();
 const button = name => ({ setAttribute: (key, value) => attributes.set(`${name}:${key}`, value), removeAttribute: key => attributes.delete(`${name}:${key}`) });
 let canceled = 0, reduced = false;
@@ -39,3 +39,18 @@ navigation.show('agenda');
 navigation.show('home');
 assert.equal(app.scrollTop,218);
 assert.equal(calls.length,count);
+
+const effects = [];
+const target = { animate(frames, options) {
+    const effect = { frames, options, canceled: false };
+    effects.push(effect);
+    return { cancel() { effect.canceled = true; } };
+} };
+const cancel = animateSelection(target, target, -1, false);
+assert.deepEqual(effects[0].frames.map(frame => frame.scale), ['1','.84','1.09','1']);
+assert.equal(effects[0].options.duration, 385);
+assert.equal(effects[1].frames[0].transform, 'translateX(-6px)');
+cancel();
+assert.ok(effects.every(effect => effect.canceled));
+animateSelection(target, target, 1, true);
+assert.equal(effects.length, 2);
