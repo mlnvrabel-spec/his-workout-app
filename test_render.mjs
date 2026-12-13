@@ -86,3 +86,14 @@ const full=previous.map(s=>({...s,reps:10}));
 assert.match(setGuidance(movement,full,[]), /smallest load increase/);
 full[0].rpe_source='unknown';
 assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);
+
+// Home uses the same icons for metric and schedule actions and both directions of paging.
+const {Overview} = await import('./src/ui/Overview.js');
+const root = { addEventListener(){}, querySelector(){return null;} };
+const overview = new Overview(root,workout,null);
+overview.render();
+assert.equal(root.innerHTML.match(/ui-icon icon-run/g)?.length, 2);
+assert.equal(root.innerHTML.match(/ui-icon icon-next/g)?.length, 4);
+assert.match(root.innerHTML,/icon-next back/);
+assert.match(root.innerHTML,/icon-gym/);
+assert.doesNotMatch(root.innerHTML,/undefined|[\u2039\u203a]/);

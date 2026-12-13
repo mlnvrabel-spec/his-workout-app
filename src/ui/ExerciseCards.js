@@ -1,3 +1,4 @@
+import { icon } from './Icons.js';
 import { nextSet, setTypes, typeOfSet, isWorking } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const swapInfoHint = (exercise, engine) => (engine?.getSwapOptions?.(exercise._exerciseId)?.length > 0)
@@ -85,7 +86,7 @@ export class ExerciseCards {
         const mistakes = exercise.mistakes?.map(mistake => `<li><div class="mistake-x">&times;</div><div class="detail-text">${mistake}</div></li>`).join('') || '';
         const swapInfo = !finished && this.engine?.getSwapGroupInfo?.(exercise._exerciseId);
         const swapIndicator = swapInfo?.options?.length > 1
-            ? '<span class="swap-indicator" aria-label="Alternatives available"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span>'
+            ? `<span class="swap-indicator" aria-label="Alternatives available">${icon('swap')}</span>`
             : '';
         const originalName = isCustom ? (this.engine?.exerciseLibrary?.[originalExerciseId]?.name || originalExerciseId) : '';
         const customTag = isCustom ? `<div class="ex-custom-tag">&#8634; ${originalName}</div>` : '';
@@ -118,7 +119,7 @@ export class ExerciseCards {
                     <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" /></svg></span></button>
                 </div>
                 <dialog class="card-details exercise-sheet" id="details-${id}" aria-label="${escapeHTML(exercise.name)}">
-                    <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">×</button></div>
+                    <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">${icon('close')}</button></div>
                     <div class="details-inner">
                     <p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>
                     ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished)}

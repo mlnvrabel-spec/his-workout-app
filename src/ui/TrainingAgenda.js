@@ -1,3 +1,4 @@
+import { icon } from './Icons.js';
 import { Modal } from './Modal.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -73,7 +74,7 @@ export class TrainingAgenda {
                 <div class="agenda-calendar-actions" aria-label="Calendar actions">
                     <button type="button" data-agenda-action="add" data-date="${selected}" aria-label="Add activity on ${escape(dateLabel(selected))}">+ ${dayDate(selected).getDate()}</button>
                     <button type="button" data-agenda-action="today">Today</button>
-                    <button type="button" class="agenda-options" data-agenda-action="preferences" aria-label="Plan settings" title="Plan settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+                    <button type="button" class="agenda-options" data-agenda-action="preferences" aria-label="Plan settings" title="Plan settings">${icon('tune')}</button>
                 </div>
             </div>
             ${this.view.planning?.conflict ? '<p class="agenda-plan-context" role="status">Fixed dates prevent the preferred run window.</p>' : ''}
@@ -142,7 +143,7 @@ export class TrainingAgenda {
         const context = [includeDate ? dateLabel(entry.date) : '', garmin || source, entry.missedDate ? `Carried from ${dateLabel(entry.missedDate)}` : '', entry.demanding ? 'Demanding activity' : ''].filter(Boolean).join(' · ');
         return `<button type="button" class="agenda-entry agenda-entry--${escape(entry.kind)} ${recorded ? 'is-recorded' : ''} ${compact ? 'agenda-entry--context' : ''}" data-agenda-action="details" data-entry-id="${escape(entry.id)}" data-date="${entry.date}" data-movable="${movable}" aria-label="${escape(`${title} · ${dateLabel(entry.date)} · ${garmin || label}${entry.correctable ? ' · Edit manual record' : entry.movableReason ? ` · ${entry.movableReason}` : ''}`)}">
             <span class="agenda-entry-copy"><span class="agenda-entry-title">${escape(title)}</span>${context && !compact ? `<span class="agenda-entry-context">${escape(context)}</span>` : ''}</span>
-            ${recorded ? '<svg class="agenda-recorded-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>' : entry.status === 'started' ? '<span class="agenda-progress-mark" aria-hidden="true"></span>' : ''}
+            ${recorded ? icon('check') : entry.kind === 'run' ? icon('run') : entry.status === 'started' ? '<span class="agenda-progress-mark" aria-hidden="true"></span>' : ''}
         </button>`;
     }
 

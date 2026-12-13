@@ -1,3 +1,4 @@
+import { icon } from './Icons.js';
 import { addDays } from '../core/TrainingSchedule.js';
 import { muscleVolume, checkedByMuscle } from '../core/TrainingStats.js';
 
@@ -69,8 +70,8 @@ export class Overview {
                 `<section class="ov-tile"><b>${names[id]}</b><div>
                 <button data-action="hide:${id}">${this.hidden.has(id)?'Show':'Hide'}</button>
                 ${id===1?`<button data-action="size:1">${this.stack?'Pair':'Stack'}</button>`:''}
-                <button aria-label="Move ${names[id]} up" data-action="up:${id}" ${i?'':'disabled'}>↑</button>
-                <button aria-label="Move ${names[id]} down" data-action="down:${id}" ${i===names.length-1?'disabled':''}>↓</button></div></section>`).join('');
+                <button aria-label="Move ${names[id]} up" data-action="up:${id}" ${i?'':'disabled'}>${icon('next','up')}</button>
+                <button aria-label="Move ${names[id]} down" data-action="down:${id}" ${i===names.length-1?'disabled':''}>${icon('next','down')}</button></div></section>`).join('');
             return;
         }
         const today=engine.storage.getDateKey();
@@ -90,7 +91,7 @@ export class Overview {
             return tile('history',label(name,`Working sets · 28 days · ${checks} checked`)+`<strong>${row?.current||'—'}</strong>`);
         });
         const nextRun=view.entries.filter(e=>e.kind==='run'&&e.date>=today&&e.status==='planned').sort((a,b)=>a.date.localeCompare(b.date))[0];
-        const metric=(kind,title)=>tile('history',`<strong>${recent[kind].count}</strong>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
+        const metric=(kind,title)=>tile('history',`<span class="ov-count"><strong>${recent[kind].count}</strong>${icon(kind)}</span>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
         this.dates=[];
         const dots=Array.from({length:28},(_,i)=>{
             const date=addDays(today,i-27);
@@ -101,8 +102,8 @@ export class Overview {
             return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i aria-hidden="true" class="ov-dot ${gym?'gym':''} ${run?'run':''}"></i></button>`;
         });
         const cards=[
-            tile('resume',label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed?'Resume':'Open'} ›</b>`,'ov-next'),
-            `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ⇄</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
+            tile('resume',(completed ? `<svg class="ov-progress" aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${total ? 100*completed/total : 0} 100"/></svg>` : '')+label(engine.protocolData[active].title,`${completed} of ${total} completed`)+`<b>${completed===total?'Review':completed?'Resume':'Open'}${icon('next')}</b>`,'ov-next'),
+            `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ${icon('swap')}</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
             `<section class="ov-tile"><b>Training days</b>
                 <small class="ov-legend">Last 28 days
                     <span><i aria-hidden="true" class="ov-dot gym"></i>Gym</span>
@@ -110,8 +111,8 @@ export class Overview {
                     <span><i aria-hidden="true" class="ov-dot gym run"></i>Both</span>
                 </small>
                 <div class="ov-dots">${dots.join('')}</div><output class="ov-date">Tap a day for details</output></section>`,
-            `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">‹</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">›</button></section>`,
-            tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+'›')
+            `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">${icon('next','back')}</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">${icon('next')}</button></section>`,
+            tile('agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+icon('run')+icon('next'),'ov-run')
         ];
         root.innerHTML=this.order.filter(i=>!this.hidden.has(i)).map(i=>cards[i]).join('')+'<button data-action="edit">Customize Home</button>';
         this.track=root.querySelector('.ov-track');

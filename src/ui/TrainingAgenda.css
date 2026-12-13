@@ -152,7 +152,7 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 .agenda-entry--run .agenda-entry-title { color: var(--accent); }
 #training-agenda .agenda-entry--available { background: transparent; }
 .agenda-entry--rest .agenda-entry-title { font-size: 15px; color: var(--text2); }
-.agenda-recorded-mark { width: 15px; height: 15px; flex-shrink: 0; fill: none; stroke: var(--text2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.agenda-entry .icon-check { width: 18px; height: 18px; color: var(--text2); }
 .agenda-progress-mark { background: var(--accent); }
 .agenda-entry.is-recorded .agenda-entry-title { color: var(--text2); }
 #training-agenda .agenda-entry.is-moving { background: var(--accent-dim); outline: 2px solid var(--accent); outline-offset: 1px; cursor: grabbing; }
@@ -440,3 +440,47 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 
 /* #app already reserves the floating navigation and safe area. */
 #cards.cards{padding-bottom:0}
+
+/* The same stroke, corner and optical size across the three views. */
+.ui-icon{width:21px;height:21px;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.icon-next.back{transform:rotate(180deg)}
+.icon-next.up{transform:rotate(-90deg)}
+.icon-next.down{transform:rotate(90deg)}
+#overview .ov-period .ui-icon{width:16px;height:16px;margin-left:3px}
+#overview .ov-next,#overview .ov-run{gap:10px}
+#overview :is(.ov-next,.ov-run)>span{flex:1;min-width:0}
+#overview .ov-next>b,.ov-count{display:flex;align-items:center;gap:4px}
+#overview .ov-next>b{font-size:15px}
+.ov-count{justify-content:space-between}
+.ov-count .ui-icon,.ov-run .icon-next{color:var(--text2)}
+.ov-run .icon-run{color:var(--split-ink)}
+#overview .stacked .ov-count{gap:12px}
+.ov-progress{width:38px;height:38px;flex:none;fill:none;stroke-width:3;stroke:var(--border2);transform:rotate(-90deg)}
+.ov-progress circle+circle{stroke:var(--split-ink)}
+#overview .ov-volume>button{display:grid;place-items:center}
+@media(max-width:355px){#overview .ov-progress{display:none}}
+
+/* Keep Today distinct from the date selected for an edit. */
+#training-agenda .agenda-day.is-selected:not(.is-today) .agenda-date{background:transparent;box-shadow:inset 0 0 0 1px var(--check-border)}
+#training-agenda .agenda-day.is-today .agenda-date{color:var(--split-ink);background:var(--accent-dim);border-radius:14px}
+#training-agenda .agenda-day.is-today .agenda-date strong{color:inherit}
+#training-agenda .agenda-day :is(.agenda-entry--rest,.agenda-entry--available),
+#training-agenda .agenda-day .agenda-items.is-grouped:not(:has(.agenda-entry:not(.agenda-entry--rest,.agenda-entry--available))){
+    background:transparent;box-shadow:none;border:0
+}
+#training-agenda :is(.agenda-entry--rest,.agenda-entry--available) .agenda-entry-title{font-weight:500;color:var(--text2)}
+/* Follow the visible exercise order, including reorders, skips and undo. */
+#cards:not(.is-completed-workout)>.card-wrapper:nth-child(1 of .card-wrapper:not(.done,.is-skipped))>.card,
+#training-agenda .agenda-day.is-today .agenda-items:not(.is-grouped)>.agenda-entry:not(.agenda-entry--rest,.agenda-entry--available),
+#training-agenda .agenda-day.is-today .agenda-items.is-grouped:has(.agenda-entry:not(.agenda-entry--rest,.agenda-entry--available)){
+    background:linear-gradient(125deg,var(--accent-dim),transparent 90%),var(--surface);
+    box-shadow:inset 0 0 0 1px var(--accent-dim)
+}
+
+#cards .card-wrapper.done .ex-num{background:transparent;color:var(--text2);box-shadow:none}
+#cards .card-wrapper.done .check-box{box-shadow:none;border-radius:50%}
+.agenda-entry--run .icon-run{color:var(--split-ink)}
+@media(max-width:365px){
+    #overview .ov-metric{padding-inline:12px}
+    #overview .ov-metric b{font-size:15px}
+}
