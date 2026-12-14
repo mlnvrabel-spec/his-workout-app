@@ -95,6 +95,22 @@ const easy = act(initial,{...runImport,extra:true});
 assert.equal(planningSummary(easy,context).lastRunDate,null);
 const gymDates = s => s.entries.filter(e=>e.kind==='gym').map(e=>e.date);
 assert.deepEqual(gymDates(easy),gymDates(initial));
+const regular = { type: 'add', kind: 'activity', extraRun: true, date: context.today };
+const morning = act(initial, regular);
+const plannedRegular = morning.entries.find(e => e.extraRun);
+assert.deepEqual(gymDates(morning), gymDates(initial));
+const linkedRegular = act(morning, { ...runImport, extra: true, entryId: plannedRegular.id });
+assert.equal(linkedRegular.entries.filter(e => e.extraRun).length, 1);
+assert.equal(linkedRegular.entries.find(e => e.extraRun).status, 'completed');
+assert.deepEqual(gymDates(linkedRegular), gymDates(initial));
+const solo = act(morning, { ...regular, type: 'change', id: plannedRegular.id, runOnly: true });
+assert.deepEqual(gymDates(act(solo, { type: 'remove', id: plannedRegular.id })), gymDates(initial));
+for (const day of [solo, act(initial, { ...regular, performed: true, runOnly: true }),
+    act(initial, { ...runImport, extra: true, runOnly: true })]) {
+    assert.equal(gymDates(day)[0], '2026-11-04');
+    assert.equal(planningSummary(day, context).lastRunDate, null);
+    assert.ok(!scheduleEntries(day, context).some(e => e.date === '2026-11-04' && e.recovery));
+}
 const hard = act(initial,runImport);
 assert.equal(planningSummary(hard,context).lastRunDate,context.today);
 assert.equal(gymDates(hard)[0], '2026-11-06');

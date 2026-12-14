@@ -7,6 +7,11 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ 
 const dayDate = value => new Date(`${value}T12:00:00`);
 const dateLabel = value => value ? dayDate(value).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled';
 
+const runOptions = '<option value="run">Norwegian 4×4</option><option value="regular">Regular run · gym optional</option>';
+const activityKind = entry => entry?.extraRun ? (entry.runOnly ? 'solo' : 'regular') : entry?.kind;
+const activityFields = kind => ['regular', 'solo'].includes(kind)
+    ? { kind: 'activity', extraRun: true, runOnly: kind === 'solo' } : { kind };
+
 /** A projection of engine-owned scheduling state. Dialogs only hold unsaved intent. */
 export class TrainingAgenda {
     constructor(element, engine) {
@@ -133,14 +138,14 @@ export class TrainingAgenda {
         const label = entry.archivedByRestart ? 'Saved sets' : recorded ? (entry.kind === 'gym' ? (this.engine.getSessionStatus?.(entry.day, entry.cycleId) || 'Recorded') : 'Recorded') : entry.status === 'started' ? 'In progress' : entry.kind === 'rest' ? (entry.streakBreak ? 'Training break' : entry.recovery ? 'Recovery after run' : entry.recurring ? 'Repeats weekly' : 'Manual Rest') : entry.date < this.view.today ? (entry.kind === 'gym' ? 'Unfinished' : 'Scheduled · not recorded') : 'Planned';
         const title = entry.recovery && !entry.recurring ? 'Recovery' : entry.kind === 'rest' ? 'Rest' : entry.title;
         const source = entry.streakBreak ? 'Three-day training limit' : entry.recovery ? (entry.recurring ? 'Weekly rest · recovery after run' : 'Day after running') : entry.recurring ? 'Repeats weekly'
-            : entry.kind === 'rest' ? 'This date only' : entry.status !== 'planned' ? label : entry.source === 'planner' ? 'Run · cadence plan' : entry.kind === 'gym' ? (entry.pinnedDate ? 'Workout · chosen date' : 'Workout · flexible date') : `${entry.kind === 'run' ? 'Run' : 'Activity'} · chosen date`;
+            : entry.kind === 'rest' ? 'This date only' : entry.status !== 'planned' ? label : entry.source === 'planner' ? 'Run · cadence plan' : entry.kind === 'gym' ? (entry.pinnedDate ? 'Workout · chosen date' : 'Workout · flexible date') : `${entry.extraRun ? (entry.runOnly ? 'No gym' : 'Gym optional') : entry.kind === 'run' ? 'Run' : 'Activity'} · chosen date`;
         const recording = this.linkedWorkouts?.get(entry.id);
         const autoPlan = recording && entry.status === 'planned' && !this.engine.garminWorkoutLinks?.[recording.id];
         const garmin = recording ? `Garmin ${autoPlan ? 'matched to plan' : 'recorded'} at ${recording.started.slice(11, 16)}` : '';
         const context = [includeDate ? dateLabel(entry.date) : '', garmin || source, entry.missedDate ? `Carried from ${dateLabel(entry.missedDate)}` : '', entry.demanding ? 'Demanding activity' : ''].filter(Boolean).join(' · ');
         return `<button type="button" class="agenda-entry agenda-entry--${escape(entry.kind)} ${recorded ? 'is-recorded' : ''} ${compact ? 'agenda-entry--context' : ''}" data-agenda-action="details" data-entry-id="${escape(entry.id)}" data-date="${entry.date}" data-movable="${movable}" aria-label="${escape(`${title} · ${dateLabel(entry.date)} · ${garmin || label}${entry.correctable ? ' · Edit manual record' : entry.movableReason ? ` · ${entry.movableReason}` : ''}`)}">
             <span class="agenda-entry-copy"><span class="agenda-entry-title">${escape(title)}</span>${context && !compact ? `<span class="agenda-entry-context">${escape(context)}</span>` : ''}</span>
-            ${recorded ? icon('check') : entry.kind === 'run' ? icon('run') : entry.status === 'started' ? '<span class="agenda-progress-mark" aria-hidden="true"></span>' : ''}
+            ${recorded ? icon('check') : entry.kind === 'run' || entry.extraRun ? icon('run') : entry.status === 'started' ? '<span class="agenda-progress-mark" aria-hidden="true"></span>' : ''}
         </button>`;
     }
 
@@ -256,22 +261,22 @@ export class TrainingAgenda {
 
     plannedDialog(entry, date) {
         const title = entry ? (entry.kind === 'rest' ? 'Rest' : entry.title) : 'Add activity';
-        this.dialogHTML(title, `<form id="agenda-plan-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Workout</option><option value="run">Run · Norwegian 4×4</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><label>Date<input name="date" type="date" value="${date}" min="${this.view.today}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" value="${entry?.kind === 'activity' ? escape(entry.title) : ''}" required></label><label class="agenda-checkbox"><input name="demanding" type="checkbox" ${entry?.demanding ? 'checked' : ''}>Demanding activity</label></div><label class="agenda-checkbox agenda-record-choice" hidden><input name="performed" type="checkbox">Record completed activity</label><p class="agenda-form-help" aria-live="polite"></p></form>`, `${entry ? '<button type="button" class="agenda-remove">Delete</button>' : ''}<button type="button" data-agenda-cancel>Cancel</button>${entry?.kind === 'rest' ? '<button type="button" data-agenda-recurring>Recurring rest days</button>' : ''}${entry?.kind === 'gym' && entry.cycleId === this.view.currentCycleId ? '<button type="button" data-agenda-open>Open workout</button>' : ''}<button type="submit" class="agenda-primary" form="agenda-plan-form">Save activity</button>`);
+        this.dialogHTML(title, `<form id="agenda-plan-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Workout</option>${runOptions}<option value="solo">Regular run · no gym</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><label>Date<input name="date" type="date" value="${date}" min="${this.view.today}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" value="${entry?.kind === 'activity' ? escape(entry.title) : ''}" required></label><label class="agenda-checkbox"><input name="demanding" type="checkbox" ${entry?.demanding ? 'checked' : ''}>Demanding activity</label></div><label class="agenda-checkbox agenda-record-choice" hidden><input name="performed" type="checkbox">Record completed activity</label><p class="agenda-form-help" aria-live="polite"></p></form>`, `${entry ? '<button type="button" class="agenda-remove">Delete</button>' : ''}<button type="button" data-agenda-cancel>Cancel</button>${entry?.kind === 'rest' ? '<button type="button" data-agenda-recurring>Recurring rest days</button>' : ''}${entry?.kind === 'gym' && entry.cycleId === this.view.currentCycleId ? '<button type="button" data-agenda-open>Open workout</button>' : ''}<button type="submit" class="agenda-primary" form="agenda-plan-form">Save activity</button>`);
         const form = this.dialog.querySelector('form');
         const save = this.dialog.querySelector('[form="agenda-plan-form"]');
-        form.elements.kind.value = entry?.kind || 'run';
+        form.elements.kind.value = activityKind(entry) || 'run';
         const update = () => {
             const kind = form.elements.kind.value;
             form.querySelector('.agenda-activity-fields').hidden = kind !== 'activity';
             form.elements.title.disabled = kind !== 'activity';
-            const canRecord = ['run', 'activity'].includes(kind) && form.elements.date.value === this.view.today;
+            const canRecord = ['run', 'activity', 'regular', 'solo'].includes(kind) && form.elements.date.value === this.view.today;
             form.querySelector('.agenda-record-choice').hidden = !canRecord;
             if (!canRecord) form.elements.performed.checked = false;
-            const changed = !entry || kind !== entry.kind || form.elements.date.value !== entry.date || form.elements.performed.checked
+            const changed = !entry || kind !== activityKind(entry) || form.elements.date.value !== entry.date || form.elements.performed.checked
                 || (kind === 'activity' && (form.elements.title.value.trim() !== entry.title || form.elements.demanding.checked !== Boolean(entry.demanding)));
             save.disabled = !changed;
             save.textContent = form.elements.performed.checked ? 'Record activity' : entry ? 'Save activity' : 'Plan activity';
-            form.querySelector('.agenda-form-help').textContent = form.elements.performed.checked ? 'Record what you completed today.' : kind === 'run' ? 'Reserve this date and the following recovery day. Unfinished gym workouts keep their order.'
+            form.querySelector('.agenda-form-help').textContent = kind === 'regular' ? 'You can lift the same day. Your 4×4 timing stays separate.' : kind === 'solo' ? 'Moves flexible gym sessions off this date without adding a recovery day.' : form.elements.performed.checked ? 'Record what you completed today.' : kind === 'run' ? 'Reserve this date and the following recovery day. Unfinished gym workouts keep their order.'
                 : entry?.recurring ? 'Changes apply to this occurrence only.' : kind === 'gym' ? 'Plan the next eligible workout in your rolling split.' : 'Reserve this date. Flexible workouts will update.';
         };
         form.addEventListener('change', update); form.addEventListener('input', update); update();
@@ -279,10 +284,10 @@ export class TrainingAgenda {
             event.preventDefault(); if (save.disabled) return;
             const kind = form.elements.kind.value, selectedDate = form.elements.date.value;
             const performed = form.elements.performed.checked;
-            const extra = kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : {};
+            const extra = kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : activityFields(kind);
             const intent = !entry ? { type: 'add', kind, date: selectedDate, performed, ...extra }
-                : performed && kind === entry.kind && selectedDate === entry.date ? { type: 'complete', id: entry.id }
-                : kind === entry.kind && kind !== 'activity' ? { type: 'move', id: entry.id, date: selectedDate, performed }
+                : performed && kind === activityKind(entry) && selectedDate === entry.date ? { type: 'complete', id: entry.id }
+                : kind === activityKind(entry) && kind !== 'activity' ? { type: 'move', id: entry.id, date: selectedDate, performed }
                 : { type: 'change', id: entry.id, kind, date: selectedDate, performed, ...extra };
             this.saveChange(intent, save);
         });
@@ -294,7 +299,7 @@ export class TrainingAgenda {
 
     preferencesDialog() {
         const prefs = this.view.preferences || { runTargetDays: 7, runLatestDays: 10, gymTargetPerWeek: 3.5 };
-        this.dialogHTML('Plan settings', `<form id="agenda-preferences-form" class="agenda-form"><label>Aim for a run every (days)<input type="number" name="target" min="2" max="30" step="1" value="${prefs.runTargetDays}" required></label><label>Give running priority by (days)<input type="number" name="latest" min="2" max="60" step="1" value="${prefs.runLatestDays}" required></label><label>28-day gym target (sessions / week)<input type="number" name="gym" min="0.5" max="7" step="0.5" value="${prefs.gymTargetPerWeek}" required></label><p>The planner limits demanding training to three consecutive days. Gym sessions, 4x4 runs and activities marked demanding count. Running reserves the following day for recovery. The gym target is a rolling average, with no weekly minimum or catch-up quota. Recorded training and chosen dates stay protected.</p></form>`, '<button type="button" data-agenda-cancel>Close</button><button type="button" data-agenda-recurring>Recurring rest days</button><button type="submit" class="agenda-primary" form="agenda-preferences-form">Save preferences</button>');
+        this.dialogHTML('Plan settings', `<form id="agenda-preferences-form" class="agenda-form"><label>Aim for a 4×4 every (days)<input type="number" name="target" min="2" max="30" step="1" value="${prefs.runTargetDays}" required></label><label>Give 4×4 priority by (days)<input type="number" name="latest" min="2" max="60" step="1" value="${prefs.runLatestDays}" required></label><label>28-day gym target (sessions / week)<input type="number" name="gym" min="0.5" max="7" step="0.5" value="${prefs.gymTargetPerWeek}" required></label><p>The planner limits demanding training to three consecutive days. Gym sessions, 4x4 runs and activities marked demanding count. A 4×4 reserves the following day for recovery. The gym target is a rolling average, with no weekly minimum or catch-up quota. Recorded training and chosen dates stay protected.</p></form>`, '<button type="button" data-agenda-cancel>Close</button><button type="button" data-agenda-recurring>Recurring rest days</button><button type="submit" class="agenda-primary" form="agenda-preferences-form">Save preferences</button>');
         this.dialog.querySelector('[data-agenda-recurring]').addEventListener('click', () => this.officeDialog());
         this.dialog.querySelector('form').addEventListener('submit', event => {
             event.preventDefault(); const values = event.currentTarget.elements;
@@ -306,7 +311,7 @@ export class TrainingAgenda {
     addDialog(date) {
         if (date >= this.view.today) return this.plannedDialog(null, date);
         const workouts = this.view.workouts || [];
-        this.dialogHTML('Add to your agenda', `<form id="agenda-add-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Gym session (past)</option><option value="run">Norwegian 4×4</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><div class="agenda-gym-fields" hidden><label>Workout performed<select name="workoutDay" required><option value="">Choose workout</option>${workouts.map(workout => `<option value="${workout.day}">${escape(workout.title)}</option>`).join('')}</select></label></div><label>Date<input name="date" type="date" value="${date}" max="${addDays(this.view.today, -1)}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" placeholder="For example, a hike"></label><label class="agenda-checkbox"><input name="demanding" type="checkbox">Demanding activity</label></div><p class="agenda-form-help" aria-live="polite"></p></form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-add-form">Save activity</button>');
+        this.dialogHTML('Add to your agenda', `<form id="agenda-add-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Gym session (past)</option>${runOptions}<option value="rest">Rest</option><option value="activity">Other activity</option></select></label><div class="agenda-gym-fields" hidden><label>Workout performed<select name="workoutDay" required><option value="">Choose workout</option>${workouts.map(workout => `<option value="${workout.day}">${escape(workout.title)}</option>`).join('')}</select></label></div><label>Date<input name="date" type="date" value="${date}" max="${addDays(this.view.today, -1)}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" placeholder="For example, a hike"></label><label class="agenda-checkbox"><input name="demanding" type="checkbox">Demanding activity</label></div><p class="agenda-form-help" aria-live="polite"></p></form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-add-form">Save activity</button>');
         const form = this.dialog.querySelector('form');
         const submit = this.dialog.querySelector('[form="agenda-add-form"]');
         form.elements.kind.value = date < this.view.today ? 'gym' : 'run';
@@ -323,7 +328,7 @@ export class TrainingAgenda {
             form.querySelector('.agenda-form-help').textContent = kind === 'gym'
                 ? (selected ? `The future split recalculates from recorded training when you save ${selected.title}. You can move later dates or Undo.` : 'Choose the workout you actually performed. The future split recalculates when you save.')
                 : past ? 'Record what happened on this date. The future plan updates when you save.'
-                : ['run', 'activity'].includes(kind) && form.elements.date.value === this.view.today ? 'Adding this records it today. No separate completion step.'
+                : ['run', 'activity', 'regular', 'solo'].includes(kind) && form.elements.date.value === this.view.today ? 'Adding this records it today. No separate completion step.'
                 : 'This reserves the day. Any affected gym sessions move forward in order.';
         };
         form.addEventListener('change', update);
@@ -332,7 +337,7 @@ export class TrainingAgenda {
             event.preventDefault();
             const kind = form.elements.kind.value;
             if (kind === 'gym') this.saveWorkout({ type: 'recordGym', day: form.elements.workoutDay.value === '' ? null : Number(form.elements.workoutDay.value), date: form.elements.date.value }, submit);
-            else this.commitChange({ type: 'add', kind, date: form.elements.date.value, ...(kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : {}), performed: (['run', 'activity'].includes(kind) && form.elements.date.value <= this.view.today) || (kind === 'rest' && form.elements.date.value < this.view.today) });
+            else this.commitChange({ type: 'add', ...activityFields(kind), date: form.elements.date.value, ...(kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : {}), performed: (['run', 'activity', 'regular', 'solo'].includes(kind) && form.elements.date.value <= this.view.today) || (kind === 'rest' && form.elements.date.value < this.view.today) });
         });
         this.bindCardUndo(this.view.undoDates?.[date]);
     }
@@ -409,8 +414,8 @@ export class TrainingAgenda {
         const date = run.started.slice(0, 10);
         const same = this.view.entries.filter(e => e.date === date && e.kind === 'run');
         const options = [];
-        const add = (label, extra, entryId) => {
-            const intent = { type: 'watchRun', recordingId: run.id, date, extra, entryId };
+        const add = (label, extra, entryId, runOnly = false) => {
+            const intent = { type: 'watchRun', recordingId: run.id, date, extra, entryId, runOnly };
             try {
                 const preview = this.engine.previewSchedule(intent);
                 const moves = preview.changes.filter(c => c.kind === 'gym' && c.action === 'moved');
@@ -420,10 +425,11 @@ export class TrainingAgenda {
         };
         if (!same.length) add('Record Norwegian 4×4', false);
         for (const e of same.filter(e => !e.watchRun)) add(e.status === 'completed' ? 'Link recorded 4×4' : 'Complete planned 4×4', false, e.id);
-        for (const e of this.view.entries.filter(e => e.date === date && e.extraRun && !e.watchRun)) add('Link recorded additional run', true, e.id);
-        add('Record additional run', true);
+        for (const e of this.view.entries.filter(e => e.date === date && e.extraRun && !e.watchRun)) add(e.status === 'completed' ? 'Link recorded regular run' : 'Complete planned regular run', true, e.id);
+        add('Regular run · gym optional', true);
+        if (date === this.view.today) add('Regular run · no gym', true, undefined, true);
         this.dialogHTML('Review Garmin run', `<p class="agenda-entry-date">${dateLabel(date)} · ${escape(run.started.slice(11,16))}${run.norwegian ? ' · 4×4 name matched' : ''}</p>
-            <p class="agenda-form-help">A 4×4 reserves the following day for recovery. Additional runs count in averages and leave your gym dates and 4×4 timing alone.</p>
+            <p class="agenda-form-help">A 4×4 reserves the following day for recovery. Regular runs count in averages without resetting your 4×4 schedule.</p>
             <div class="agenda-form">${options.map((o,i) => `<button type="button" class="settings-action-btn" data-run-option="${i}" ${o.intent ? '' : 'disabled'}>${o.label}</button>${o.impact ? `<p class="agenda-form-help">${escape(o.impact)}</p>` : ''}`).join('')}</div>`,
             '<button type="button" data-agenda-cancel>Decide later</button>');
         for (const button of this.dialog.querySelectorAll('[data-run-option]')) {

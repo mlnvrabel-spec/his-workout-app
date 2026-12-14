@@ -56,7 +56,7 @@ function blockedDate(schedule, date, ignoredId = null) {
     if (officeOn(schedule, date)) return 'REST';
     if (recoveryRun(schedule, date)) return 'Recovery after running';
     if (schedule.clearedDates?.includes(date)) return 'A date you cleared';
-    const occupied = schedule.entries.find(entry => entry.id !== ignoredId && !entry.extraRun && entry.date === date && (entry.kind !== 'gym' || isProtected(entry) || entry.pinnedDate));
+    const occupied = schedule.entries.find(entry => entry.id !== ignoredId && (!entry.extraRun || entry.runOnly) && entry.date === date && (entry.kind !== 'gym' || isProtected(entry) || entry.pinnedDate));
     return occupied?.title || '';
 }
 
@@ -247,7 +247,7 @@ function recordedGymAverage(schedule, today, weeks = 4) {
 }
 
 function runDateAvailable(schedule, date) {
-    if (blockedDate(schedule, date)) return false;
+    if (blockedDate(schedule, date) || schedule.entries.some(e => e.extraRun && e.date === date)) return false;
     const after = addDays(date, 1);
     return !schedule.entries.some(entry => entry.date === after && entry.kind !== 'rest'
         && (entry.kind !== 'gym' || isProtected(entry) || entry.pinnedDate));
@@ -450,6 +450,10 @@ function entryDiff(before, after, context) {
     return changes;
 }
 
+function regularRun(runOnly) {
+    return { kind: 'activity', extraRun: true, runOnly: Boolean(runOnly), title: 'Regular run', demanding: false };
+}
+
 function assertDestination(schedule, entry, date, today, performed = false) {
     if (date > addDays(today, MAX_FORWARD_DAYS)) throw new Error('Choose a date within the next two years.');
     if (date < today && !performed && entry.kind !== 'rest') throw new Error('Choose today or a future date, or record an activity that already happened.');
@@ -458,6 +462,12 @@ function assertDestination(schedule, entry, date, today, performed = false) {
         if (entry.kind === 'rest' && schedule.entries.some(value => value.date === date && (value.kind === 'rest' || isProtected(value)))) throw new Error('This date already has recorded training or rest. Keep its history unchanged.');
         if (date > today) throw new Error('A future activity cannot be recorded as completed.');
         return; // Actual history can truthfully contain an office day, run and lifting together.
+    }
+    if (entry.extraRun && !entry.runOnly) {
+        if (recoveryRun(schedule, date) || schedule.entries.some(e => e.date === date && e.kind === 'run')) {
+            throw new Error('Choose a day outside the 4x4 and its recovery day.');
+        }
+        return;
     }
     const reason = blockedDate(schedule, date, entry.id);
     if (reason) throw new Error(`${reason} occupies this date. Move or remove it first.`);
@@ -580,8 +590,8 @@ export function proposeSchedule(saved, intent, context) {
             } else {
                 if (intent.entryId || (!intent.extra && same.length)) throw new Error('Review the existing run before recording another 4×4.');
                 schedule.entries.push({ id: activityId(schedule, kind, date), kind, date, originalDate: date,
-                    title: intent.extra ? 'Additional run' : TITLES.run, status: 'completed', source: 'manual',
-                    extraRun: Boolean(intent.extra), watchRun: intent.recordingId });
+                    title: TITLES.run, status: 'completed', source: 'manual',
+                    ...(intent.extra ? regularRun(intent.runOnly) : {}), watchRun: intent.recordingId });
             }
         }
     } else if (['correctGym', 'removeGymRecord'].includes(intent.type) || replacement) {
@@ -662,7 +672,7 @@ export function proposeSchedule(saved, intent, context) {
         if (entry.kind === 'gym') { delete schedule.entries.find(value => value.id === entry.id).pinnedDate; }
         else removeEntry(schedule, entry);
         schedule.entries = schedule.entries.filter(value => value.source !== 'planner' || value.status !== 'planned');
-        releaseDate(schedule, date);
+        if (!intent.extraRun) releaseDate(schedule, date);
         if (intent.kind === 'gym') {
             const next = entry.kind === 'gym' ? schedule.entries.find(value => value.id === entry.id) : pinNextGym(schedule, date, today);
             assertDestination(schedule, next, date, today);
@@ -670,7 +680,8 @@ export function proposeSchedule(saved, intent, context) {
         } else {
             const next = { id: entry.kind === 'gym' || entry.recurring ? activityId(schedule, intent.kind, date) : entry.id,
                 kind: intent.kind, title: String(intent.title || TITLES[intent.kind]).trim().slice(0, 100) || TITLES[intent.kind], date, originalDate: date,
-                status: intent.performed ? 'completed' : 'planned', source: 'manual', demanding: Boolean(intent.demanding) };
+                status: intent.performed ? 'completed' : 'planned', source: 'manual', demanding: Boolean(intent.demanding),
+                ...(intent.kind === 'activity' && intent.extraRun ? regularRun(intent.runOnly) : {}) };
             assertDestination(schedule, next, date, today, Boolean(intent.performed));
             schedule.entries.push(next);
         }
@@ -686,7 +697,7 @@ export function proposeSchedule(saved, intent, context) {
     } else if (intent.type === 'add') {
         if (!ACTIVITY_KINDS.has(intent.kind) && intent.kind !== 'gym') throw new Error('Choose an activity type.');
         const date = dateKey(intent.date);
-        releaseDate(schedule, date);
+        if (!intent.extraRun) releaseDate(schedule, date);
         if (!intent.performed) schedule.entries = schedule.entries.filter(entry => entry.source !== 'planner' || entry.status !== 'planned');
         if (intent.kind === 'gym') {
             if (intent.performed || date < today) throw new Error('Use Record workout for past gym training.');
@@ -694,7 +705,8 @@ export function proposeSchedule(saved, intent, context) {
             exactId = next.id; exactDate = date;
         } else {
             const entry = { id: intent.id || activityId(schedule, intent.kind, date), kind: intent.kind, title: String(intent.title || TITLES[intent.kind]).trim().slice(0, 100) || TITLES[intent.kind], date, originalDate: date,
-                status: intent.performed ? 'completed' : 'planned', source: 'manual', demanding: Boolean(intent.demanding) };
+                status: intent.performed ? 'completed' : 'planned', source: 'manual', demanding: Boolean(intent.demanding),
+                ...(intent.kind === 'activity' && intent.extraRun ? regularRun(intent.runOnly) : {}) };
             if (schedule.entries.some(value => value.id === entry.id)) throw new Error('This activity already exists. Move the existing activity instead.');
             assertDestination(schedule, entry, date, today, Boolean(intent.performed));
             schedule.entries.push(entry);
@@ -706,7 +718,7 @@ export function proposeSchedule(saved, intent, context) {
             // Free the original occurrence before checking an office destination.
             removeEntry(schedule, entry);
             schedule.entries = schedule.entries.filter(value => value.source !== 'planner' || value.status !== 'planned');
-            releaseDate(schedule, date);
+            if (!entry.extraRun) releaseDate(schedule, date);
             const moved = { ...entry, date, source: entry.source || 'manual' };
             if (moved.source === 'planner') moved.source = 'manual';
             delete moved.recovery; delete moved.flexibleRecovery; delete moved.runId;
@@ -725,7 +737,7 @@ export function proposeSchedule(saved, intent, context) {
         } else {
             removeEntry(schedule, entry);
         }
-        if (entry.kind !== 'rest' && entry.date >= today && !schedule.clearedDates.includes(entry.date)) schedule.clearedDates.push(entry.date);
+        if (!entry.extraRun && entry.kind !== 'rest' && entry.date >= today && !schedule.clearedDates.includes(entry.date)) schedule.clearedDates.push(entry.date);
     } else if (intent.type === 'complete') {
         const entry = resolveEntry(schedule, intent.id, context);
         if (entry.kind !== 'run' && entry.kind !== 'activity') throw new Error('Use the workout checklist to complete gym training.');
