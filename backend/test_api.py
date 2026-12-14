@@ -58,7 +58,8 @@ def test_readiness_component():
         with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as client:
             response = client.get("/sync/readiness")
         assert response.status_code == 200, response.text
-        assert response.json()["biometric_score"] == 80
+        assert response.json()["biometric_score"] is None
+        assert response.json()["readiness_score"] is None
     finally:
         sync.fetch_garmin_data = original_fetch
 

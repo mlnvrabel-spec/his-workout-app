@@ -1873,3 +1873,10 @@ body[data-view="workout"] .header-top { max-width: 744px; }
 .machine-busy:focus-visible { outline: 2px solid var(--text1); outline-offset: -3px; }
 
 .machine-busy[hidden] { display: none; }
+
+.lift-history{font:400 13px/1.5 var(--font);color:var(--text2);font-variant-numeric:tabular-nums}
+.lift-history summary{padding:12px 0;cursor:pointer}
+.lift-history p{margin:0 0 8px}
+
+.history-panel .lift-history input{max-width:100%;min-height:44px;color:inherit}
+.muscle-volume .selected-muscle{color:var(--accent);font-weight:550}

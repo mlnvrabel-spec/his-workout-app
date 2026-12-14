@@ -235,3 +235,12 @@ This user-approved contract supersedes conflicting §8/§10/§12 rules about gym
 - Calendar always shows saved-history averages and planning context. Arrange them side by side on desktop and vertically on phones. Preserve common date-row geometry and highlight the selected date without a second surrounding activity box.
 - Keep Workout/Calendar navigation and the separate Coach action; preserve selected fills and bottom clearance while reducing decorative shadow/blur. Constrain desktop workout width and align its header/session navigation/cards.
 - Preserve the existing data, scheduling, accessibility and reduced-motion contracts. This refinement does not authorize publication or change training rules.
+
+## Training guidance and history
+
+- Prefer the previous matching split and set position. A new exercise starts with a warm-up. Count lighter working sets with the rest of the working sets. Explicit preparation sets stay separate.
+- Suggest a lighter load below the prescribed range. Within range, suggest an extra rep when effort permits. Offer the smallest increase only after all working sets reach the top, conditional on meeting the target effort. Leave the actual choice to the lifter.
+- For each primary muscle, show logged work and estimate prescribed sets for checked exercises without working logs. Count distinct training dates for weekly frequency. Partial working logs replace the estimate. Skips add nothing.
+- Consider both the latest seven days and the 28-day average when selecting a Norwegian interval date. Once either reaches the soft gym target, prefer the earlier eligible run.
+- Keep HRV and sleep in memory. Show a training-day hint only for a seven-day HRV average below the personal range or a sleep score under 60. Expire readings after 12 hours or at local midnight. Never calculate readiness from attendance or automatically edit a workout.
+- Restore compatible JSON exports atomically into empty workout storage with an unchanged default calendar.

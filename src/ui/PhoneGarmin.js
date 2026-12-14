@@ -1,3 +1,4 @@
+import { dateKey } from '../core/TrainingSchedule.js';
 export const PHONE_GARMIN_CACHE_KEY = 'hv3_phone_garmin';
 
 // Only act on a newly recognized name. Repeated syncs must respect Undo and Unlink.
@@ -29,11 +30,59 @@ export async function recordNamedRuns(engine, previous, activities) {
     return { recorded, review };
 }
 
+export function recoveryData(data, now = new Date()) {
+    if (data?.date !== dateKey(now)) return null;
+    const { weeklyAvg, balancedLow, sleep } = data;
+    const hrv = [weeklyAvg, balancedLow].every(n => Number.isFinite(n) && n > 0 && n < 1000);
+    const validSleep = Number.isInteger(sleep) && sleep > 0 && sleep <= 100;
+    return hrv || validSleep ? { date:data.date, updated:now.getTime(),
+        ...(hrv && {weeklyAvg, balancedLow}), ...(validSleep && {sleep}) } : null;
+}
+
+export function recoveryHint(snapshot, now = new Date()) {
+    if (!snapshot || snapshot.date !== dateKey(now) || !Number.isFinite(snapshot.updated)
+        || snapshot.updated > now.getTime() || now - snapshot.updated >= 12*3600000) return '';
+    const reasons = [];
+    if (snapshot.weeklyAvg < snapshot.balancedLow) reasons.push('7-day HRV below your usual range');
+    if (snapshot.sleep && snapshot.sleep < 60) reasons.push('Sleep score ' + snapshot.sleep);
+    return reasons.length ? reasons.join(' · ') + '. If you feel tired, consider an easier session.' : '';
+}
+
 export function setupPhoneGarmin(row, engine) {
     const storage = engine.StorageManager;
     let saved = storage.getLightState(PHONE_GARMIN_CACHE_KEY);
     let accessCode = '';
     let busy = false;
+    let lastAttempt = 0;
+    let recoveryAttempt = 0;
+    let expiry;
+    const ageLabel = () => saved?.syncedAt ? ' Last full sync ' + new Date(saved.syncedAt).toLocaleString(undefined,
+        { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) + '.' : '';
+
+    // Health data lives only in this page. Slow or unsupported endpoints
+    // must not delay activity reconciliation or overwrite a newer connection.
+    function publish(snapshot) {
+        clearTimeout(expiry);
+        engine.garminRecovery = snapshot;
+        if (snapshot) expiry = setTimeout(() => publish(null), Math.min(12*3600000,
+            new Date().setHours(24,0,0,0) - Date.now()));
+        window.dispatchEvent(new Event('garmin:recovery'));
+    }
+    async function refreshRecovery(origin, candidate) {
+        const attempt = ++recoveryAttempt;
+        const day = dateKey();
+        let snapshot = null;
+        try {
+            const response = await fetch(new URL('/recovery?day=' + day, origin), {
+                method:'POST', headers:{ Authorization: 'Bearer ' + candidate, 'Content-Type':'application/json' },
+                body:'{}', credentials:'omit', cache:'no-store', redirect:'error', signal:AbortSignal.timeout(20000)
+            });
+            if (response.ok) snapshot = recoveryData(await response.json());
+        } catch { /* Optional on older relays. */ }
+        if (attempt !== recoveryAttempt || saved?.origin !== origin || candidate !== accessCode) return;
+        publish(snapshot);
+        status.textContent += snapshot ? ' Updated ' + [snapshot.weeklyAvg && 'HRV', snapshot.sleep && 'sleep'].filter(Boolean).join(' and ') + '.' : ' Recovery data unavailable.';
+    }
     row.innerHTML = `
         <form class="settings-row-info" data-phone-sync>
             <label>Private relay URL <input name="endpoint" type="url" required></label>
@@ -63,7 +112,7 @@ export function setupPhoneGarmin(row, engine) {
     forget.hidden = !saved;
     if (saved) {
         engine.setGarminActivities(saved.activities);
-        status.textContent = 'Saved activities loaded. Enter your phone sync code to refresh.';
+        status.textContent = 'Saved activities loaded. Enter your phone sync code to refresh.' + ageLabel();
         showState('CACHED');
     }
 
@@ -82,6 +131,8 @@ export function setupPhoneGarmin(row, engine) {
         }
         code.value = '';
         code.placeholder = '********';
+        lastAttempt = Date.now();
+        recoveryAttempt++;
         busy = true;
         for (const control of [endpoint, code, submit, forget]) control.disabled = true;
         status.textContent = 'Checking Garmin…';
@@ -96,6 +147,7 @@ export function setupPhoneGarmin(row, engine) {
             });
             if (response.status === 401) {
                 accessCode = '';
+                publish(null);
                 throw new Error('Check your private sync access code.');
             }
             if (!response.ok) throw new Error('Garmin sync is unavailable. Try again later.');
@@ -109,8 +161,11 @@ export function setupPhoneGarmin(row, engine) {
             const merged = new Map(previous.map(item => [`${item.kind}:${item.id}`, item]));
             for (const item of activities) merged.set(`${item.kind}:${item.id}`, { id: item.id, started: item.started, kind: item.kind, norwegian: item.kind === 'run' && item.norwegian === true });
             const count = merged.size - previous.length;
-            const next = { origin: url.origin, activities: [...merged.values()].sort((a, b) => b.started.localeCompare(a.started)) };
+            const next = { origin: url.origin,
+                syncedAt: failed.length ? (saved?.origin === url.origin ? saved.syncedAt : null) : Date.now(),
+                activities: [...merged.values()].sort((a, b) => b.started.localeCompare(a.started)) };
             if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, next)) throw new Error('Could not save your activities on this phone.');
+            if (saved?.origin !== url.origin || candidate !== accessCode) publish(null);
             saved = next;
             accessCode = candidate;
             engine.setGarminActivities(saved.activities);
@@ -120,7 +175,12 @@ export function setupPhoneGarmin(row, engine) {
             const { recorded, review } = await recordNamedRuns(engine, previous, next.activities);
             if (recorded) status.textContent += ` Auto-recorded 4x4 sessions: ${recorded}. Undo in Calendar.`;
             if (review) status.textContent += ` Review ${review} unmatched 4x4 in Calendar.`;
+            status.textContent += ageLabel();
             showState(failed.length ? 'CACHED' : 'LIVE');
+            const recent = engine.garminRecovery;
+            if (!failed.length && (!recent || recent.date !== dateKey() || Date.now() - recent.updated >= 30*60000)) {
+                void refreshRecovery(url.origin, candidate);
+            }
         } catch (error) {
             status.textContent = error instanceof TypeError ? 'Could not reach your private Garmin relay.' : error.message;
             showState('CACHED');
@@ -131,11 +191,18 @@ export function setupPhoneGarmin(row, engine) {
         }
     });
 
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && !busy && accessCode && !code.value &&
+            endpoint.value === saved?.origin && Date.now() - lastAttempt >= 30*60000) form.requestSubmit();
+    });
+
     forget.addEventListener('click', () => {
         if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, null)) {
             status.textContent = 'Could not clear the saved connection.';
             return;
         }
+        recoveryAttempt++;
+        publish(null);
         saved = null;
         accessCode = '';
         endpoint.value = '';

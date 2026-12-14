@@ -1,5 +1,5 @@
 import { addDays } from '../core/TrainingSchedule.js';
-import { muscleVolume, checkedByMuscle } from '../core/TrainingStats.js';
+import { muscleSummary, checkedByMuscle } from '../core/TrainingStats.js';
 import { Modal } from './Modal.js';
 import { describeSet } from '../core/SetRecord.js';
 
@@ -15,7 +15,7 @@ export class HistoryPanel {
             <label>Show <select name="metric"><option value="sets">Working sets</option><option value="checks">Checked exercises</option></select></label>
             <label>Compare <select aria-label="Volume period">${[7,14,28,90].map(days =>
                 `<option value="${days}" ${days === 28 ? 'selected' : ''}>${days} days</option>`).join('')}</select> with the previous period</label>
-            <p class="history-intro">Warm-ups and ramp-ups are excluded. Untyped older sets count as working sets. Checks alone give no set count.</p>
+            <p class="history-intro">Primary muscles only. A check or Finish estimates prescribed sets when no working sets were logged. Any logged work replaces that estimate. Warm-ups and prep sets are excluded.</p>
             <div aria-live="polite"></div>`;
         this.panel.querySelector('.history-list').before(this.volume);
         const privacy = document.createElement('p');
@@ -23,10 +23,39 @@ export class HistoryPanel {
         privacy.textContent = 'Export downloads a readable JSON file with workout dates, sets and your schedule. Keep it private. It excludes Coach messages, API keys and connection credentials.';
         this.panel.querySelector('.export-history').after(privacy);
         this.panel.querySelector('.history-list').after(this.panel.querySelector('.export-history'), privacy);
+        const restore = document.createElement('details');
+        restore.className = 'lift-history';
+        restore.innerHTML = `<summary>Restore a backup</summary>
+            <p>Use your own exported JSON on a fresh installation. Existing history and calendar changes are protected.</p>
+            <input type="file" accept=".json,application/json" aria-label="Choose a training backup">
+            <p role="status"></p>`;
+        this.panel.append(restore);
+        const input = restore.querySelector('input');
+        const status = restore.querySelector('[role=status]');
+        input.onchange = async () => {
+            const file = input.files[0];
+            if (!file) return;
+            input.disabled = true;
+            status.textContent = '';
+            try {
+                if (file.size > 10_000_000) throw new Error('Choose a backup under 10 MB.');
+                if (!window.confirm('Restore your training history, active workout and calendar on this device?')) return;
+                await engine.restoreHistory(await file.text());
+                await this.open();
+                status.textContent = 'Training history restored.';
+            } catch (error) {
+                status.textContent = error.message.startsWith('Restore requires') ? error.message :
+                    'Could not restore this file. Choose an unmodified backup from this app.';
+            } finally {
+                input.value = '';
+                input.disabled = false;
+            }
+        };
         document.body.append(this.panel);
         this.modal = new Modal(this.panel, () => this.modal.close(), 'Training history', () => this.open());
         this.panel.querySelector('.history-head button').onclick = () => this.modal.close();
         document.getElementById('history-btn').onclick = () => this.open();
+        window.addEventListener('history:volume', event => this.open(event.detail));
         this.panel.querySelector('.export-history').onclick = async () => {
             try {
                 const data = await engine.exportHistory();
@@ -40,7 +69,7 @@ export class HistoryPanel {
         };
     }
 
-    async open() {
+    async open(selectedMuscle) {
         this.modal.open();
         const list = this.panel.querySelector('.history-list');
         list.textContent = 'Loading sessions…';
@@ -48,6 +77,12 @@ export class HistoryPanel {
             const data = await this.engine.exportHistory();
             const period = this.volume.querySelector('[aria-label="Volume period"]');
             const metric = this.volume.querySelector('[name="metric"]');
+            const snapshot = this.engine.trainingStatsSnapshot(data);
+            if (selectedMuscle) {
+                this.volume.open = true;
+                metric.value = 'sets';
+                period.value = '28';
+            }
             const renderVolume = () => {
                 const target = this.volume.querySelector('div');
                 const today = this.engine.storage.getDateKey();
@@ -55,10 +90,10 @@ export class HistoryPanel {
                 const checks = metric.value === 'checks';
                 this.volume.querySelector('p').textContent = checks
                     ? 'Each checked exercise counts once for its primary muscle, with or without weights. Finish checks only unskipped exercises.'
-                    : 'Warm-ups and ramp-ups are excluded. Untyped older sets count as working sets. Checks alone give no set count.';
-                const rows = (checks ? checkedByMuscle : muscleVolume)(data, this.engine.exerciseLibrary || {}, today, Number(period.value));
+                    : 'Primary muscles only. A check or Finish estimates prescribed sets when no working sets were logged. Any logged work replaces that estimate. Warm-ups and prep sets are excluded.';
+                const rows = (checks ? checkedByMuscle : muscleSummary)(snapshot, this.engine.exerciseLibrary || {}, today, Number(period.value));
                 if (!rows.length) {
-                    target.textContent = checks ? 'No exercise checks in either period.' : 'No working sets logged in either period. Log a set from an exercise to start comparing.';
+                    target.textContent = checks ? 'No exercise checks in either period.' : 'No working sets in either period.';
                     return;
                 }
                 target.innerHTML = '<table><thead><tr><th>Muscle</th><th>Latest</th><th>Prior</th><th>Change</th></tr></thead><tbody></tbody></table>';
@@ -72,16 +107,30 @@ export class HistoryPanel {
                     target.prepend(coverage);
                 }
                 const body = target.querySelector('tbody');
-                for (const { muscle, current, prior } of rows) {
+                for (const { muscle, current, prior, estimated, priorEstimated, frequency, last } of rows) {
                     const row = body.insertRow();
+                    if (muscle === selectedMuscle) row.className = 'selected-muscle';
                     const label = muscle.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
-                    for (const value of [label, current, prior, (current > prior ? '+' : '') + (current - prior)]) {
+                    for (const value of [label, (estimated ? '≈' : '') + current, (priorEstimated ? '≈' : '') + prior, (current > prior ? '+' : '') + (current - prior)]) {
                         row.insertCell().textContent = value;
+                    }
+                    if (!checks && (last || priorEstimated)) {
+                        const note = body.insertRow().insertCell();
+                        note.colSpan = 4;
+                        note.className = 'history-intro';
+                        note.textContent = [last && frequency.toFixed(1) + '× / week', last && 'Last ' +
+                            new Date(last+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}),
+                            estimated && estimated + ' estimated', priorEstimated && priorEstimated + ' estimated prior'
+                        ].filter(Boolean).join(' · ');
                     }
                 }
             };
             metric.onchange = period.onchange = renderVolume;
             renderVolume();
+            if (selectedMuscle) {
+                const target = this.volume.querySelector('.selected-muscle') || this.volume.querySelector('summary');
+                target.scrollIntoView({block:'nearest'});
+            }
             list.replaceChildren();
             const archived = (data.active?.schedule?.entries || []).filter(entry => entry.archivedByRestart && entry.status === 'started')
                 .sort((a, b) => b.date.localeCompare(a.date));

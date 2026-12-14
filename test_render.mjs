@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+// This flow exercises a planned gym day. Monday and Thursday are Rest by default.
+mock.timers.enable({apis:['Date'], now:new Date(2026, 11, 15, 12).getTime()});
 import { environment, engine } from './test_helpers.mjs';
 import { HeroHeader } from './src/ui/HeroHeader.js';
 import { ExerciseCards } from './src/ui/ExerciseCards.js';
@@ -241,3 +244,20 @@ assert.match(rollover,/undo-workout-btn/);
 assert.ok(await finishing.reopenLastDay());
 assert.equal(finishing.state.day,3);
 console.log('Workout flow: stable form, session resume, skipped exercises, working sets and cycle rollover OK');
+
+const stepped = [70,90,90].map(weight_kg=>({weight_kg,reps:10,rpe_source:'unreported'}));
+assert.match(setGuidance(movement,stepped,[]),/smallest load increase/);
+assert.match(setGuidance(movement,[],[{weight_kg:100,reps:4}]),/below 6-10/);
+assert.match(setGuidance({...movement,reps:'10-15'},[{weight_kg:40,reps:9}],[]),/lighter/);
+assert.doesNotMatch(setGuidance(movement,[{weight_kg:90,reps:6}],[]),/lighter/);
+const {recoveryData,recoveryHint}=await import('./src/ui/PhoneGarmin.js');
+const now=new Date(2026,11,15,8);
+const report={date:'2026-12-15',weeklyAvg:42,balancedLow:50,sleep:58,secret:'ignore'};
+const fresh=recoveryData(report,now);
+assert.equal('secret' in fresh,false);
+assert.match(recoveryHint(fresh,now),/HRV.*58/);
+assert.equal(recoveryHint({...fresh,weeklyAvg:50,sleep:60},now),'');
+assert.equal(recoveryHint(fresh,new Date(2026,11,15,21)),'');
+assert.equal(recoveryData({...report,date:'2026-12-14'},now),null);
+assert.equal(recoveryData({date:report.date,weeklyAvg:30,sleep:0},now),null);
+assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');

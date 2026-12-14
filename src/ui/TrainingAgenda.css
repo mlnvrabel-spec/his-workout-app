@@ -525,3 +525,6 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
   body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
  }
 }
+
+#overview .ov-recovery{margin:-4px 12px 0;color:var(--text2);font:400 14px/1.45 var(--font)}
+#overview .ov-unit{font:500 13px var(--font);color:var(--text2)}

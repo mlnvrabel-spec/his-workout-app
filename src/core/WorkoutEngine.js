@@ -11,7 +11,7 @@ import { trainingAverages } from './TrainingStats.js';
 import { recordCalendarEdit, calendarUndoFor, undoCalendarEdit } from './CalendarEdits.js';
 import { arrangeExercises, sequenceConflict } from './ExerciseOrder.js';
 import {
-    firstScheduleDay, nextScheduleCycleId, planningSummary, proposeSchedule, reconcileSchedule,
+    dateKey, validatePreferences, firstScheduleDay, nextScheduleCycleId, planningSummary, proposeSchedule, reconcileSchedule,
     restartGymSchedule, scheduleDaySkipped, scheduleEntries, schedulePreferences, suggestedRunDate
 } from './TrainingSchedule.js';
 
@@ -984,11 +984,112 @@ export class WorkoutEngine {
         return success;
     }
 
-    getPreviousLog(exerciseId, preferSplit = false) {
-        const history = this.logs.filter(l => l.exercise_id === exerciseId && l.session_id !== this.currentSession.session_id && l.sets.length)
+    trainingStatsSnapshot(snapshot = {active:this.state, workouts:this.summaries, logs:this.logs}) {
+        const {active, logs} = snapshot;
+        const workouts = [...snapshot.workouts];
+        const recorded = new Set(workouts.map(w => w.id));
+        // Include checks below the session completion threshold, without
+        // turning the session into a finished workout or changing its dates.
+        for (const entry of active?.schedule?.entries || []) {
+            if (entry.kind !== 'gym' || entry.status !== 'started' || entry.cycleId !== active.cycleId ||
+                recorded.has(entry.id) || !Object.values(active.done?.[entry.day] || {}).some(Boolean)) continue;
+            workouts.push({id:entry.id, sessionId:entry.date, day:entry.day, done:active.done,
+                exercises:this._snapshotExercises(entry.day, active)});
+        }
+        return {workouts, logs};
+    }
+
+    exerciseHistory(exerciseId) {
+        return this.logs.filter(l => l.exercise_id === exerciseId && l.session_id !== this.currentSession.session_id && l.sets.length)
             .sort((a,b) => b.sets.at(-1).timestamp.localeCompare(a.sets.at(-1).timestamp));
+    }
+
+    getPreviousLog(exerciseId, preferSplit = false) {
+        const history = this.exerciseHistory(exerciseId);
         const matched = preferSplit && history.find(log => log.day_id === this.currentSession.day_id);
         return matched || history[0] || null;
+    }
+
+    async restoreHistory(json) {
+        if (this.pending) throw new Error('Wait for the current save to finish.');
+        const invalid = () => { throw new Error('Invalid or incompatible training backup.'); };
+        if (typeof json !== 'string' || json.length > 10_000_000) invalid();
+        const data = JSON.parse(json, (key, value) => {
+            if (['__proto__','constructor','prototype'].includes(key) || /[<>"]/.test(key) ||
+                typeof value === 'string' && /[<>]/.test(value)) invalid();
+            return value;
+        });
+        const { active, workouts, logs } = data || {};
+        const id = value => typeof value === 'string' && /^[a-zA-Z0-9_:~.-]+$/.test(value);
+        const day = n => Number.isInteger(n) && this.defaultProtocol[n];
+        if (data?.version !== 1 || active?.id !== 'current' || !id(active.cycleId) ||
+            !day(active.day) || !day(active.activeDay) || !Array.isArray(workouts) || !Array.isArray(logs) ||
+            !Array.isArray(active.schedule?.entries) || !active.schedule.cycleIds?.includes(active.cycleId) ||
+            !Number.isSafeInteger(active.schedule.nextCycleNumber) || active.schedule.nextCycleNumber < 1 ||
+            !active.done || !active.completedDays || !Array.isArray(active.legacyDates)) invalid();
+        validatePreferences(active.schedule.preferences);
+        if (!Array.isArray(active.schedule.cycleIds) || !active.schedule.cycleIds.every(id) ||
+            !id(active.schedule.baseCycleId) || !Array.isArray(active.schedule.officeRules)) invalid();
+        for (const rule of active.schedule.officeRules) {
+            if (!rule.from || !Array.isArray(rule.days) || !rule.days.every(n => Number.isInteger(n) && n >= 0 && n <= 6)) invalid();
+            dateKey(rule.from);
+        }
+        for (const [slot, value] of Object.entries(active.swaps || {})) {
+            if (!/^\d+_\d+$/.test(slot) || !Object.hasOwn(this.exerciseLibrary, value)) invalid();
+        }
+        for (const entry of active.schedule.entries) {
+            if (!id(entry.id) || !['gym','rest','run','activity'].includes(entry.kind) || !entry.date) invalid();
+            dateKey(entry.date);
+            if (entry.kind === 'gym' && (!day(entry.day) || !id(entry.cycleId))) invalid();
+        }
+        for (const w of workouts) {
+            if (!day(w.day) || !id(w.cycleId) || w.id !== w.cycleId + ':' + w.day ||
+                typeof w.completedAt !== 'string' || !Number.isFinite(Date.parse(w.completedAt)) || !w.sessionId) invalid();
+            dateKey(w.sessionId);
+            if (w.order && (!Array.isArray(w.order) || !w.order.every(i => Number.isInteger(i) && w.exercises?.[i]))) invalid();
+            if (w.exercises) {
+                if (!Array.isArray(w.exercises) || w.exercises.length !== day(w.day).exercises.length ||
+                    w.exercises.some(ex => !Object.hasOwn(this.exerciseLibrary, ex._exerciseId))) invalid();
+                // Recreate renderable descriptions from trusted local protocol data.
+                const rebuilt = this._snapshotExercises(w.day, {swaps:w.swaps});
+                if (rebuilt.some((ex, i) => ex._exerciseId !== w.exercises[i]._exerciseId ||
+                    ex.sets !== w.exercises[i].sets || ex.reps !== w.exercises[i].reps)) invalid();
+                w.exercises = rebuilt;
+            }
+        }
+        for (const log of logs) {
+            if (!id(log.session_id) || !id(log.day_id) || !id(log.exercise_id) || !Array.isArray(log.sets)
+                || (log.workout_id && log.workout_id !== log.session_id)) invalid();
+            for (const set of log.sets) {
+                if (!Number.isInteger(set.set_number) || set.set_number < 1 || !Number.isFinite(set.weight_kg) ||
+                    set.weight_kg < 0 || set.weight_kg > 2000 || !Number.isInteger(set.reps) || set.reps < 1 || set.reps > 1000 ||
+                    (set.rpe != null && (!Number.isFinite(set.rpe) || set.rpe < 0 || set.rpe > 10)) ||
+                    (set.set_type != null && !Object.hasOwn(setTypes, set.set_type)) ||
+                    typeof set.timestamp !== 'string' || !Number.isFinite(Date.parse(set.timestamp))) invalid();
+            }
+        }
+        this.pending = true;
+        try {
+            await this._operations;
+            const result = await this.storage.mutateWorkout((saved, existing, records) => {
+                const defaults = saved && reconcileSchedule(null, this._scheduleContext(saved, [], []));
+                if (existing.length || records.length || saved && (saved.legacyDates?.length ||
+                    ['done','completedDays','orders','swaps','skipped'].some(k => Object.keys(saved[k] || {}).length) ||
+                    saved.scheduleUndo || JSON.stringify(saved.schedule) !== JSON.stringify(defaults))) {
+                    throw new Error('Restore requires an empty training history and an unchanged calendar.');
+                }
+                const workout = this._normalize(active, workouts);
+                this._reconcileCompletion(workout, workouts);
+                this._reconcileSchedule(workout, workouts, logs);
+                return {workout, restore:{workouts, logs}};
+            });
+            this._adopt(result.workout, workouts, logs);
+            this.pending = false;
+            this._emit('history_restored');
+            this.channel?.postMessage({revision:result.workout.revision});
+        } finally {
+            this.pending = false;
+        }
     }
 
     async exportHistory() {

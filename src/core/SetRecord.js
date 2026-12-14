@@ -1,10 +1,10 @@
-export const setTypes = { warmup: 'Warm-up', ramp: 'Ramp-up', work: 'Working' };
+export const setTypes = { warmup: 'Warm-up', ramp: 'Prep only', work: 'Working (incl. ramp-up)' };
 export const typeOfSet = set => Object.hasOwn(setTypes, set?.set_type) ? set.set_type : 'work';
 export const isWorking = set => typeOfSet(set) === 'work';
 
 // Match by position within a phase so skipping a warm-up never shifts heavy sets.
 export function nextSet(previous, today, requested) {
-    const type = requested || Object.keys(setTypes).find(key =>
+    const type = requested || (!previous.length && !today.length && 'warmup') || Object.keys(setTypes).find(key =>
         previous.filter(s => typeOfSet(s) === key).length > today.filter(s => typeOfSet(s) === key).length
         && (!today.length || Object.keys(setTypes).indexOf(key) >= Object.keys(setTypes).indexOf(typeOfSet(today.at(-1))))) || 'work';
     const history = previous.filter(s => typeOfSet(s) === type);

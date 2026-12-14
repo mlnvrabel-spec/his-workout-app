@@ -20,6 +20,11 @@ export class CoachConnection {
     async request(path, { method = 'GET', body } = {}) {
         if (!['session', 'chat', 'coach'].includes(path)) throw new Error('Unknown coach request.');
         if (path !== 'session' && !this.connected) throw new Error('Connect your coach before sharing workout data.');
+        // Older hosted Coach versions require a numeric field even when
+        // unavailable. Their prompt and fallback honor the availability flag.
+        if (path !== 'session' && body?.readiness_available === false && body.readiness_score === null) {
+            body = { ...body, readiness_score: 50 };
+        }
         const response = await fetch(`${this.base}/api/ai/${path}`, {
             method, credentials: 'include', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
             headers: body ? { 'Content-Type': 'application/json' } : {},

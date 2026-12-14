@@ -121,3 +121,34 @@ assert.equal(await allSkipped.finishSession(),false);
 assert.equal(allSkipped.summaries.length,0);
 allSkipped.storage.getDateKey=()=> '2099-01-01';
 assert.equal(allSkipped.isSkipped(0,0),false);
+
+// Restore is all-or-nothing, including duplicate keys and concurrent use.
+{
+    const helpers = await import('./test_helpers.mjs');
+    helpers.environment();
+    const source = await helpers.engine();
+    const lift = source.protocolData[0].exercises[0];
+    await source.logSet(lift._exerciseId,50,8,null,'work');
+    await source.finishSession();
+    const backup = await source.exportHistory();
+    helpers.environment();
+    const dest = await helpers.engine();
+    const duplicate = {...backup,logs:[...backup.logs,...backup.logs]};
+    await assert.rejects(dest.restoreHistory(JSON.stringify(duplicate)));
+    await assert.rejects(dest.restoreHistory(JSON.stringify({...backup,active:null})));
+    await assert.rejects(dest.restoreHistory(JSON.stringify({...backup,bad:'<img>'})));
+    assert.equal((await dest.exportHistory()).workouts.length,0);
+    await dest.restoreHistory(JSON.stringify(backup));
+    const restored = await (await helpers.engine()).exportHistory();
+    assert.deepEqual(restored.logs,backup.logs);
+    assert.deepEqual(restored.workouts,backup.workouts);
+    assert.deepEqual(restored.active.schedule,backup.active.schedule);
+    await assert.rejects(dest.restoreHistory(JSON.stringify(backup)),/empty training history/);
+    helpers.environment();
+    const busy = await helpers.engine();
+    await busy.toggleComplete('ex-0-0',0);
+    assert.equal(busy.trainingStatsSnapshot().workouts.length,1);
+    assert.equal(busy.summaries.length,0);
+    await assert.rejects(busy.restoreHistory(JSON.stringify(backup)),/empty training history/);
+    assert.equal(busy.state.done[0]['ex-0-0'],true);
+}

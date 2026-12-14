@@ -169,7 +169,7 @@ export class GarminSync {
 
     /**
      * Fetch biometric readiness data from the bridge.
-     * Returns { body_battery, hrv_status, sleep_score, readiness_score }
+     * Legacy activity check. Readiness is unavailable.
      * Emits 'garminReadinessUpdated' CustomEvent with the data.
      */
     async fetchReadiness() {
@@ -200,14 +200,9 @@ export class GarminSync {
 
             if (!res.ok) throw new Error('Bridge returned ' + res.status);
 
-            const data = await res.json();
-            console.log('[GarminSync] 🏋️ Readiness data:', data);
-
-            const biometricScore = data.biometric_score ?? data.readiness_score;
-            const consistencyRatio = this.storage.getWeeklyStats().consistencyRatio;
-            data.biometric_score = biometricScore;
-            data.consistency_score = Math.round(consistencyRatio * 100);
-            data.readiness_score = Math.round((biometricScore * 0.6) + (data.consistency_score * 0.4));
+            const { strength_activity_today } = await res.json();
+            // Ignore even older bridges' computed readiness values.
+            const data = { strength_activity_today: strength_activity_today === true, readiness_score: null };
 
             // Cache
             this._cache = data;

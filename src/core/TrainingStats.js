@@ -32,22 +32,61 @@ function sortedMuscles(counts) {
 
 // Use the date of the logged effort, including sets in an unfinished session.
 export function muscleVolume(snapshot, library, today, days) {
+    return muscleSummary(snapshot, library, today, days, false)
+        .map(({muscle,current,prior}) => ({muscle,current,prior}));
+}
+
+export function muscleSummary(snapshot, library, today, days, estimates = true) {
     const start = addDays(today, 1 - days);
     const previous = addDays(start, -days);
     const counts = new Map();
     const seen = new Set();
+    const recorded = new Set();
+    function add(id, date, total, estimated) {
+        if (date < previous || date > today) return;
+        const muscle = library[id]?.sequencing?.primary || 'unclassified';
+        const row = counts.get(muscle) || {muscle, current:0, prior:0, estimated:0, priorEstimated:0, dates:new Set()};
+        if (date >= start) {
+            row.current += total;
+            if (estimated) row.estimated += total;
+            row.dates.add(date);
+        } else {
+            row.prior += total;
+            if (estimated) row.priorEstimated += total;
+        }
+        counts.set(muscle, row);
+    }
     for (const log of snapshot.logs) {
         for (const set of log.sets) {
             if (!isWorking(set) || !set.timestamp || !Number.isFinite(Date.parse(set.timestamp))) continue;
+            recorded.add(JSON.stringify([log.workout_id || log.session_id, log.exercise_id]));
             const date = dateKey(new Date(set.timestamp));
             if (date < previous || date > today) continue;
             const key = JSON.stringify([log.session_id || log.workout_id, log.exercise_id, set.set_number, set.timestamp]);
             if (seen.has(key)) continue;
             seen.add(key);
-            countExercise(counts, library, log.exercise_id, date >= start ? 'current' : 'prior');
+            add(log.exercise_id, date, 1, false);
         }
     }
-    return sortedMuscles(counts);
+    // A real working log wins even when partial. Never fabricate missing
+    // repetitions, effort, weights or set records for progression.
+    if (estimates) for (const w of snapshot.workouts || []) {
+        if (!w.sessionId || w.sessionId < previous || w.sessionId > today) continue;
+        const session = w.id || (w.cycleId && w.cycleId + ':' + w.day);
+        if (!session) continue;
+        (w.exercises || []).forEach((exercise, index) => {
+            const id = exercise._exerciseId;
+            if (!id || !w.done?.[w.day]?.[`ex-${w.day}-${index}`] || w.skippedSlots?.includes(index)) return;
+            if (!Number.isInteger(exercise.sets) || exercise.sets < 1) return;
+            const key = JSON.stringify([session, id]);
+            if (recorded.has(key)) return;
+            recorded.add(key);
+            add(id, w.sessionId, exercise.sets, true);
+        });
+    }
+    return sortedMuscles(counts).map(({dates, ...row}) => ({
+        ...row, frequency: dates.size * 7 / days, last: [...dates].sort().at(-1)
+    }));
 }
 
 // Compare completed exercises independently of logging habits.

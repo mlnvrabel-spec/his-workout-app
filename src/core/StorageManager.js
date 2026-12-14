@@ -228,6 +228,14 @@ export class StorageManager {
                         result.workout.revision = (a.result?.revision || 0) + 1;
                         active.put({ ...result.workout, id: 'current' });
                     }
+                    if (result.restore) {
+                        // Only the restore reducer can request inserts. add() aborts
+                        // the entire transaction on a duplicate, even in a race.
+                        for (const w of result.restore.workouts) history.add(w);
+                        for (const log of result.restore.logs) {
+                            tx.objectStore(log.workout_id ? 'hv3_sets' : 'hv3_logs').add(log);
+                        }
+                    }
                     if (result.summary) history.put(result.summary);
                     for (const summary of result.summariesToSave || []) history.put(summary);
                     if (result.deleteSummary) history.delete(result.deleteSummary);

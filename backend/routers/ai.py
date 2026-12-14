@@ -8,7 +8,7 @@ from coach_sessions import ConnectionRequest, connect, disconnect, get_session, 
 router = APIRouter()
 
 class CoachRequest(BaseModel):
-    readiness_score: int = Field(ge=0, le=100)
+    readiness_score: int | None = Field(ge=0, le=100)
     readiness_available: bool = True
     exercise_name: str = Field(min_length=1, max_length=200)
     last_session_log: str = Field(max_length=2000)
@@ -49,13 +49,13 @@ def build_fallback_cue(req: CoachRequest) -> str:
         else f"Your last logged session was {last_session}."
     )
     rep_range = req.rep_range or "the prescribed range"
-    readiness = req.readiness_score if req.readiness_available else 50
-    if readiness > 75:
+    readiness = req.readiness_score if req.readiness_available else None
+    if readiness is not None and readiness > 75:
         target_sentence = (
             f"Readiness is high: add one rep within {rep_range} at {req.target_rir} RIR "
             "before increasing load."
         )
-    elif readiness < 40:
+    elif readiness is not None and readiness < 40:
         target_sentence = (
             f"Readiness is low: match or reduce the prior load and stay within {rep_range} "
             f"at {req.target_rir} RIR without forcing progression."
@@ -81,7 +81,7 @@ async def generate_coach_cue(req: CoachRequest, request: Request):
     a highly constrained coaching cue from an LLM.
     """
     context_str = (
-        f"{{ Readiness: {req.readiness_score if req.readiness_available else 'unavailable; do not infer recovery'}, Exercise: '{req.exercise_name}', "
+        f"{{ Readiness: {req.readiness_score if req.readiness_available and req.readiness_score is not None else 'unavailable; do not infer recovery'}, Exercise: '{req.exercise_name}', "
         f"Last_Session: '{req.last_session_log}', Target_RIR: '{req.target_rir}', "
         f"Rep_Range: '{req.rep_range}' }}"
     )

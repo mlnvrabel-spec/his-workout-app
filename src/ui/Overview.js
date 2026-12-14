@@ -1,6 +1,7 @@
+import { recoveryHint } from './PhoneGarmin.js';
 import { icon } from './Icons.js';
 import { addDays } from '../core/TrainingSchedule.js';
-import { muscleVolume, checkedByMuscle } from '../core/TrainingStats.js';
+import { muscleSummary } from '../core/TrainingStats.js';
 import { isWorking } from '../core/SetRecord.js';
 
 const key = 'hv3_overview_v1';
@@ -35,6 +36,9 @@ export function workoutTile(engine, day) {
 export class Overview {
     constructor(root,engine,agenda) {
         Object.assign(this,{root,engine,agenda,index:0});
+        window.addEventListener('garmin:recovery', () => {
+            if (!this.editing && document.body.dataset.view === 'home') this.render();
+        });
         const prefs = engine.storage.getLightState(key);
         const ids = names.map((_,i)=>i);
         this.order = Array.isArray(prefs?.order) && prefs.order.length===ids.length && ids.every(i=>prefs.order.includes(i)) ? prefs.order : ids;
@@ -57,6 +61,7 @@ export class Overview {
             this.render();
             this.root.querySelector('[data-action=period]').focus({preventScroll:true});
         }
+        if(type==='volume') window.dispatchEvent(new CustomEvent('history:volume', {detail:id}));
         if(type==='history') document.getElementById('history-btn').click();
         if(type==='date') this.root.querySelector('.ov-date').textContent=this.dates[i];
         if(type==='step'){
@@ -125,16 +130,15 @@ export class Overview {
         const carried = (!todayGym || current.day !== active) && !engine.isDaySealed(active) && view.entries.some(entry =>
             entry.cycleId === engine.cycleId && entry.day === active && entry.status === 'started' && !entry.archivedByRestart);
         const recent=view.averages[this.shortWindow?0:1];
-        const stats={logs:engine.logs,workouts:engine.summaries};
-        const checked=checkedByMuscle(stats,engine.exerciseLibrary,today,28);
-        const sets=muscleVolume(stats,engine.exerciseLibrary,today,28);
-        const muscles=[...new Set(['chest',...sets.map(r=>r.muscle),...checked.map(r=>r.muscle),
+        const stats=engine.trainingStatsSnapshot();
+        const sets=muscleSummary(stats,engine.exerciseLibrary,today,28);
+        const muscles=[...new Set(['chest',...sets.map(r=>r.muscle),
             ...Object.values(engine.exerciseLibrary).map(e=>e.sequencing?.primary).filter(Boolean)])];
         const slides=muscles.map(m=>{
             const row=sets.find(r=>r.muscle===m);
-            const checks=checked.find(r=>r.muscle===m)?.current||0;
             const name=m.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
-            return tile('history',label(name,`Working sets · 28 days · ${checks} checked`)+`<strong>${row?.current||'—'}</strong>`);
+            const detail=row?.current ? `${row.frequency.toFixed(1)}× / week · 28 days` : 'No sets in 28 days';
+            return tile('volume:'+m,label(name,detail)+`<strong aria-label="${row?.current || 0} sets, ${row?.estimated || 0} estimated">${row?.estimated?'≈':''}${row?.current || '–'}${row?.current ? '<span class="ov-unit"> sets</span>':''}</strong>`);
         });
         const nextRun=view.entries.filter(e=>e.kind==='run'&&e.date>=today&&e.status==='planned').sort((a,b)=>a.date.localeCompare(b.date))[0];
         const metric=(kind,title)=>tile('history',`<span class="ov-count"><strong>${recent[kind].count}</strong>${icon(kind)}</span>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
@@ -147,11 +151,14 @@ export class Overview {
             this.dates.push(desc);
             return `<button data-action="date:${i}" aria-label="${escape(desc).replaceAll('"','&quot;')}"><i aria-hidden="true" class="ov-dot ${gym?'gym':''} ${run?'run':''}"></i></button>`;
         });
+        const hint = (todayGym || current?.kind === 'run' && current.status === 'planned')
+            ? recoveryHint(engine.garminRecovery) : '';
         const cards=[
             (todayGym ? workoutTile(engine,current.day) :
                 tile('agenda',label(current?.recovery?'Recovery':current?.kind==='rest'?'Rest':current?.title||'Available',
                     current?.status==='completed'?'Completed today':current?.streakBreak?'Three-day training limit':current?.recovery?'Day after running':'Today')+
-                    (current?.kind==='run'?icon('run'):'')+icon('next'),'ov-next')) + (carried ? workoutTile(engine,active) : ''),
+                    (current?.kind==='run'?icon('run'):'')+icon('next'),'ov-next')) + (carried ? workoutTile(engine,active) : '')
+                + (hint ? '<p class="ov-recovery">' + escape(hint) + '</p>' : ''),
             `<section><button class="ov-period" data-action="period" aria-label="Change frequency period, last ${this.shortWindow?14:28} days">Last ${this.shortWindow?14:28} days ${icon('swap')}</button><div class="ov-pair ${this.stack?'stacked':''}">${metric('gym','Gym sessions')}${metric('run','Runs')}</div></section>`,
             `<section class="ov-tile"><b>Training days</b>
                 <small class="ov-legend">Last 28 days

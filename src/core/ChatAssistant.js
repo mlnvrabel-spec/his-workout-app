@@ -1,13 +1,13 @@
 import { StorageManager } from './StorageManager.js';
 import { Modal } from '../ui/Modal.js';
 import { CoachConnection } from './CoachConnection.js';
-import { describeSet } from './SetRecord.js';
+import { describeSet, isWorking } from './SetRecord.js';
 
 export class ChatAssistant {
     constructor(engine) {
         this.engine = engine;
         this.storage = engine?.storage || new StorageManager();
-        this.currentReadiness = 50;
+        this.currentReadiness = null;
         this.hasReadiness = false;
         this.isOpen = false;
         this.sending = false;
@@ -16,7 +16,7 @@ export class ChatAssistant {
         try { localStorage.removeItem('ai_key'); } catch {}
         window.addEventListener('garminReadinessUpdated', event => {
             this.hasReadiness = Number.isFinite(event.detail?.readiness_score);
-            this.currentReadiness = this.hasReadiness ? event.detail.readiness_score : 50;
+            this.currentReadiness = this.hasReadiness ? event.detail.readiness_score : null;
         });
         this.ov = document.getElementById('chat-ov');
         this.body = document.getElementById('chat-body');
@@ -98,7 +98,7 @@ export class ChatAssistant {
         if (!message || this.sending || !this.engine?.protocolData) return;
         const workout = this.engine.protocolData[this.engine.state.day];
         const exercise = this.engine.protocolData.flatMap(day => day.exercises).find(ex => message.toLowerCase().includes(ex.name.toLowerCase())) || workout.exercises.find(ex => ex._exerciseId === this.focusedExerciseId) || workout.exercises[0];
-        const previous = this.engine.getPreviousLog(exercise._exerciseId)?.sets.at(-1);
+        const previous = this.engine.getPreviousLog(exercise._exerciseId, true)?.sets.findLast(isWorking);
         const next = this.engine.protocolData[this.engine._nextDay(this.engine.state, this.engine.state.activeDay)];
         const payload = {
             readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise.name,
@@ -129,12 +129,13 @@ export class ChatAssistant {
         this.focusedExerciseId = exerciseId;
         let previous;
         try {
-            const archiveLog = this.engine?.getPreviousLog(exerciseId) || await this.storage.getLastArchiveLog(exerciseId);
-            previous = archiveLog?.sets?.at(-1);
+            const archiveLog = this.engine?.getPreviousLog(exerciseId, true) || await this.storage.getLastArchiveLog(exerciseId);
+            const working = archiveLog?.sets?.filter(isWorking) || [];
+            previous = working.at(-1);
             let lastSessionStr = 'First time performing this logged locally.';
 
-            if (archiveLog && archiveLog.sets && archiveLog.sets.length > 0) {
-                const bestSet = archiveLog.sets.reduce((max, set) => set.weight_kg > max.weight_kg ? set : max, archiveLog.sets[0]);
+            if (working.length) {
+                const bestSet = working.reduce((max, set) => set.weight_kg > max.weight_kg ? set : max, working[0]);
                 lastSessionStr = describeSet(bestSet);
             }
 
@@ -161,7 +162,7 @@ export class ChatAssistant {
         const targetRir = prescription.targetRir || '1-2';
         const target = this.currentReadiness > 75
             ? `Readiness is high: add one rep within ${repRange} at ${targetRir} RIR before increasing load.`
-            : this.currentReadiness < 40
+            : this.currentReadiness !== null && this.currentReadiness < 40
                 ? `Readiness is low: match or reduce the prior load and stay within ${repRange} at ${targetRir} RIR.`
                 : `Use a repeatable load within ${repRange} and finish around ${targetRir} RIR.`;
         const history = previous ? `You previously logged ${previous.weight_kg}kg for ${previous.reps} reps.` : 'No prior session is available, so establish a clean baseline today.';

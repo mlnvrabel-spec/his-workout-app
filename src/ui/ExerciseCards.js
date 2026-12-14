@@ -8,19 +8,31 @@ export function setGuidance(exercise, previous, sets) {
     const range = String(exercise.reps).match(/\d+/g)?.map(Number);
     const top = range?.at(-1);
     const baseline = 'Choose a load that fits today’s effort and rep range.';
-    if (!target || !top || !previous.length || sets.length >= exercise.sets) return baseline;
-    const atTarget = set => set.rpe_source === 'reported' && Number.isFinite(set.rpe)
-        && 10 - set.rpe >= target[0] && 10 - set.rpe <= target.at(-1);
+    if (!target || !top) return baseline;
     const current = sets.at(-1);
-    if (current && (current.weight_kg !== previous[sets.length - 1]?.weight_kg
-        || current.reps < previous[sets.length - 1]?.reps || (current.rpe_source === 'reported' && !atTarget(current)))) return baseline;
-    if (!current && previous.length === exercise.sets && previous.every(s =>
-        s.weight_kg === previous[0].weight_kg && s.reps >= top && atTarget(s))) {
-        return 'All previous sets reached the top at target RIR. If ready, try the smallest load increase.';
-    }
     const last = previous[sets.length];
-    if (!last) return baseline;
-    if (last.reps >= range[0] && last.reps < top && atTarget(last)) return `Last time you had ${10 - last.rpe} RIR. Try ${last.reps + 1} reps if effort allows.`;
+    const short = current?.reps < range[0] ? current : sets.length < exercise.sets && last?.reps < range[0] ? last : null;
+    if (short) {
+        const when = short === current ? 'This set' : 'Last time';
+        const advice = short === current && sets.length >= exercise.sets
+            ? 'Consider a lighter load next session.' : 'Consider a lighter load today.';
+        return `${when} · ${short.reps} reps at ${short.weight_kg} kg, below ${exercise.reps}. ${advice}`;
+    }
+    if (sets.length >= exercise.sets || !last) return baseline;
+    const atTarget = set => set.rpe_source === 'reported' && Number.isFinite(set.rpe) && 10 - set.rpe >= target[0];
+    const prior = previous[sets.length - 1];
+    if (current && (current.weight_kg !== prior?.weight_kg || current.reps < prior?.reps
+        || (current.rpe_source === 'reported' && !atTarget(current)))) return baseline;
+    if (!current && previous.length === exercise.sets && previous.every(s => s.reps >= top)) {
+        if (previous.every(atTarget)) return 'All working sets reached the top with enough reps in reserve. If ready, try the smallest load increase.';
+        if (previous.every(s => atTarget(s) || s.rpe_source === 'unreported')) {
+            return `All working sets reached ${top}. Only try the smallest load increase if you kept ${exercise.rir} RIR.`;
+        }
+    }
+    if (last.reps < top && (atTarget(last) || last.rpe_source === 'unreported')) {
+        const why = atTarget(last) ? `Last time you had ${10 - last.rpe} RIR.` : `Last time · ${last.reps} reps.`;
+        return `${why} Try ${last.reps + 1} reps if you can keep ${exercise.rir} RIR.`;
+    }
     return `Aim for ${exercise.reps} reps at ${exercise.rir} RIR. Adjust the load to how you feel today.`;
 }
 
@@ -168,6 +180,14 @@ export class ExerciseCards {
         const previous = this.engine?.getPreviousLog?.(exercise._exerciseId, true);
         const split = this.engine?.protocolData?.find(day => day.id === previous?.day_id)?.title;
         const recent = previous?.sets || [];
+        const history = (this.engine?.exerciseHistory?.(exercise._exerciseId) || [])
+            .filter(log => log.day_id === this.engine.currentSession.day_id && log.sets.some(isWorking)).slice(0,5);
+        const trends = history.length > 1 ? `<details class="lift-history"><summary>Recent working sets · ${history.length} sessions</summary>
+            ${history.map(log => {
+                const date = new Date(log.sets.at(-1).timestamp).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+                const values = log.sets.filter(isWorking).map(s => s.weight_kg + ' kg × ' + s.reps).join(' · ');
+                return '<p>' + escapeHTML(date + '  ·  ' + values) + '</p>';
+            }).join('')}</details>` : '';
         const { type, match, draft: last } = nextSet(recent, sets);
         const logRows = sets.map(set => this.logRow(exercise, set, finished)).join('');
         const prior = previous?.sets.at(-1);
@@ -178,6 +198,7 @@ export class ExerciseCards {
             <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
             ${prior && !finished ? `<p class="previous-set">Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</p>
             <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${setTypes[typeOfSet(set)]} set ${i + 1}, ${set.weight_kg} kg, ${set.reps} reps"><span>${isWorking(set) ? "Set" : setTypes[typeOfSet(set)]} ${i + 1}</span>${set.weight_kg} kg × ${set.reps}</button></li>`).join('')}</ol>` : ''}
+            ${trends}
             <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
             ${finished ? '' : `<form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" novalidate>
                 <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}" ${key === type ? 'selected' : ''}>${label}</option>`).join('')}</select></label>

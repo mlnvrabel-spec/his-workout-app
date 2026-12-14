@@ -11,6 +11,10 @@ assert.equal(planningSummary(initial, context).overdue, false, 'Unknown history 
 const low = act(initial, { type: 'add', kind: 'run', date: '2026-10-31', performed: true });
 assert.equal(planningSummary(low, context).nextRunDate, '2026-11-08', 'With a low gym average, Sunday run uses existing Monday rest');
 const summaries = Array.from({ length: 14 }, (_, i) => ({ id: `old${i}:0`, cycleId: `old${i}`, day: 0, sessionId: addDays(context.today, -i - 1), title: 'Push A' }));
+const comeback = { ...context, summaries: [0,1,4,5].map(i => summaries[i]) };
+const resumed = planningSummary(reconcileSchedule(low, comeback), comeback);
+assert.equal(resumed.gymAverage, 1);
+assert.equal(resumed.nextRunDate, '2026-11-07', 'Four recent gym sessions remove catch-up pressure after a break');
 const richContext = { ...context, summaries };
 const rich = reconcileSchedule(low, richContext);
 assert.equal(planningSummary(rich, richContext).gymAverage, 3.5);

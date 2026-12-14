@@ -240,10 +240,10 @@ function reconcileActuals(schedule, context) {
     }
 }
 
-function recordedGymAverage(schedule, today) {
-    const since = addDays(today, -27);
+function recordedGymAverage(schedule, today, weeks = 4) {
+    const since = addDays(today, 1 - 7 * weeks);
     return new Set(schedule.entries.filter(entry => entry.kind === 'gym' && entry.status === 'completed'
-        && entry.date >= since && entry.date <= today).map(entry => entry.id)).size / 4;
+        && entry.date >= since && entry.date <= today).map(entry => entry.id)).size / weeks;
 }
 
 function runDateAvailable(schedule, date) {
@@ -275,7 +275,10 @@ function planTraining(schedule, context, options = {}) {
     let anchor = actual?.date || manual[0]?.date;
     let ordinal = 0;
     const horizon = addDays(today, 42);
-    const gymPressure = Math.max(0, preferences.gymTargetPerWeek - recordedGymAverage(schedule, today));
+    // A break can depress the monthly average for weeks. Once the recent
+    // pace is back on target, stop spending run days on catch-up lifting.
+    const recentPace = Math.max(recordedGymAverage(schedule, today), recordedGymAverage(schedule, today, 1));
+    const gymPressure = Math.max(0, preferences.gymTargetPerWeek - recentPace);
     const fixedDays = demandingDays(schedule, today, true);
     const canPlanRun = date => runDateAvailable(schedule, date) && !needsBreak(fixedDays, date);
     while (anchor ? anchor < horizon : firstTarget && firstTarget <= horizon) {
@@ -507,7 +510,7 @@ function warningsFor(schedule, context) {
     return [...new Set(warnings)];
 }
 
-function validatePreferences(value) {
+export function validatePreferences(value) {
     const { runTargetDays, runLatestDays, gymTargetPerWeek } = value;
     if (!Number.isInteger(runTargetDays) || runTargetDays < 2 || runTargetDays > 30
         || !Number.isInteger(runLatestDays) || runLatestDays < runTargetDays || runLatestDays > 60

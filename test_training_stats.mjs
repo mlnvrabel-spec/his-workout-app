@@ -50,3 +50,13 @@ for (const measure of [muscleVolume, checkedByMuscle]) {
         { muscle: 'unclassified', current: 1, prior: 0 }
     ]);
 }
+
+import { muscleSummary } from './src/core/TrainingStats.js';
+const checkedSession = { ...checked, id:'c:0', sessionId:'2026-10-19', exercises:[{_exerciseId:'press',sets:3}] };
+const later = { ...checkedSession,id:'d:0',sessionId:'2026-10-20' };
+const partial = { session_id:'d:0', exercise_id:'press', sets:[{...phases[3],timestamp:'2026-10-20T13:00:00'}] };
+const summary = muscleSummary({workouts:[checkedSession,checkedSession,later,{...later,id:'e:0',skippedSlots:[0]}],
+    logs:[partial,partial,{...partial,session_id:'c:0',sets:[phases[0]]}]},library,'2026-10-20',7);
+assert.deepEqual(summary,[{muscle:'chest',current:4,prior:0,estimated:3,priorEstimated:0,frequency:2,last:'2026-10-20'}]);
+assert.equal(nextSet([],[]).type,'warmup');
+assert.equal(nextSet([],[phases[0]]).type,'work');
