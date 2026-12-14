@@ -1,3 +1,4 @@
+import { triggerHaptic } from './Haptics.js';
 import { Modal } from './Modal.js';
 import { effortLabel, setTypes, typeOfSet } from '../core/SetRecord.js';
 
@@ -37,6 +38,7 @@ export class SetEditor {
             this.saving = false;
             button.disabled = false;
             if (saved) {
+                triggerHaptic('confirmation');
                 this.close();
                 this.feedback('Set corrected on this device');
             } else {

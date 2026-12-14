@@ -1,3 +1,4 @@
+import { triggerHaptic, hapticsEnabled, setHapticsEnabled } from './Haptics.js';
 import { Modal } from './Modal.js';
 import { setupPhoneGarmin } from './PhoneGarmin.js';
 /**
@@ -111,6 +112,15 @@ export class SettingsPanel {
                         <span class="appearance-switch-track" aria-hidden="true"></span>
                     </span>
                 </div>
+                ${typeof globalThis.navigator?.vibrate === 'function' ? `
+                <div class="settings-row">
+                    <label class="settings-row-label" for="haptics-toggle">Haptic feedback</label>
+                    <span class="appearance-switch">
+                        <input type="checkbox" role="switch" id="haptics-toggle">
+                        <span class="appearance-switch-track" aria-hidden="true"></span>
+                    </span>
+                </div>
+                ` : ''}
                 <div class="settings-section-label">Workout</div>
                 <div class="settings-row">
                     <span class="settings-row-label">Workout cycle</span>
@@ -162,6 +172,12 @@ export class SettingsPanel {
     attachListeners() {
         // Gear button opens panel
         document.getElementById('settings-btn').addEventListener('click', () => this.open());
+        const haptics = document.getElementById('haptics-toggle');
+        if (haptics) {
+            haptics.checked = hapticsEnabled();
+            haptics.addEventListener('change', () => setHapticsEnabled(haptics.checked));
+        }
+        this.els.appearance.addEventListener('change', () => triggerHaptic('light'));
         this.els.appearance.addEventListener('change', () => window.dispatchEvent(new CustomEvent('theme:change_requested', { detail: { theme: this.els.appearance.checked ? 'dark' : 'light' } })));
         window.addEventListener('theme:changed', event => { this.els.appearance.checked = event.detail.theme === 'dark'; });
 

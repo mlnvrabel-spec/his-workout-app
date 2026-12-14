@@ -1,3 +1,4 @@
+import { triggerHaptic } from './Haptics.js';
 // Both docks use the same rebound and short directional entrance.
 export function animateSelection(active, content, direction, reduced) {
     if (reduced) return;
@@ -29,6 +30,7 @@ export class ViewNavigation {
         this.positions.set(previous, this.app.scrollTop);
         this.cancelMotion?.();
         this.body.dataset.view = view;
+        if (!reset && previous && previous !== view) triggerHaptic('selection');
         this.app.scrollTop = reset ? 0 : (this.positions.get(view) || 0);
         for (const [name, button] of Object.entries(this.buttons)) {
             if (name === view) button.setAttribute('aria-current', 'page');

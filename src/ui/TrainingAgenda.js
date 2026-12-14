@@ -1,3 +1,4 @@
+import { triggerHaptic } from './Haptics.js';
 import { addDays } from '../core/TrainingSchedule.js';
 import { icon } from './Icons.js';
 import { Modal } from './Modal.js';
@@ -349,6 +350,7 @@ export class TrainingAgenda {
             const proposal = preview || this.engine.previewSchedule(intent);
             const saved = await this.engine.applySchedule(proposal);
             if (!saved) throw new Error(this.engine.state?.scheduleNotice || 'The workout could not be saved. Try again.');
+            if (intent.type === 'move') triggerHaptic('light');
             if (!this.dialog.hidden) this.closeDialog();
             const moves = (proposal.changes || []).filter(change => change.kind === 'gym' && change.action === 'moved');
             const changedDates = moves.slice(0, 3).map(change => `${change.title} moved to ${dateLabel(change.to)}`).join('; ');
@@ -506,6 +508,7 @@ export class TrainingAgenda {
                 this.drag.active = true;
                 card.classList.add('is-moving');
                 try { card.setPointerCapture(event.pointerId); } catch { this.cancelDrag(); return; }
+                triggerHaptic('impact');
                 this.announce('Move to a date, then release to save. Escape cancels.');
                 this.dragFrame = requestAnimationFrame(() => this.dragTick());
             }, 350);
@@ -553,6 +556,7 @@ export class TrainingAgenda {
             if (target && entry && target.dataset.date !== entry.date) {
                 try {
                     this.engine.previewSchedule({ type: 'move', id: entry.id, date: target.dataset.date, performed: ['run', 'activity'].includes(entry.kind) && target.dataset.date < this.view.today });
+                    triggerHaptic('selection');
                     this.announce(`Release on ${dateLabel(target.dataset.date)} to save the move.`);
                 } catch (error) { this.dropError = error.message; this.announce(error.message); }
             }

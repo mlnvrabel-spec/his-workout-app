@@ -417,7 +417,7 @@ export class Kai {
                 const wrap = replacement.closest('.card-wrapper');
                 const slot = Number(wrap.dataset.idx);
                 if (await this.engine.swapExercise(this.engine.state.day, slot, replacement.dataset.replaceExercise)) {
-                    triggerHaptic('exerciseSwapped');
+                    triggerHaptic('confirmation');
                     document.getElementById(wrap.id)?.querySelector('.reorder-handle')?.focus({ preventScroll: true });
                     this.showFeedback('Exercise replaced · Previous sets remain saved');
                 }
@@ -432,7 +432,7 @@ export class Kai {
             if (finishBtn) {
                 const finished = await this.engine?.finishSession?.();
                 if (finished) {
-                    triggerHaptic('bulkCompleted');
+                    triggerHaptic('success');
                     const receipt = this.els.cards.querySelector('.workout-receipt');
                     if (receipt && document.body.dataset.view === 'workout') {
                         receipt.querySelector('[data-continue]').focus({preventScroll:true});
@@ -448,7 +448,7 @@ export class Kai {
             const undoBtn = e.target.closest('#undo-workout-btn');
             if (undoBtn) {
                 const reopened = await this.engine?.reopenLastDay?.();
-                if (reopened) triggerHaptic('exerciseUnchecked');
+                if (reopened) triggerHaptic('selection');
                 return;
             }
 
@@ -457,8 +457,8 @@ export class Kai {
                 e.stopPropagation();
                 const wrap = e.target.closest('.card-wrapper');
                 if (wrap && this.engine?.toggleComplete && !this.engine.isDaySealed?.(this.engine.state.day)) {
-                    triggerHaptic(wrap.classList.contains('done') ? 'exerciseUnchecked' : 'exerciseChecked');
-                    this.engine.toggleComplete(wrap.id, this.engine.state.day);
+                    const cue = wrap.classList.contains('done') ? 'selection' : 'light';
+                    if (await this.engine.toggleComplete(wrap.id, this.engine.state.day)) triggerHaptic(cue);
                 }
                 return;
             }
@@ -518,7 +518,7 @@ export class Kai {
                 currentFeedback.textContent = saved ? 'Set saved on this device' : (document.getElementById('session-feedback')?.textContent || 'Set not saved. Your previous sets are preserved. Try again.');
             }
             if (saved) {
-                triggerHaptic('setSaved');
+                triggerHaptic('confirmation');
                 const row = currentForm?.closest('.exercise-sheet[open]')?.querySelector('.logged-sets li:last-child');
                 if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                     row.classList.add('just-saved');
@@ -587,7 +587,7 @@ export class Kai {
             swipe.action = action && !action.hidden && !action.disabled ? action : null;
             const travel = Math.abs(dx);
             const armed = !!swipe.action && travel >= 70;
-            if (armed && (!swipe.armed || previous !== action)) triggerHaptic('exerciseSwapped');
+            if (armed && (!swipe.armed || previous !== action)) triggerHaptic('selection');
             swipe.armed = armed;
             const distance = !swipe.action ? Math.min(travel * .18, 14)
                 : travel <= 70 ? travel : 70 + 46 * (1 - Math.exp(-(travel - 70) / 80));
@@ -638,6 +638,10 @@ export class Kai {
             start = e.isPrimary && e.button === 0 ? e : null;
         });
         this.els.navDock.addEventListener('pointercancel', () => start = null);
+        const selectDay = async day => {
+            const changed = day !== this.engine.state.day;
+            if (await this.engine.setDay(day) && changed) triggerHaptic('selection');
+        };
         this.els.navDock.addEventListener('pointerup', e => {
             const origin = start;
             start = null;
@@ -645,7 +649,7 @@ export class Kai {
             const dx = e.clientX-origin.clientX;
             if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(e.clientY-origin.clientY)*1.6) return;
             suppressUntil = performance.now()+350;
-            this.engine.setDay((this.engine.state.day + (dx<0?1:-1) + navItems.length)%navItems.length);
+            selectDay((this.engine.state.day + (dx<0?1:-1) + navItems.length)%navItems.length);
         });
         navItems.forEach(item => {
             let pressTimer;
@@ -655,9 +659,10 @@ export class Kai {
                 longPressed = false;
                 pressTimer = setTimeout(() => {
                     longPressed = true;
-                    triggerHaptic('dayResetReady');
                     const dIdx = parseInt(item.dataset.day);
-                    if(!this.engine?.isDaySealed?.(dIdx) && confirm(`Reset Day ${dIdx + 1}?`)) {
+                    if (this.engine?.isDaySealed?.(dIdx)) return;
+                    triggerHaptic('impact');
+                    if (confirm(`Reset Day ${dIdx + 1}?`)) {
                         this.engine?.resetDayLogs?.(dIdx);
                     }
                 }, 800);
@@ -674,7 +679,7 @@ export class Kai {
             item.addEventListener('click', (e) => {
                 if (longPressed || (e.detail && performance.now()<suppressUntil)) { e.preventDefault(); return; }
                 if (this.engine?.setDay) {
-                    this.engine.setDay(parseInt(item.dataset.day));
+                    selectDay(parseInt(item.dataset.day));
                 }
             });
         });

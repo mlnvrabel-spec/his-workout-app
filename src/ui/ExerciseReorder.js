@@ -60,7 +60,7 @@ export class ExerciseReorder {
                 const animate = capturePositions(cards);
                 const saved = await engine.reorderExercise(day, slot, 'busy');
                 animate(saved);
-                if (saved && event.detail) triggerHaptic('exerciseSwapped');
+                if (saved && event.detail) triggerHaptic('light');
                 feedback(saved ? engine.state.orderNotice : 'No later unstarted exercise available');
                 if (saved) cards.querySelector(`#ex-${day}-${engine.getExerciseOrder(day)[position]} .reorder-handle`)?.focus({ preventScroll: true });
                 return;
@@ -100,6 +100,7 @@ export class ExerciseReorder {
                 cards.dispatchEvent(new CustomEvent('exercise:reorder_started'));
                 this.drag.active = true;
                 surface.setPointerCapture(event.pointerId);
+                triggerHaptic('impact');
                 this.drag.surface = surface;
                 this.drag.transition = this.drag.surface.style.transition;
                 this.drag.surface.style.transition = 'none';
@@ -184,6 +185,9 @@ export class ExerciseReorder {
         }
         const order = drag.previews.get(destination);
         const slots = drag.rows.map(row => Number(row.dataset.idx));
+        const position = (order || slots).indexOf(drag.slot);
+        if (position !== (drag.position ?? slots.indexOf(drag.slot))) triggerHaptic('selection');
+        drag.position = position;
         const gap = rects.length > 1 ? rects[1].top - rects[0].bottom : 0;
         let top = rects[0].top;
         // Preserve the actual heights of wrapped exercise names when opening the gap.
@@ -233,6 +237,7 @@ export class ExerciseReorder {
     async save(day, slot, destination, animate = capturePositions(this.cards)) {
         const saved = await this.engine.reorderExercise(day, slot, destination);
         animate(saved);
+        if (saved) triggerHaptic('light');
         this.feedback(saved ? this.engine.state.orderNotice : 'Choose another unfinished position');
         this.cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({ preventScroll: true });
     }
