@@ -222,6 +222,7 @@
   ],
   "exercise_library": {
     "LOW_INC_DB_PRESS": {
+      "paired": true,
       "name": "Low Incline DB Press",
       "technique": [
         "Set the bench to 15-30 degrees and lightly retract the shoulder blades.",
@@ -366,6 +367,7 @@
       "sequencing": {"primary": "side_delts", "muscles": ["side_delts"], "kind": "isolation"}
     },
     "DB_LATERAL": {
+      "paired": true,
       "name": "Dumbbell Lateral Raise",
       "technique": [
         "Use a soft elbow bend and a slight torso lean if comfortable.",
@@ -430,6 +432,7 @@
       "sequencing": {"primary": "hamstrings", "muscles": ["hamstrings", "glutes", "lower_back"], "kind": "compound"}
     },
     "DB_RDL": {
+      "paired": true,
       "name": "Dumbbell Romanian Deadlift",
       "technique": [
         "Hold the dumbbells close to the thighs.",
@@ -574,6 +577,7 @@
       "sequencing": {"primary": "rear_delts", "muscles": ["rear_delts", "upper_back"], "kind": "isolation"}
     },
     "INC_DB_CURL": {
+      "paired": true,
       "name": "Incline DB Curl",
       "technique": [
         "Set the bench to a comfortable incline and let the arms hang back.",
@@ -622,6 +626,7 @@
       "sequencing": {"primary": "chest", "muscles": ["chest", "front_delts", "triceps"], "kind": "compound"}
     },
     "SEATED_DB_OHP": {
+      "paired": true,
       "name": "Seated DB OHP",
       "technique": [
         "Set the bench to about 75-80 degrees and brace the torso.",

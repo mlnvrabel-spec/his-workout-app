@@ -1,15 +1,20 @@
 import { isWorking } from './SetRecord.js';
 import { addDays, dateKey } from './TrainingSchedule.js';
 
-/** Recorded sessions per calendar week, never planned or inferred activity. */
-export function trainingAverages(entries, today) {
-    const end = dateKey(today);
+// Keep the frequency tiles and their detail lists on the same recorded identities.
+export function recordedSessions(entries, start, end) {
     const actuals = new Map();
     for (const entry of entries) {
         const kind = entry.extraRun ? 'run' : entry.kind;
-        if (entry.status !== 'completed' || !['gym', 'run'].includes(kind) || !entry.date || entry.date > end) continue;
-        actuals.set(`${kind}:${entry.id}`, { kind, date: entry.date });
+        if (entry.status !== 'completed' || !['gym','run'].includes(kind) || !entry.date || entry.date > end) continue;
+        actuals.set(`${kind}:${entry.id}`, {...entry, kind});
     }
+    return [...actuals.values()].filter(e => e.date >= start).sort((a,b) => b.date.localeCompare(a.date));
+}
+
+export function trainingAverages(entries, today) {
+    const end = dateKey(today);
+    const actuals = recordedSessions(entries, addDays(end,-27), end);
     return [2, 4].map(weeks => {
         const start = addDays(end, 1 - weeks * 7);
         const counts = { gym: 0, run: 0 };
@@ -45,11 +50,14 @@ export function muscleSummary(snapshot, library, today, days, estimates = true) 
     function add(id, date, total, estimated) {
         if (date < previous || date > today) return;
         const muscle = library[id]?.sequencing?.primary || 'unclassified';
-        const row = counts.get(muscle) || {muscle, current:0, prior:0, estimated:0, priorEstimated:0, dates:new Set()};
+        const row = counts.get(muscle) || {muscle, current:0, prior:0, estimated:0, priorEstimated:0, dates:new Set(), sources:[]};
         if (date >= start) {
             row.current += total;
             if (estimated) row.estimated += total;
             row.dates.add(date);
+            const source = row.sources.find(s => s.id === id && s.date === date && s.estimated === estimated);
+            if (source) source.total += total;
+            else row.sources.push({id,date,total,estimated});
         } else {
             row.prior += total;
             if (estimated) row.priorEstimated += total;
@@ -85,7 +93,7 @@ export function muscleSummary(snapshot, library, today, days, estimates = true) 
         });
     }
     return sortedMuscles(counts).map(({dates, ...row}) => ({
-        ...row, frequency: dates.size * 7 / days, last: [...dates].sort().at(-1)
+        ...row, sources: row.sources.sort((a,b) => b.date.localeCompare(a.date)), frequency: dates.size * 7 / days, last: [...dates].sort().at(-1)
     }));
 }
 

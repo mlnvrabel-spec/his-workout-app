@@ -32,6 +32,34 @@ try {
 }
 
 const source = structuredClone(protocol);
+
+// A one-session exception must leave the preferred replacement intact.
+environment();
+const temporary = await engine();
+const originalId = temporary.protocolData[0].exercises[0]._exerciseId;
+const preferred = temporary.getSwapOptions(originalId)[0].id;
+await temporary.swapExercise(0,0,preferred);
+await temporary.logSet(preferred,45,8);
+await temporary.swapExercise(0,0,originalId,'session');
+assert.equal((await engine()).protocolData[0].exercises[0]._exerciseId,originalId);
+assert.equal(temporary.state.swaps['0_0'],preferred);
+await temporary.logSet(originalId,40,9);
+await temporary.finishSession();
+const backup = JSON.stringify(await temporary.exportHistory());
+environment();
+const restored = await engine();
+await restored.restoreHistory(backup);
+assert.equal(restored.getDaySummary(0).exercises[0]._exerciseId,originalId);
+assert.equal(restored.logs.length,2);
+for(let i=1;i<4;i++){await restored.continueWorkout();await restored.finishSession();}
+assert.equal(restored.protocolData[0].exercises[0]._exerciseId,preferred);
+await restored.reopenLastDay();
+assert.equal(restored.protocolData[0].exercises[0]._exerciseId,originalId);
+await restored.finishSession();
+assert.equal(restored.protocolData[0].exercises[0]._exerciseId,preferred);
+await restored.swapExercise(0,0,originalId,'session');
+await restored.restartCycle();
+assert.equal(restored.protocolData[0].exercises[0]._exerciseId,preferred);
 const converted = buildProtocolData(protocol);
 assert.deepEqual(protocol, source, 'Protocol conversion must not mutate the source data');
 assert.equal(converted.length, protocol.workouts.length);

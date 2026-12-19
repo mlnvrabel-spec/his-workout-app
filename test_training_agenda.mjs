@@ -32,7 +32,7 @@ const ui = Object.create(TrainingAgenda.prototype);
 ui.element = element;
 ui.view = { today: '2026-11-03', currentCycleId: 'c1', entries: [entry] };
 const proposals = [], reviews = [], notices = [];
-ui.engine = { pending: false, previewSchedule(intent) { proposals.push(intent); if (intent.date === '2026-11-05') throw new Error('Office occupies this date.'); return {}; } };
+ui.engine = { pending: false, previewSchedule(intent) { proposals.push(intent); if (intent.date === '2026-11-05') throw new Error('Office occupies this date.'); return {changes:[{kind:'gym',action:'moved',title:'Push A',from:entry.date,to:intent.date}]}; } };
 ui.commitChange = intent => reviews.push(intent);
 ui.announce = text => notices.push(text);
 ui.attachDrag();
@@ -61,6 +61,7 @@ try {
     assert.equal(touch.defaultPrevented, true);
     pointer('pointermove', 250); ui.dragTick();
     assert.equal(ui.dropDate, '2026-11-04');
+    assert.match(notices.at(-1), /1 workout moves.*Push A.*→/, 'Show the affected workout before releasing');
     assert.equal(days[0].classList.contains('is-drop-target'), true);
     pointer('pointerup', 250);
     assert.deepEqual(reviews, [{ type: 'move', id: 'c1:0', date: '2026-11-04' }], 'Drop requests one direct calendar save');

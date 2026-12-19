@@ -1,6 +1,6 @@
 import { triggerHaptic } from './Haptics.js';
 import { Modal } from './Modal.js';
-import { effortLabel, setTypes, typeOfSet } from '../core/SetRecord.js';
+import { effortLabel, setTypes, typeOfSet, phaseLabel, pairHint } from '../core/SetRecord.js';
 
 export class SetEditor {
     constructor(engine, feedback) {
@@ -12,7 +12,7 @@ export class SetEditor {
             <div class="history-head"><h2>Edit set</h2><button type="button" aria-label="Close set editor">×</button></div>
             <p class="set-editor-context"></p>
             <div class="set-editor-fields">
-                <label>Load · kg<input name="weight" type="number" inputmode="decimal" min="0" max="2000" step="0.25" required></label>
+                <label><span class="weight-label">Load · kg</span><input name="weight" type="number" inputmode="decimal" min="0" max="2000" step="0.25" required><small class="pair-hint"></small></label>
                 <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="1000" step="1" required></label>
             </div>
             <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
@@ -48,14 +48,22 @@ export class SetEditor {
     }
 
     open(exerciseId, setNumber) {
-        const original = this.engine.getExerciseLogs(exerciseId).find(set => set.set_number === setNumber);
+        const sets = this.engine.getExerciseLogs(exerciseId);
+        const original = sets.find(set => set.set_number === setNumber);
         if (!original || this.engine.isDaySealed()) return;
         this.edit = { exerciseId, original: structuredClone(original), sessionId: this.engine.currentSession.session_id };
         const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === exerciseId);
-        this.panel.querySelector('.set-editor-context').textContent = `${exercise?.name || 'Exercise'} · Set ${setNumber}`;
+        this.panel.querySelector('.set-editor-context').textContent = `${exercise?.name || 'Exercise'} · ${phaseLabel(sets,sets.indexOf(original))}`;
         this.panel.querySelector('.set-editor-effort').textContent = effortLabel(original);
         this.panel.querySelector('.set-editor-error').textContent = '';
         this.form.elements.weight.value = original.weight_kg;
+        const paired = this.engine.exerciseLibrary[exerciseId]?.paired;
+        this.form.querySelector('.weight-label').textContent = paired ? 'Pair · kg' : 'Load · kg';
+        const weight = this.form.elements.weight;
+        weight.oninput = () => {
+            this.form.querySelector('.pair-hint').textContent = paired ? pairHint(weight.value) : '';
+        };
+        weight.oninput();
         this.form.elements.reps.value = original.reps;
         this.form.elements.phase.value = typeOfSet(original);
         this.modal.open();

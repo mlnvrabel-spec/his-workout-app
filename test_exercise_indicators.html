@@ -52,6 +52,7 @@ if (!params.has('width')) {
     const engine = {
         state, cycleId: 'synthetic-indicators',
         isDaySealed: () => sealed,
+        resumeSlot: () => [0,1,2].find(i => !state.done[0]['ex-0-'+i]),
         async toggleComplete(id) {
             state.done[0][id] = !state.done[0][id];
             toggles++;
@@ -67,6 +68,7 @@ if (!params.has('width')) {
         sealed = index === 2;
         const card = renderer.createCard(0, workout, workout.exercises[index], index, `ex-0-${index}`, index > 0, false);
         card.dataset.fixtureState = sealed ? 'sealed' : index ? 'checked' : 'unchecked';
+        card.classList.toggle('is-next', index === engine.resumeSlot());
         container.append(card);
     }
     sealed = false;

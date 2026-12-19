@@ -47,10 +47,12 @@ const logging = new ExerciseCards(null, {
     getPreviousLog: () => ({ sets: [{ weight_kg: 18, reps: 10, timestamp: '2026-10-20T12:00:00Z' }] }),
     getSwapOptions: () => [{ id: 'a' }, { id: 'b' }]
 }, 'ease');
-const loggingHTML = logging.renderLogForm({ _exerciseId: 'press', name: 'Press', reps: '6–10', rir: '1–2' }, false);
+const loggingHTML = logging.renderLogForm({ _exerciseId: 'press', name: 'Press', sets: 3, reps: '6–10', rir: '1–2' }, false);
 assert.match(loggingHTML, /Previous session/);
 assert.match(loggingHTML, /18 kg × 10/);
-assert.match(loggingHTML, /Log set 2/);
+assert.match(loggingHTML, /class="match-result"><\/p>/,'No earlier result at this position');
+assert.ok(loggingHTML.indexOf('name="weight"') < loggingHTML.indexOf('data-copy-set'));
+assert.match(loggingHTML, /Log working set 2 of 3/);
 assert.match(loggingHTML, /enterkeyhint="next"/);
 assert.match(loggingHTML, /class="set-feedback" role="status"/);
 assert.match(loggingHTML, /Tap the number for alternatives/);
@@ -78,13 +80,31 @@ assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete
 assert.equal(completion.finishedId, 'completed-day');
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
 
-const {setGuidance} = await import('./src/ui/ExerciseCards.js');
+const {setGuidance, savingOrJustSaved} = await import('./src/ui/ExerciseCards.js');
+assert.ok(savingOrJustSaved({dataset:{saving:'true'}}));
+assert.ok(savingOrJustSaved({dataset:{savedAt:String(performance.now())}}));
+assert.ok(!savingOrJustSaved({dataset:{savedAt:String(performance.now()-500)}}));
 const movement = { name:'DB Press', sets:3, reps:'6-10', rir:'1-2', _exerciseId:'press' };
 const previous = [10,9,8].map(reps=>({weight_kg:60,reps,rpe:8,rpe_source:'reported'}));
 let today = [];
 const repeatCards = new ExerciseCards(null, {getPreviousLog:()=>({sets:previous}),getExerciseLogs:()=>today});
 assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="10"/);
+const compareEngine = {currentSession:{day_id:'push'},exerciseLibrary:{press:{paired:true}},
+    exerciseHistory:()=>[{day_id:'pull',sets:previous},{day_id:'push',sets:[{set_type:'warmup'}]},
+        {day_id:'push',sets:previous}], getExerciseLogs:()=>today};
+const compare = new ExerciseCards(null,compareEngine);
+today=[{set_type:'warmup'},previous[0],{...previous[1],reps:10}];
+assert.match(compare.workingHistory(movement),/Working 2.*up 1 rep/);
+assert.match(compare.workingHistory(movement),/2 RIR/);
+today[2].weight_kg=62;
+assert.doesNotMatch(compare.workingHistory(movement),/up 1 rep/);
+assert.match(compare.workingHistory(movement),/62 kg pair/);
+today=[{set_type:'warmup'}];
+assert.doesNotMatch(compare.workingHistory(movement),/up |down |same reps/);
+compareEngine.exerciseHistory=()=>[{day_id:'pull',sets:previous}];
+assert.equal(compare.workingHistory(movement),'');
 today=[previous[0]];
+assert.match(repeatCards.renderLogForm(movement,false), /class="match-result">Last time · 60 kg pair × 9 · 30 kg each/);
 assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="9"/);
 assert.match(setGuidance(movement,previous,today), /Try 10 reps/);
 today=[{...previous[0],weight_kg:54}];
@@ -100,6 +120,14 @@ const {Overview} = await import('./src/ui/Overview.js');
 const root = { addEventListener(){}, querySelector(){return null;} };
 const overview = new Overview(root,workout,null);
 overview.render();
+assert.match(root.innerHTML,/Record a past activity/);
+assert.match(root.innerHTML,/Restore backup/);
+assert.doesNotMatch(root.innerHTML,/ov-dots|ov-metric/);
+delete workout.isDaySealed;
+await workout.setDay(0);
+assert.ok(await workout.logExercise(workout.protocolData[0].exercises[0].name,40,8));
+overview.render();
+assert.match(root.innerHTML,/aria-current="date"/);
 assert.equal(root.innerHTML.match(/ui-icon icon-run/g)?.length, 2);
 assert.equal(root.innerHTML.match(/ui-icon icon-next/g)?.length, 4);
 assert.match(root.innerHTML,/icon-next back/);
@@ -151,7 +179,9 @@ const rows = [];
 const list = {replaceChildren(){rows.length=0;},insertAdjacentHTML(_,html){rows.push(html);}};
 const section = {querySelector:s=>s==='.logged-sets'?list:{},querySelectorAll:()=>[]};
 const fields = {weight:{value:'40'}, reps:{value:'8'}, phase:{value:'work'}, rir:{value:'2'}};
-const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},elements:fields,closest:()=>section};
+const saveButton = {};
+const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},elements:fields,closest:()=>section,
+    querySelector:s=>s==='.set-target'?section:saveButton};
 document.addEventListener=()=>{};
 document.activeElement=fields.reps;
 let rebuilds=0, updates=0;
@@ -175,7 +205,8 @@ await flow.refresh();
 assert.equal(rebuilds,0,'Saving and unchanged refresh keep all cards mounted');
 assert.equal(updates,2);
 home.render();
-assert.ok(root.innerHTML.includes(lift.name+' · Set 2'));
+assert.ok(root.innerHTML.includes(lift.name+' · Working set 2 of 3'));
+assert.equal(saveButton.textContent,'Log working set 2 of 3');
 let request;
 agenda.addEventListener('agenda:open-workout',e=>{request=e.detail;});
 home.act('resume:0');
@@ -201,15 +232,81 @@ flow.getExerciseLogs(lift._exerciseId)[0]=originalSet;
 let scrolled, focused=false;
 const app={scrollTop:90,scrollTo(opts){scrolled=opts;}};
 document.getElementById=id=>id==='app'?app:null;
-const resumeUI={engine:flow,els:{header:{getBoundingClientRect:()=>({bottom:80})},cards:{
+let opened;
+const resumeUI={engine:flow,toggleCard(card){opened=card.id;},els:{header:{getBoundingClientRect:()=>({bottom:80})},cards:{
     querySelector(selector){
-        assert.equal(selector,'.card-wrapper:not(.done,.is-skipped)');
-        return {getBoundingClientRect:()=>({top:300}),querySelector:()=>({focus:opts=>{focused=opts.preventScroll;}})};
+        assert.equal(selector,'#ex-0-0');
+        return {id:'ex-0-0',getBoundingClientRect:()=>({top:300}),querySelector:()=>({focus:opts=>{focused=opts.preventScroll;}})};
     }
 }}};
 assert.ok(Kai.prototype.resumeExercise.call(resumeUI));
 assert.deepEqual(scrolled,{top:298,behavior:'instant'});
 assert.ok(focused);
+assert.equal(opened,'ex-0-0');
+
+environment();
+const {HistoryPanel} = await import('./src/ui/HistoryPanel.js');
+const session = await engine();
+const [press,squat] = session.protocolData[0].exercises;
+const sessionHome = new Overview(root,session,agenda);
+const exerciseUI = new ExerciseCards(null,session);
+const sheet = () => exerciseUI.renderLogForm(squat,false);
+assert.match(sheet(), /Log warm-up/);
+await session.logSet(press._exerciseId,40,8);
+mock.timers.tick(1000);
+await session.logSet(squat._exerciseId,20,10,null,'warmup');
+await session.logSet(squat._exerciseId,35,8,null,'ramp');
+assert.match(sheet(), /Log working set 1 of 3/);
+assert.match(sheet(), /class="set-target" hidden/);
+for(let i=0;i<3;i++) await session.logSet(squat._exerciseId,70,7);
+assert.match(sheet(), /3 of 3 working sets logged/);
+assert.doesNotMatch(sheet(), /class="set-target" hidden/);
+assert.match(sheet(), /Add extra set/);
+assert.match(sheet(), /Working 1<\/span>/);
+assert.equal(session.getSessionStatus(0),'In progress');
+sessionHome.render();
+assert.ok(root.innerHTML.includes(squat.name+' · 3 of 3 working sets logged'));
+assert.equal((await engine()).resumeSlot(0),1,'Latest unfinished exercise survives reload');
+await session.setDay(1);
+sessionHome.render();
+assert.ok(root.innerHTML.includes(squat.name+' · 3 of 3 working sets logged'),'Browsing another split preserves the target');
+await session.setDay(0);
+const last = session.getExerciseLogs(squat._exerciseId).at(-1);
+await session.editSet(squat._exerciseId,5,70,7,last,session.currentSession.session_id,'ramp');
+assert.match(sheet(), /Log working set 3 of 3/);
+assert.match(sheet(), /class="set-target" hidden/);
+const originalWrite = session.storage.mutateWorkout;
+session.storage.mutateWorkout = async () => { throw new Error('test interruption'); };
+assert.equal(await session.logSet(squat._exerciseId,80,6),false);
+session.storage.mutateWorkout = originalWrite;
+assert.match(sheet(), /Log working set 3 of 3/,'A failed write leaves the last working set due');
+await session.toggleComplete('ex-0-1',0);
+assert.equal(session.resumeSlot(0),0);
+const replacement = session.getSwapOptions(press._exerciseId)[0];
+await session.swapExercise(0,0,replacement.id);
+assert.ok(await session.toggleSkip(0,0));
+assert.equal(session.resumeSlot(0),2,'Skip the replaced and checked slots');
+assert.ok(await session.toggleSkip(0,0));
+await session.logSet(replacement.id,45,9);
+const oldCreate=document.createElement;
+document.createElement=()=>({children:[],textContent:'',replaceChildren(){this.children=[];},append(...els){this.children.push(...els);}});
+async function historyText(instance) {
+    const list=document.createElement();
+    HistoryPanel.prototype.renderSessions.call({engine:instance},list,await instance.exportHistory());
+    const flatten=node=>[node.textContent,...node.children.map(flatten)].join(' ');
+    const text=flatten(list);
+    for (const result of ['40 kg pair × 8 · 20 kg each','45 kg × 9','20 kg × 10']) assert.equal(text.split(result).length,2,result+' visible exactly once');
+    return text;
+}
+assert.match(await historyText(session),/In progress/);
+await session.finishSession();
+assert.equal(session.resumeSlot(0),undefined);
+assert.match(await historyText(await engine()),/Also performed.*Low Incline DB Press/);
+await session.reopenLastDay();
+assert.match(await historyText(session),/In progress/);
+await session.restartCycle();
+assert.match(await historyText(session),/Saved sets/);
+document.createElement=oldCreate;
 
 environment();
 const finishing=await engine();
@@ -223,11 +320,22 @@ assert.ok(await finishing.reorderExercise(0,4,3));
 for(const slot of [0,2,3]) await finishing.toggleComplete('ex-0-'+slot,0);
 finishHome.render();
 assert.match(root.innerHTML,/resume:0/,'Automatically counted sessions are still editable');
+const beforeRun=finishing.getScheduleView();
+finishing.getScheduleView=()=>({...beforeRun,entries:[
+    {kind:'activity',extraRun:true,status:'completed',title:'Regular run',date:finishing.storage.getDateKey()},
+    ...beforeRun.entries
+]});
+finishHome.render();
+assert.match(root.innerHTML,/Regular run/);
+assert.match(root.innerHTML,/resume:0/,'A same-day run keeps the counted gym shortcut');
+delete finishing.getScheduleView;
 const nextSlot=finishing.getExerciseOrder(0).find(slot=>![0,1,2,3].includes(slot));
 assert.ok(root.innerHTML.includes(finishing.protocolData[0].exercises[nextSlot].name));
 assert.ok(await finishing.finishSession());
 const receipt=summaryCards.completionSummary(finishing.getLastCompletion());
 assert.match(receipt,/5 exercises · 1 skipped · 1 working set logged/);
+assert.match(receipt,/4 checked without logged working sets/);
+assert.match(receipt,/data-undo-completion/);
 assert.match(receipt,/Continue to Pull A/);
 assert.doesNotMatch(receipt,/undo-workout-btn/,'Sealed session already has an Undo button');
 for (let day=1;day<4;day++) {

@@ -2,6 +2,24 @@ export const setTypes = { warmup: 'Warm-up', ramp: 'Prep only', work: 'Working (
 export const typeOfSet = set => Object.hasOwn(setTypes, set?.set_type) ? set.set_type : 'work';
 export const isWorking = set => typeOfSet(set) === 'work';
 
+export function setProgress(sets, target, type = 'work') {
+    const count = sets.filter(isWorking).length;
+    const reached = count >= target;
+    const step = type === 'warmup' ? 'Warm-up' : type === 'ramp' ? 'Prep set' : `Working set ${count + 1} of ${target}`;
+    const summary = count > target ? `${count} working sets logged · target ${target}` : `${count} of ${target} working sets logged`;
+    return {
+        reached, summary, next: reached ? summary : step,
+        action: reached && type === 'work' ? 'Add extra set' : `Log ${step.toLowerCase()}`
+    };
+}
+
+// Keep saved identities absolute. Only the displayed position is phase-relative.
+export function phaseLabel(sets, index) {
+    const type = typeOfSet(sets[index]);
+    const number = sets.slice(0,index+1).filter(set => typeOfSet(set) === type).length;
+    return `${type === 'work' ? 'Working' : setTypes[type]} ${number}`;
+}
+
 // Match by position within a phase so skipping a warm-up never shifts heavy sets.
 export function nextSet(previous, today, requested) {
     const type = requested || (!previous.length && !today.length && 'warmup') || Object.keys(setTypes).find(key =>
@@ -23,6 +41,15 @@ export function effortLabel(set) {
     return `RPE ${set.rpe} · ${set.rpe_source === 'reported' ? 'reported' : 'unverified'}`;
 }
 
-export function describeSet(set) {
-    return `${isWorking(set) ? '' : setTypes[typeOfSet(set)] + ' '}${set.weight_kg} kg × ${set.reps} · ${effortLabel(set)}`;
+export function pairHint(value) {
+    return value === '' || value == null || !Number.isFinite(Number(value)) || Number(value) < 0
+        ? '' : `${Number(value)/2} kg each`;
+}
+
+export function setResult(set, paired = false) {
+    return `${set.weight_kg} kg${paired ? ' pair' : ''} × ${set.reps}${paired ? ' · ' + pairHint(set.weight_kg) : ''}`;
+}
+
+export function describeSet(set, paired = false) {
+    return `${isWorking(set) ? '' : setTypes[typeOfSet(set)] + ' '}${setResult(set, paired === true)} · ${effortLabel(set)}`;
 }

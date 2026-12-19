@@ -17,6 +17,11 @@ import {
 
 const GARMIN_LINKS_KEY = 'hv3_garmin_workout_links';
 
+function selectedExercise(workout, day, slot) {
+    const key = `${day}_${slot}`;
+    return workout.sessionSwaps?.[key] ?? workout.swaps?.[key];
+}
+
 // Keep the stored field order stable so existing Undo tokens remain valid.
 function historyForToken(summaries, logs) {
     return [
@@ -180,7 +185,7 @@ export class WorkoutEngine {
         const started = new Set(logs.filter(l => l.session_id === `${workout.cycleId}:${day}` && l.sets.length).map(l => l.exercise_id));
         return this.getExerciseOrder(day, workout).filter(slot =>
             !this.isSkipped(day, slot, workout) && !workout.done[day]?.[`ex-${day}-${slot}`] &&
-            !started.has(workout.swaps?.[`${day}_${slot}`] || this.rawWorkouts[day].exercises[slot].id));
+            !started.has(selectedExercise(workout,day,slot) || this.rawWorkouts[day].exercises[slot].id));
     }
 
     // Both the drag preview and the transaction use the same ordering policy.
@@ -196,7 +201,7 @@ export class WorkoutEngine {
             if (!movable.includes(slot) || movable.at(-1) === slot) return null;
             for (const value of order) if (!movable.includes(value)) locked.add(value);
         }
-        const relationships = this.rawWorkouts[day].exercises.map((ex, index) => this.exerciseLibrary[workout.swaps?.[`${day}_${index}`] || ex.id].sequencing);
+        const relationships = this.rawWorkouts[day].exercises.map((ex, index) => this.exerciseLibrary[selectedExercise(workout,day,index) || ex.id].sequencing);
         const next = arrangeExercises(order, slot, destination, locked, relationships, this.rawWorkouts[day].priority_slot);
         return next && { order, next, relationships };
     }
@@ -277,7 +282,7 @@ export class WorkoutEngine {
     /** Resolve snapshots from the latest transaction's swaps, not a stale window. */
     _snapshotExercises(day, workout) {
         return (this.defaultProtocol || this.protocolData)[day].exercises.map((exercise, slot) => {
-            const id = workout.swaps?.[`${day}_${slot}`];
+            const id = selectedExercise(workout,day,slot);
             return id ? resolveExercise({ ...this.rawWorkouts[day].exercises[slot], id }, this.exerciseLibrary) : structuredClone(exercise);
         });
     }
@@ -306,14 +311,20 @@ export class WorkoutEngine {
      * @param {number} exerciseSlot - index into exercises array
      * @param {string} newExerciseId - the new exercise ID from the swap group
      */
-    async swapExercise(dayIndex, exerciseSlot, newExerciseId) {
+    async swapExercise(dayIndex, exerciseSlot, newExerciseId, scope = 'split') {
+        if (!['session','split'].includes(scope)) return false;
         const expectedCycle = this.cycleId;
         const slot = this.rawWorkouts?.[dayIndex]?.exercises[exerciseSlot];
         if (!slot || !this.swapGroupMap[slot.swap_group]?.includes(newExerciseId)) return false;
         return this._commit('exercise_swap', (workout) => {
             if (workout.cycleId !== expectedCycle || this.isSkipped(dayIndex,exerciseSlot,workout) || this.isDaySealed(dayIndex, workout)) return false;
-            workout.swaps ||= {};
-            workout.swaps[`${dayIndex}_${exerciseSlot}`] = newExerciseId;
+            const key = `${dayIndex}_${exerciseSlot}`;
+            if (scope === 'session') {
+                (workout.sessionSwaps ||= {})[key] = newExerciseId;
+            } else {
+                (workout.swaps ||= {})[key] = newExerciseId;
+                delete workout.sessionSwaps?.[key];
+            }
             workout.activeDay = dayIndex;
             // A substitution is a different exercise; don't carry over its check.
             if (workout.done[dayIndex]) delete workout.done[dayIndex][`ex-${dayIndex}-${exerciseSlot}`];
@@ -602,6 +613,7 @@ export class WorkoutEngine {
                     exercises, totalExercises: total, completedExercises: checked,
                     skippedSlots: exercises.flatMap((_,i) => workout.skipped?.[`${workout.cycleId}:${day}`]?.[i] === (workout.workoutDate || today) ? [i] : []),
                     done: structuredClone(workout.done), swaps: structuredClone(workout.swaps || {}),
+                    sessionSwaps: structuredClone(workout.sessionSwaps || {}),
                     orders: structuredClone(workout.orders || {}), order: this.getExerciseOrder(day, workout),
                     completedDaysBefore: summaries[index]?.completedDaysBefore || { ...workout.completedDays }
                 };
@@ -625,12 +637,7 @@ export class WorkoutEngine {
             const last = summaries.find(s => s.id === workout.lastCompletedSummaryId);
             if (workout.completedDays[day] || (last && last.sessionId !== today)) {
                 if (this._cycleComplete(workout)) {
-                    workout.cycleId = nextScheduleCycleId(workout.schedule, workout.cycleId) || this._newCycleId();
-                    workout.done = {};
-                    workout.orders = {}; workout.orderUndo = {};
-                    workout.completedDays = {};
-                    workout.autoCompletedDays = {};
-                    workout.activeDay = firstScheduleDay(workout.schedule, workout.cycleId);
+                    this._advanceCycle(workout);
                 } else if (workout.completedDays[day]) workout.activeDay = this._nextDay(workout, day);
                 workout.day = workout.activeDay;
                 changes.changed = true;
@@ -644,6 +651,7 @@ export class WorkoutEngine {
     // A history correction can replace the planned cycle. Keep substitutions,
     // but discard the superseded draft and its completion Undo target.
     _restartAfterHistoryEdit(workout, cycleId) {
+        delete workout.sessionSwaps;
         workout.cycleId = cycleId;
         workout.done = {};
         workout.completedDays = {};
@@ -662,6 +670,7 @@ export class WorkoutEngine {
         workout.cycleId = draft?.cycleId || nextScheduleCycleId(workout.schedule, workout.cycleId) || this._newCycleId();
         workout.done = draft?.done || {};
         workout.swaps = draft?.swaps || workout.swaps || {};
+        workout.sessionSwaps = draft?.sessionSwaps || {};
         workout.orders = draft?.orders || {};
         workout.orderUndo = {};
         workout.completedDays = {};
@@ -690,7 +699,7 @@ export class WorkoutEngine {
         this.logs = logs;
         if (this.defaultProtocol) {
             this.protocolData = structuredClone(this.defaultProtocol);
-            for (const [key, id] of Object.entries(workout.swaps || {})) {
+            for (const [key, id] of Object.entries({...workout.swaps, ...workout.sessionSwaps})) {
                 const [day, slot] = key.split('_').map(Number);
                 const raw = this.rawWorkouts?.[day]?.exercises[slot];
                 if (raw && this.swapGroupMap[raw.swap_group]?.includes(id)) this.protocolData[day].exercises[slot] = resolveExercise({ ...raw, id }, this.exerciseLibrary);
@@ -807,6 +816,7 @@ export class WorkoutEngine {
                 const { schedule, cycleId } = restartGymSchedule(workout.schedule, this._scheduleContext(workout, summaries, logs));
                 Object.assign(workout, {
                     schedule, cycleId, manualRestartCycleId: cycleId, day: 0, activeDay: 0,
+                    sessionSwaps: {},
                     done: {}, completedDays: {}, autoCompletedDays: {}, orderUndo: {},
                     lastCompletedSummaryId: null, workoutDate: this.storage.getDateKey()
                 });
@@ -864,6 +874,7 @@ export class WorkoutEngine {
                     exercises, totalExercises: exercises.length,
                     completedExercises: exercises.length - skippedSlots.length, skippedSlots,
                     done: structuredClone(workout.done), swaps: structuredClone(workout.swaps || {}),
+                    sessionSwaps: structuredClone(workout.sessionSwaps || {}),
                     orders: structuredClone(workout.orders || {}), order: this.getExerciseOrder(day, workout),
                     completedDaysBefore: Object.fromEntries(Object.entries(workout.completedDays).filter(([key]) => Number(key) !== day))
                 };
@@ -898,10 +909,11 @@ export class WorkoutEngine {
                 if (index < 0 || workout.lastCompletedSummaryId !== target) return false;
                 const summary = summaries[index];
                 if (summary.cycleId !== workout.cycleId) {
-                    workout.nextCycleDraft = { cycleId: workout.cycleId, done: workout.done, swaps: workout.swaps || {}, orders: workout.orders || {} };
+                    workout.nextCycleDraft = { cycleId: workout.cycleId, done: workout.done, swaps: workout.swaps || {}, sessionSwaps: workout.sessionSwaps || {}, orders: workout.orders || {} };
                     workout.cycleId = summary.cycleId;
                     workout.done = structuredClone(summary.done || {});
                     workout.swaps = structuredClone(summary.swaps || {});
+                    workout.sessionSwaps = structuredClone(summary.sessionSwaps || {});
                     workout.orders = structuredClone(summary.orders || {}); workout.orderUndo = {};
                     workout.completedDays = { ...summary.completedDaysBefore };
                 } else delete workout.completedDays[summary.day];
@@ -935,7 +947,8 @@ export class WorkoutEngine {
         const success = await this._commit('set_saved', (workout, summaries, logs) => {
             if (workout.cycleId !== cycle || this.isDaySealed(day, workout)) return false;
             const slot = this.protocolData[day].exercises.findIndex(ex => ex._exerciseId === exerciseId);
-            if (slot < 0 || this.isSkipped(day,slot,workout) || (workout.swaps?.[`${day}_${slot}`] && workout.swaps[`${day}_${slot}`] !== exerciseId)) return false;
+            if (slot < 0 || this.isSkipped(day,slot,workout) ||
+                (selectedExercise(workout,day,slot) || this.defaultProtocol[day].exercises[slot]._exerciseId) !== exerciseId) return false;
             const sessionId = `${cycle}:${day}`;
             savedLog = logs.find(l => l.session_id === sessionId && l.exercise_id === exerciseId) || {
                 session_id: sessionId, workout_id: sessionId, day_id: this.protocolData[day].id,
@@ -955,6 +968,24 @@ export class WorkoutEngine {
     }
 
     getExerciseLogs(exerciseId) { return this.currentSession.logs[exerciseId]?.sets || []; }
+
+    resumeSlot(day = this.state.day) {
+        if (this.isDaySealed(day)) return;
+        const remaining = this.getExerciseOrder(day).filter(slot =>
+            !this.isSkipped(day,slot) && !this.state.done[day]?.[`ex-${day}-${slot}`]);
+        const exercises = this.protocolData[day].exercises;
+        let next = remaining[0], latest = '';
+        for (const log of this.logs) {
+            if (log.session_id !== `${this.cycleId}:${day}`) continue;
+            const timestamp = log.sets.at(-1)?.timestamp;
+            if (!timestamp || timestamp <= latest) continue;
+            const slot = remaining.find(i => exercises[i]._exerciseId === log.exercise_id);
+            if (slot === undefined) continue;
+            next = slot;
+            latest = timestamp;
+        }
+        return next;
+    }
 
     async editSet(exerciseId, setNumber, weight, reps, expectedSet, sessionId, type = expectedSet?.set_type) {
         if (type !== undefined && !Object.hasOwn(setTypes, type)) return false;
@@ -999,14 +1030,15 @@ export class WorkoutEngine {
         return {workouts, logs};
     }
 
-    exerciseHistory(exerciseId) {
-        return this.logs.filter(l => l.exercise_id === exerciseId && l.session_id !== this.currentSession.session_id && l.sets.length)
+    exerciseHistory(exerciseId, day = this.state.day) {
+        const sessionId = `${this.cycleId}:${day}`;
+        return this.logs.filter(l => l.exercise_id === exerciseId && l.session_id !== sessionId && l.sets.length)
             .sort((a,b) => b.sets.at(-1).timestamp.localeCompare(a.sets.at(-1).timestamp));
     }
 
-    getPreviousLog(exerciseId, preferSplit = false) {
-        const history = this.exerciseHistory(exerciseId);
-        const matched = preferSplit && history.find(log => log.day_id === this.currentSession.day_id);
+    getPreviousLog(exerciseId, preferSplit = false, day = this.state.day) {
+        const history = this.exerciseHistory(exerciseId, day);
+        const matched = preferSplit && history.find(log => log.day_id === this.protocolData[day].id);
         return matched || history[0] || null;
     }
 
@@ -1034,8 +1066,15 @@ export class WorkoutEngine {
             if (!rule.from || !Array.isArray(rule.days) || !rule.days.every(n => Number.isInteger(n) && n >= 0 && n <= 6)) invalid();
             dateKey(rule.from);
         }
-        for (const [slot, value] of Object.entries(active.swaps || {})) {
-            if (!/^\d+_\d+$/.test(slot) || !Object.hasOwn(this.exerciseLibrary, value)) invalid();
+        for (const record of [active, active.nextCycleDraft, ...workouts]) {
+            for (const swaps of [record?.swaps, record?.sessionSwaps]) {
+                for (const [key, value] of Object.entries(swaps || {})) {
+                    if (!/^\d+_\d+$/.test(key)) invalid();
+                    const [day,slot] = key.split('_');
+                    const group = this.rawWorkouts[day]?.exercises[slot]?.swap_group;
+                    if (!this.swapGroupMap[group]?.includes(value)) invalid();
+                }
+            }
         }
         for (const entry of active.schedule.entries) {
             if (!id(entry.id) || !['gym','rest','run','activity'].includes(entry.kind) || !entry.date) invalid();
@@ -1051,7 +1090,7 @@ export class WorkoutEngine {
                 if (!Array.isArray(w.exercises) || w.exercises.length !== day(w.day).exercises.length ||
                     w.exercises.some(ex => !Object.hasOwn(this.exerciseLibrary, ex._exerciseId))) invalid();
                 // Recreate renderable descriptions from trusted local protocol data.
-                const rebuilt = this._snapshotExercises(w.day, {swaps:w.swaps});
+                const rebuilt = this._snapshotExercises(w.day, w);
                 if (rebuilt.some((ex, i) => ex._exerciseId !== w.exercises[i]._exerciseId ||
                     ex.sets !== w.exercises[i].sets || ex.reps !== w.exercises[i].reps)) invalid();
                 w.exercises = rebuilt;
@@ -1074,7 +1113,7 @@ export class WorkoutEngine {
             const result = await this.storage.mutateWorkout((saved, existing, records) => {
                 const defaults = saved && reconcileSchedule(null, this._scheduleContext(saved, [], []));
                 if (existing.length || records.length || saved && (saved.legacyDates?.length ||
-                    ['done','completedDays','orders','swaps','skipped'].some(k => Object.keys(saved[k] || {}).length) ||
+                    ['done','completedDays','orders','swaps','sessionSwaps','skipped'].some(k => Object.keys(saved[k] || {}).length) ||
                     saved.scheduleUndo || JSON.stringify(saved.schedule) !== JSON.stringify(defaults))) {
                     throw new Error('Restore requires an empty training history and an unchanged calendar.');
                 }

@@ -20,7 +20,7 @@ export class HistoryPanel {
         this.panel.querySelector('.history-list').before(this.volume);
         const privacy = document.createElement('p');
         privacy.className = 'history-intro';
-        privacy.textContent = 'Export downloads a readable JSON file with workout dates, sets and your schedule. Keep it private. It excludes Coach messages, API keys and connection credentials.';
+        privacy.textContent = 'Export downloads a readable JSON file with workout dates, sets and your schedule. Keep it private. It excludes setup notes, Coach messages, API keys and connection credentials.';
         this.panel.querySelector('.export-history').after(privacy);
         this.panel.querySelector('.history-list').after(this.panel.querySelector('.export-history'), privacy);
         const restore = document.createElement('details');
@@ -55,6 +55,13 @@ export class HistoryPanel {
         this.modal = new Modal(this.panel, () => this.modal.close(), 'Training history', () => this.open());
         this.panel.querySelector('.history-head button').onclick = () => this.modal.close();
         document.getElementById('history-btn').onclick = () => this.open();
+        window.addEventListener('history:restore', async () => {
+            await this.open();
+            restore.open = true;
+            input.focus();
+            restore.scrollIntoView({block:'center'});
+        });
+        window.addEventListener('history:session', event => this.open(null,event.detail));
         window.addEventListener('history:volume', event => this.open(event.detail));
         this.panel.querySelector('.export-history').onclick = async () => {
             try {
@@ -69,7 +76,7 @@ export class HistoryPanel {
         };
     }
 
-    async open(selectedMuscle) {
+    async open(selectedMuscle, selectedSession) {
         this.modal.open();
         const list = this.panel.querySelector('.history-list');
         list.textContent = 'Loading sessions…';
@@ -103,16 +110,35 @@ export class HistoryPanel {
                     const coverage = document.createElement('p');
                     coverage.className = 'history-intro';
                     const count = recorded.filter(w => logged.has(w.id || `${w.cycleId}:${w.day}`)).length;
-                    coverage.textContent = `${count} of ${recorded.length} recorded workouts have set logs in the latest period.`;
+                    coverage.textContent = `${count} of ${recorded.length} recorded ${recorded.length === 1 ? 'workout has' : 'workouts have'} set logs in the latest period.`;
                     target.prepend(coverage);
                 }
                 const body = target.querySelector('tbody');
-                for (const { muscle, current, prior, estimated, priorEstimated, frequency, last } of rows) {
+                for (const { muscle, current, prior, estimated, priorEstimated, frequency, last, sources } of rows) {
                     const row = body.insertRow();
                     if (muscle === selectedMuscle) row.className = 'selected-muscle';
                     const label = muscle.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
                     for (const value of [label, (estimated ? '≈' : '') + current, (priorEstimated ? '≈' : '') + prior, (current > prior ? '+' : '') + (current - prior)]) {
                         row.insertCell().textContent = value;
+                    }
+                    if (!checks && sources.length) {
+                        const details = document.createElement('details');
+                        details.className = 'volume-sources';
+                        details.open = muscle === selectedMuscle;
+                        const heading = document.createElement('summary');
+                        heading.textContent = `${current-estimated} logged + ${estimated} estimated`;
+                        heading.setAttribute('aria-label', label + ' · ' + heading.textContent);
+                        details.append(heading);
+                        for (const source of sources) {
+                            const line = document.createElement('p');
+                            const date = new Date(source.date+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
+                            const name = this.engine.exerciseLibrary[source.id]?.name || source.id;
+                            line.textContent = `${date} · ${name} · ${source.total} ${source.estimated?'estimated':'logged'}`;
+                            details.append(line);
+                        }
+                        const cell = body.insertRow().insertCell();
+                        cell.colSpan = 4;
+                        cell.append(details);
                     }
                     if (!checks && (last || priorEstimated)) {
                         const note = body.insertRow().insertCell();
@@ -120,7 +146,7 @@ export class HistoryPanel {
                         note.className = 'history-intro';
                         note.textContent = [last && frequency.toFixed(1) + '× / week', last && 'Last ' +
                             new Date(last+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}),
-                            estimated && estimated + ' estimated', priorEstimated && priorEstimated + ' estimated prior'
+                            priorEstimated && priorEstimated + ' estimated prior'
                         ].filter(Boolean).join(' · ');
                     }
                 }
@@ -128,46 +154,78 @@ export class HistoryPanel {
             metric.onchange = period.onchange = renderVolume;
             renderVolume();
             if (selectedMuscle) {
-                const target = this.volume.querySelector('.selected-muscle') || this.volume.querySelector('summary');
-                target.scrollIntoView({block:'nearest'});
+                const target = this.volume.querySelector('.volume-sources[open]') || this.volume.querySelector('.selected-muscle') || this.volume.querySelector('summary');
+                target.scrollIntoView({block:'center'});
             }
-            list.replaceChildren();
-            const archived = (data.active?.schedule?.entries || []).filter(entry => entry.archivedByRestart && entry.status === 'started')
-                .sort((a, b) => b.date.localeCompare(a.date));
-            if (!data.workouts.length && !archived.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
-            for (const workout of data.workouts) {
-                const details = document.createElement('details');
-                const summary = document.createElement('summary');
-                summary.textContent = `${workout.title} · ${new Date(workout.completedAt).toLocaleDateString()} · ${workout.source === 'manual_backfill' ? 'Recorded retrospectively · Sets not supplied' : `${workout.completedExercises}/${workout.totalExercises} checked · ${this.engine.getSessionStatus(workout.day, workout.cycleId)}`}`;
-                details.append(summary);
-                if (!workout.exercises) {
-                    const note = document.createElement('p');
-                    note.textContent = workout.source === 'manual_backfill' ? 'You recorded this session as performed. No sets or exercise checks were added.' : 'This older session has a completion count only.';
-                    details.append(note);
-                }
-                for (const index of (workout.order || (workout.exercises || []).map((_, i) => i))) {
-                    const exercise = workout.exercises[index];
-                    const row = document.createElement('p');
-                    const checked = workout.done?.[workout.day]?.[`ex-${workout.day}-${index}`];
-                    const log = data.logs.find(l => l.workout_id === `${workout.cycleId}:${workout.day}` && l.exercise_id === exercise._exerciseId);
-                    row.textContent = workout.skippedSlots?.includes(index) ? `${exercise.name} · Skipped` : `${checked ? '✓ ' : ''}${exercise.name} · ${log?.sets.map(describeSet).join(' / ') || 'No sets logged'}`;
-                    details.append(row);
-                }
-                list.append(details);
-            }
-            for (const entry of archived) {
-                const details = document.createElement('details');
-                const summary = document.createElement('summary');
-                summary.textContent = `${entry.title} · ${new Date(`${entry.date}T12:00:00`).toLocaleDateString()} · Saved sets`;
-                details.append(summary);
-                for (const log of data.logs.filter(log => log.session_id === entry.id && log.sets.length)) {
-                    const row = document.createElement('p');
-                    const name = this.engine.exerciseLibrary?.[log.exercise_id]?.name || log.exercise_id;
-                    row.textContent = `${name} · ${log.sets.map(describeSet).join(' / ')}`;
-                    details.append(row);
-                }
-                list.append(details);
-            }
+            this.renderSessions(list, data, selectedSession);
+            if (selectedSession) list.querySelector('details[open] > summary')?.focus();
         } catch (error) { list.textContent = `History could not be loaded: ${error.message}`; }
+    }
+
+    renderSessions(list, data, selectedSession) {
+        list.replaceChildren();
+        const grouped = new Map();
+        for (const log of data.logs) {
+            if (!log.sets.length) continue;
+            const id = log.workout_id || log.session_id;
+            if (!grouped.has(id)) grouped.set(id, []);
+            grouped.get(id).push(log);
+        }
+        const results = log => log.sets.map(set => describeSet(set, this.engine.exerciseLibrary?.[log.exercise_id]?.paired)).join(' / ');
+        const appendLog = (details, log, prefix = '') => {
+            const row = document.createElement('p');
+            const name = this.engine.exerciseLibrary?.[log.exercise_id]?.name || log.exercise_id;
+            row.textContent = `${prefix}${name} · ${results(log)}`;
+            details.append(row);
+        };
+
+        // A saved set can precede qualification, survive Undo or belong to a retired cycle.
+        const recorded = new Set(data.workouts.map(w => w.id || `${w.cycleId}:${w.day}`));
+        const entries = new Map((data.active?.schedule?.entries || []).filter(e => e.kind === 'gym').map(e => [e.id,e]));
+        const unfinished = [];
+        for (const [id, logs] of grouped) {
+            if (recorded.has(id)) continue;
+            const entry = entries.get(id);
+            const title = entry?.title || this.engine.protocolData.find(day => day.id === logs[0].day_id)?.title || 'Workout';
+            const active = entry?.status === 'started' && !entry.archivedByRestart && entry.cycleId === data.active?.cycleId;
+            const date = entry?.date ? new Date(entry.date+'T12:00:00') : new Date(logs[0].sets[0].timestamp);
+            unfinished.push({title, active, date, logs});
+        }
+        unfinished.sort((a,b) => Number(b.active) - Number(a.active) || b.date - a.date);
+        if (!data.workouts.length && !unfinished.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
+        for (const {title, active, date, logs} of unfinished) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString() : 'Date unknown';
+            summary.textContent = `${title} · ${when} · ${active ? 'In progress' : 'Saved sets'}`;
+            details.append(summary);
+            for (const log of logs) appendLog(details, log);
+            list.append(details);
+        }
+        for (const workout of data.workouts) {
+            const id = workout.id || `${workout.cycleId}:${workout.day}`;
+            const session = grouped.get(id) || [];
+            const details = document.createElement('details');
+            if (selectedSession === id) details.open = true;
+            const summary = document.createElement('summary');
+            summary.textContent = `${workout.title} · ${new Date(workout.completedAt).toLocaleDateString()} · ${workout.source === 'manual_backfill' ? 'Recorded retrospectively · Sets not supplied' : `${workout.completedExercises}/${workout.totalExercises} checked · ${this.engine.getSessionStatus(workout.day, workout.cycleId)}`}`;
+            details.append(summary);
+            if (!workout.exercises) {
+                const note = document.createElement('p');
+                note.textContent = workout.source === 'manual_backfill' ? 'You recorded this session as performed. No sets or exercise checks were added.' : 'This older session has a completion count only.';
+                details.append(note);
+            }
+            for (const index of (workout.order || (workout.exercises || []).map((_, i) => i))) {
+                const exercise = workout.exercises[index];
+                const row = document.createElement('p');
+                const checked = workout.done?.[workout.day]?.[`ex-${workout.day}-${index}`];
+                const match = session.findIndex(l => l.exercise_id === exercise._exerciseId);
+                const log = match < 0 || workout.skippedSlots?.includes(index) ? null : session.splice(match,1)[0];
+                row.textContent = workout.skippedSlots?.includes(index) ? `${exercise.name} · Skipped` : `${checked ? '✓ ' : ''}${exercise.name} · ${log ? results(log) : 'No sets logged'}`;
+                details.append(row);
+            }
+            for (const log of session) appendLog(details, log, 'Also performed · ');
+            list.append(details);
+        }
     }
 }

@@ -123,6 +123,16 @@ export class SettingsPanel {
                 ` : ''}
                 <div class="settings-section-label">Workout</div>
                 <div class="settings-row">
+                    <div class="settings-row-info">
+                        <label class="settings-row-label" for="rest-clock-toggle">Rest clock</label>
+                        <div class="settings-row-sub" id="rest-clock-status">Elapsed time after working sets. No alerts.</div>
+                    </div>
+                    <span class="appearance-switch">
+                        <input type="checkbox" role="switch" id="rest-clock-toggle" aria-describedby="rest-clock-status">
+                        <span class="appearance-switch-track" aria-hidden="true"></span>
+                    </span>
+                </div>
+                <div class="settings-row">
                     <span class="settings-row-label">Workout cycle</span>
                     <button class="settings-action-btn" id="restart-cycle" type="button" aria-expanded="false" aria-controls="restart-cycle-confirmation">Restart cycle</button>
                     <div class="settings-restart-confirmation" id="restart-cycle-confirmation" hidden>
@@ -172,6 +182,16 @@ export class SettingsPanel {
     attachListeners() {
         // Gear button opens panel
         document.getElementById('settings-btn').addEventListener('click', () => this.open());
+        const clock = document.getElementById('rest-clock-toggle');
+        if (clock && this.engine?.storage) {
+            clock.checked = this.engine.storage.getLightState('hv3_rest_enabled') === true;
+            clock.onchange = () => {
+                if (!this.engine.storage.setLightState('hv3_rest_enabled',clock.checked)) {
+                    clock.checked = !clock.checked;
+                    document.getElementById('rest-clock-status').textContent = 'Could not save your preference.';
+                } else if (!clock.checked) this.engine.storage.setLightState('hv3_rest_start',null);
+            };
+        }
         const haptics = document.getElementById('haptics-toggle');
         if (haptics) {
             haptics.checked = hapticsEnabled();

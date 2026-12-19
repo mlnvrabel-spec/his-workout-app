@@ -1,5 +1,6 @@
 import { triggerHaptic } from './Haptics.js';
 import { addDays } from '../core/TrainingSchedule.js';
+import { recordedSessions } from '../core/TrainingStats.js';
 import { icon } from './Icons.js';
 import { Modal } from './Modal.js';
 
@@ -11,6 +12,19 @@ const runOptions = '<option value="run">Norwegian 4×4</option><option value="re
 const activityKind = entry => entry?.extraRun ? (entry.runOnly ? 'solo' : 'regular') : entry?.kind;
 const activityFields = kind => ['regular', 'solo'].includes(kind)
     ? { kind: 'activity', extraRun: true, runOnly: kind === 'solo' } : { kind };
+
+function impactLines(proposal) {
+    const changes = proposal.changes || [];
+    const moves = changes.filter(c => c.kind === 'gym' && c.action === 'moved');
+    const short = date => dayDate(date).toLocaleDateString(undefined,{day:'numeric', month:'short'});
+    const recovery = changes.filter(c => c.recovery)
+        .sort((a,b) => (a.to || a.from).localeCompare(b.to || b.from))
+        .map(c => `${c.to?'Recovery':'Recovery removed'} · ${dateLabel(c.to || c.from)}`);
+    const dates = moves.map(move => `${move.title} · ${short(move.from)} → ${short(move.to)}`);
+    const visible = recovery.slice(0,1);
+    if (moves.length) visible.unshift(moves.length === 1 ? '1 workout moves' : `${moves.length} workouts move`);
+    return {visible:[...visible,...dates.slice(0,3)], more:[...dates.slice(3),...recovery.slice(1)]};
+}
 
 /** A projection of engine-owned scheduling state. Dialogs only hold unsaved intent. */
 export class TrainingAgenda {
@@ -32,11 +46,45 @@ export class TrainingAgenda {
         this.dialog.addEventListener('click', event => {
             if (event.target === this.dialog || event.target.closest('[data-agenda-cancel]')) this.closeDialog();
         });
+        this.element.addEventListener('agenda:date', event => this.showDate(event.detail));
+        this.element.addEventListener('agenda:backfill', () => this.addDialog(addDays(this.view.today,-1)));
+        this.element.addEventListener('agenda:records', event => this.showRecords(event.detail));
         this.attachDrag();
         window.addEventListener('engine:ready', () => this.render());
         window.addEventListener('garmin:activities_updated', () => this.render());
         window.addEventListener('engine:state_updated', () => { this.cancelDrag(); this.render(); });
         this.render();
+    }
+
+    showRecords({kind,start,end}) {
+        const entries = this.engine.getScheduleView(start).entries;
+        const matches = kind ? recordedSessions(entries,start,end).filter(e => e.kind === kind)
+            : entries.filter(e => e.date === start && e.status === 'completed');
+        const title = kind ? (kind === 'gym' ? 'Gym sessions' : 'Runs') + ' · ' + matches.length : dateLabel(start);
+        const range = kind ? `<p class="agenda-entry-date">${dateLabel(start)} – ${dateLabel(end)}</p>` : '';
+        const rows = matches.map(e => {
+            const name = e.extraRun ? 'Regular run' : e.kind === 'run' ? 'Norwegian 4×4' : e.title;
+            return `<button class="agenda-entry" data-calendar-date="${escape(e.date)}"><span class="agenda-entry-copy"><span class="agenda-entry-title">${escape(name)}</span><span class="agenda-entry-context">${dateLabel(e.date)}</span></span>${icon('next')}</button>`;
+        }).join('');
+        this.dialogHTML(title, range + (rows || '<p class="agenda-form-help">No recorded activities.</p>'),
+            kind ? '<button data-agenda-cancel>Close</button>' : `<button class="agenda-primary" data-calendar-date="${escape(start)}">View in Calendar</button>`);
+        for (const link of this.dialog.querySelectorAll('[data-calendar-date]')) link.onclick = () => {
+            this.closeDialog();
+            this.showDate(link.dataset.calendarDate);
+        };
+    }
+
+    showDate(date) {
+        this.selectedDate = date;
+        const offset = Math.round((dayDate(date)-dayDate(this.view.today))/86400000);
+        this.daysBefore = Math.max(this.daysBefore, 2 + 7*Math.ceil((-offset-2)/7));
+        this.daysAfter = Math.max(this.daysAfter, 9 + 7*Math.ceil((offset-9)/7));
+        document.getElementById('agenda-home-btn').click();
+        requestAnimationFrame(() => {
+            const button = this.element.querySelector('.is-selected .agenda-date');
+            button?.focus({preventScroll:true});
+            button?.scrollIntoView({block:'center'});
+        });
     }
 
     show() {
@@ -259,12 +307,38 @@ export class TrainingAgenda {
         });
     }
 
+    previewImpact(form, intent) {
+        const panel = form.querySelector('.agenda-impact');
+        panel.innerHTML = '';
+        if (!intent || !form.checkValidity()) return null;
+        try {
+            const proposal = this.engine.previewSchedule(intent);
+            const {visible,more} = impactLines(proposal);
+            const rows = lines => lines.map(line => `<div>${escape(line)}</div>`).join('');
+            panel.innerHTML = rows(visible) + (more.length ? `<details><summary>${more.length} more changes</summary>${rows(more)}</details>` : '');
+            return proposal;
+        } catch (error) {
+            panel.textContent = error.message;
+            return null;
+        }
+    }
+
     plannedDialog(entry, date) {
         const title = entry ? (entry.kind === 'rest' ? 'Rest' : entry.title) : 'Add activity';
-        this.dialogHTML(title, `<form id="agenda-plan-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Workout</option>${runOptions}<option value="solo">Regular run · no gym</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><label>Date<input name="date" type="date" value="${date}" min="${this.view.today}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" value="${entry?.kind === 'activity' ? escape(entry.title) : ''}" required></label><label class="agenda-checkbox"><input name="demanding" type="checkbox" ${entry?.demanding ? 'checked' : ''}>Demanding activity</label></div><label class="agenda-checkbox agenda-record-choice" hidden><input name="performed" type="checkbox">Record completed activity</label><p class="agenda-form-help" aria-live="polite"></p></form>`, `${entry ? '<button type="button" class="agenda-remove">Delete</button>' : ''}<button type="button" data-agenda-cancel>Cancel</button>${entry?.kind === 'rest' ? '<button type="button" data-agenda-recurring>Recurring rest days</button>' : ''}${entry?.kind === 'gym' && entry.cycleId === this.view.currentCycleId ? '<button type="button" data-agenda-open>Open workout</button>' : ''}<button type="submit" class="agenda-primary" form="agenda-plan-form">Save activity</button>`);
+        this.dialogHTML(title, `<form id="agenda-plan-form" class="agenda-form"><label>Activity<select name="kind"><option value="gym">Workout</option>${runOptions}<option value="solo">Regular run · no gym</option><option value="rest">Rest</option><option value="activity">Other activity</option></select></label><label>Date<input name="date" type="date" value="${date}" min="${this.view.today}" required></label><div class="agenda-activity-fields" hidden><label>Name<input name="title" type="text" maxlength="80" value="${entry?.kind === 'activity' ? escape(entry.title) : ''}" required></label><label class="agenda-checkbox"><input name="demanding" type="checkbox" ${entry?.demanding ? 'checked' : ''}>Demanding activity</label></div><label class="agenda-checkbox agenda-record-choice" hidden><input name="performed" type="checkbox">Record completed activity</label><p class="agenda-form-help"></p><div class="agenda-impact" aria-live="polite"></div></form>`, `${entry ? '<button type="button" class="agenda-remove">Delete</button>' : ''}<button type="button" data-agenda-cancel>Cancel</button>${entry?.kind === 'rest' ? '<button type="button" data-agenda-recurring>Recurring rest days</button>' : ''}${entry?.kind === 'gym' && entry.cycleId === this.view.currentCycleId ? '<button type="button" data-agenda-open>Open workout</button>' : ''}<button type="submit" class="agenda-primary" form="agenda-plan-form">Save activity</button>`);
         const form = this.dialog.querySelector('form');
         const save = this.dialog.querySelector('[form="agenda-plan-form"]');
         form.elements.kind.value = activityKind(entry) || 'run';
+        let preview;
+        const readIntent = () => {
+            const kind = form.elements.kind.value, selectedDate = form.elements.date.value;
+            const performed = form.elements.performed.checked;
+            const extra = kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : activityFields(kind);
+            return !entry ? { type: 'add', kind, date: selectedDate, performed, ...extra }
+                : performed && kind === activityKind(entry) && selectedDate === entry.date ? { type: 'complete', id: entry.id }
+                : kind === activityKind(entry) && kind !== 'activity' ? { type: 'move', id: entry.id, date: selectedDate, performed }
+                : { type: 'change', id: entry.id, kind, date: selectedDate, performed, ...extra };
+        };
         const update = () => {
             const kind = form.elements.kind.value;
             form.querySelector('.agenda-activity-fields').hidden = kind !== 'activity';
@@ -278,18 +352,14 @@ export class TrainingAgenda {
             save.textContent = form.elements.performed.checked ? 'Record activity' : entry ? 'Save activity' : 'Plan activity';
             form.querySelector('.agenda-form-help').textContent = kind === 'regular' ? 'You can lift the same day. Your 4×4 timing stays separate.' : kind === 'solo' ? 'Moves flexible gym sessions off this date without adding a recovery day.' : form.elements.performed.checked ? 'Record what you completed today.' : kind === 'run' ? 'Reserve this date and the following recovery day. Unfinished gym workouts keep their order.'
                 : entry?.recurring ? 'Changes apply to this occurrence only.' : kind === 'gym' ? 'Plan the next eligible workout in your rolling split.' : 'Reserve this date. Flexible workouts will update.';
+            preview = this.previewImpact(form, changed ? readIntent() : null);
         };
         form.addEventListener('change', update); form.addEventListener('input', update); update();
         form.addEventListener('submit', event => {
             event.preventDefault(); if (save.disabled) return;
-            const kind = form.elements.kind.value, selectedDate = form.elements.date.value;
-            const performed = form.elements.performed.checked;
-            const extra = kind === 'activity' ? { title: form.elements.title.value.trim(), demanding: form.elements.demanding.checked } : activityFields(kind);
-            const intent = !entry ? { type: 'add', kind, date: selectedDate, performed, ...extra }
-                : performed && kind === activityKind(entry) && selectedDate === entry.date ? { type: 'complete', id: entry.id }
-                : kind === activityKind(entry) && kind !== 'activity' ? { type: 'move', id: entry.id, date: selectedDate, performed }
-                : { type: 'change', id: entry.id, kind, date: selectedDate, performed, ...extra };
-            this.saveChange(intent, save);
+            this.saveChange(readIntent(), save, undefined, preview).then(() => {
+                if (form.isConnected) update();
+            });
         });
         this.dialog.querySelector('.agenda-remove')?.addEventListener('click', event => this.saveChange({ type: 'remove', id: entry.id }, event.currentTarget, 'Appointment deleted. Undo is available on this date.'));
         this.dialog.querySelector('[data-agenda-recurring]')?.addEventListener('click', () => this.officeDialog());
@@ -297,14 +367,29 @@ export class TrainingAgenda {
         this.bindCardUndo(entry?.undo || this.view.undoDates?.[date]);
     }
 
+    bindPlanSettings(readIntent) {
+        const form = this.dialog.querySelector('form');
+        const panel = document.createElement('div');
+        panel.className = 'agenda-impact';
+        panel.setAttribute('aria-live','polite');
+        form.append(panel);
+        let preview;
+        const update = () => { preview = this.previewImpact(form, readIntent(form.elements)); };
+        form.addEventListener('input', update);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            await this.commitChange(readIntent(form.elements), preview);
+            if (form.isConnected) update();
+        });
+    }
+
     preferencesDialog() {
         const prefs = this.view.preferences || { runTargetDays: 7, runLatestDays: 10, gymTargetPerWeek: 3.5 };
         this.dialogHTML('Plan settings', `<form id="agenda-preferences-form" class="agenda-form"><label>Aim for a 4×4 every (days)<input type="number" name="target" min="2" max="30" step="1" value="${prefs.runTargetDays}" required></label><label>Give 4×4 priority by (days)<input type="number" name="latest" min="2" max="60" step="1" value="${prefs.runLatestDays}" required></label><label>28-day gym target (sessions / week)<input type="number" name="gym" min="0.5" max="7" step="0.5" value="${prefs.gymTargetPerWeek}" required></label><p>The planner limits demanding training to three consecutive days. Gym sessions, 4x4 runs and activities marked demanding count. A 4×4 reserves the following day for recovery. The gym target is a rolling average, with no weekly minimum or catch-up quota. Recorded training and chosen dates stay protected.</p></form>`, '<button type="button" data-agenda-cancel>Close</button><button type="button" data-agenda-recurring>Recurring rest days</button><button type="submit" class="agenda-primary" form="agenda-preferences-form">Save preferences</button>');
         this.dialog.querySelector('[data-agenda-recurring]').addEventListener('click', () => this.officeDialog());
-        this.dialog.querySelector('form').addEventListener('submit', event => {
-            event.preventDefault(); const values = event.currentTarget.elements;
-            this.commitChange({ type: 'preferences', preferences: { runTargetDays: Number(values.target.value), runLatestDays: Number(values.latest.value), gymTargetPerWeek: Number(values.gym.value) } });
-        });
+        this.bindPlanSettings(values => ({ type:'preferences', preferences:{
+            runTargetDays:Number(values.target.value), runLatestDays:Number(values.latest.value), gymTargetPerWeek:Number(values.gym.value)
+        }}));
         this.bindCardUndo(this.view.settingsUndo);
     }
 
@@ -493,13 +578,13 @@ export class TrainingAgenda {
     officeDialog() {
         const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
         this.dialogHTML('Rest days', `<form id="agenda-office-form" class="agenda-form"><p>Rest repeats on Mondays and Thursdays by default. Recorded and started workouts stay in place. Flexible workouts use newly available dates. Dates you explicitly cleared stay available.</p><label>Apply from<input name="effectiveDate" type="date" value="${this.view.today}" min="${this.view.today}" required></label><fieldset><legend>Repeat on</legend><div class="agenda-weekdays">${[1, 2, 3, 4, 5, 6, 0].map(day => `<label class="agenda-checkbox"><input type="checkbox" name="days" value="${day}" ${this.view.officeDays.includes(day) ? 'checked' : ''}>${names[day]}</label>`).join('')}</div></fieldset></form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-office-form">Save Rest days</button>');
-        this.dialog.querySelector('form').addEventListener('submit', event => { event.preventDefault(); this.commitChange({ type: 'officeDays', days: [...this.dialog.querySelectorAll('input[name="days"]:checked')].map(input => Number(input.value)), effectiveDate: event.currentTarget.elements.effectiveDate.value }); });
+        this.bindPlanSettings(values => ({type:'officeDays', days:[...this.dialog.querySelectorAll('input[name="days"]:checked')].map(input => Number(input.value)), effectiveDate:values.effectiveDate.value}));
         this.bindCardUndo(this.view.recurrenceUndo);
     }
 
-    async commitChange(intent) {
+    async commitChange(intent, preview) {
         const button = this.dialog.hidden ? null : this.dialog.querySelector('.agenda-primary, [data-agenda-record]');
-        return this.saveChange(intent, button);
+        return this.saveChange(intent, button, undefined, preview);
     }
 
     attachDrag() {
@@ -541,7 +626,7 @@ export class TrainingAgenda {
             if (!entry || !date || date === entry.date) { this.announce('Move cancelled. The schedule is unchanged.'); return; }
             if (error) { this.announce(error); return; }
             if (['run', 'activity'].includes(entry.kind) && date < this.view.today) this.moveDialog(entry, date);
-            else this.commitChange({ type: 'move', id: entry.id, date });
+            else this.commitChange({ type: 'move', id: entry.id, date }, drag.preview);
         });
         this.element.addEventListener('pointercancel', () => this.cancelDrag());
         this.element.addEventListener('lostpointercapture', () => this.cancelDrag());
@@ -561,9 +646,10 @@ export class TrainingAgenda {
             const entry = this.view.entries.find(item => item.id === drag.id);
             if (target && entry && target.dataset.date !== entry.date) {
                 try {
-                    this.engine.previewSchedule({ type: 'move', id: entry.id, date: target.dataset.date, performed: ['run', 'activity'].includes(entry.kind) && target.dataset.date < this.view.today });
+                    drag.preview = this.engine.previewSchedule({ type: 'move', id: entry.id, date: target.dataset.date, performed: ['run', 'activity'].includes(entry.kind) && target.dataset.date < this.view.today });
                     triggerHaptic('selection');
-                    this.announce(`Release on ${dateLabel(target.dataset.date)} to save the move.`);
+                    const {visible} = impactLines(drag.preview);
+                    this.announce([`Release on ${dateLabel(target.dataset.date)} to save the move.`, ...visible].join(' · '));
                 } catch (error) { this.dropError = error.message; this.announce(error.message); }
             }
         }

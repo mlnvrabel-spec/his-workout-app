@@ -20,6 +20,11 @@ assert.deepEqual(weekDates(manualRun), ['2026-11-03', '2026-11-04'], 'Two gyms i
 assert.deepEqual(reconcileSchedule(manualRun, flexibleContext), manualRun);
 let base = reconcileSchedule(null, ctx);
 assert.equal(nextScheduleCycleId(base, 'c1'), 'c1~1');
+const preview = proposeSchedule(base, {type:'change',id:'c1:1',kind:'run',date:'2026-11-04'},ctx);
+assert.deepEqual(preview.changes.filter(c=>c.kind==='gym' && c.action==='moved').slice(0,3).map(c=>[c.title,c.from,c.to]),[
+    ['Pull A','2026-11-04','2026-11-06'],['Push B','2026-11-06','2026-11-07'],['Pull B','2026-11-07','2026-11-08']]);
+assert.ok(preview.changes.some(c=>c.recovery && c.to==='2026-11-05'),'Recovery is visible even on recurring Rest');
+assert.equal(gymDates(base)[1],'2026-11-04','Cancelling the preview leaves the plan intact');
 const friday = act(base, { type: 'change', id: 'c1:2', kind: 'run', date: '2026-11-06' });
 assert.equal(friday.entries.find(e => e.id === 'c1:2').date, '2026-11-08', 'Friday run reserves Saturday recovery, then Sunday gym before Monday recurring rest');
 assert.ok(scheduleEntries(friday, ctx).some(e => e.date === '2026-11-07' && e.recovery));

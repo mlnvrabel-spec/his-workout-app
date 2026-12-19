@@ -447,6 +447,15 @@ function entryDiff(before, after, context) {
                 status: next?.status, action: !old ? 'added' : !next ? 'removed' : old.date !== next.date ? 'moved' : 'completed' });
         }
     }
+    // Recovery can start or end on an unchanged recurring Rest entry.
+    const recoveryDates = entries => new Set([...entries.values()].filter(e => e.recovery).map(e => e.date));
+    const prior = recoveryDates(oldEntries), upcoming = recoveryDates(newEntries);
+    for (const date of new Set([...prior, ...upcoming])) {
+        if (prior.has(date) === upcoming.has(date)) continue;
+        changes.push({id:'recovery-day:'+date, kind:'rest', title:'Recovery', recovery:true,
+            from:prior.has(date) ? date : null, to:upcoming.has(date) ? date : null,
+            action:upcoming.has(date) ? 'added' : 'removed'});
+    }
     return changes;
 }
 

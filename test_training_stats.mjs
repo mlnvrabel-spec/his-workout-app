@@ -51,12 +51,23 @@ for (const measure of [muscleVolume, checkedByMuscle]) {
     ]);
 }
 
+import { recordedSessions } from './src/core/TrainingStats.js';
+const regular = {id:'regular',date:'2026-10-20',kind:'activity',extraRun:true,status:'completed'};
+const records = [regular, regular, {...regular,id:'gym',kind:'gym',extraRun:false},
+    {...regular,id:'intervals',kind:'run',extraRun:false,date:'2026-09-30'},
+    {...regular,id:'future',date:'2026-10-21'}, {...regular,id:'planned',status:'planned'}];
+for (const range of trainingAverages(records,'2026-10-20')) {
+    const matches = recordedSessions(records,range.start,range.end);
+    assert.deepEqual(matches.filter(e=>e.kind==='run').map(e=>e.id),range.weeks===2?['regular']:['regular','intervals']);
+    assert.equal(matches.length,range.run.count+range.gym.count);
+}
 import { muscleSummary } from './src/core/TrainingStats.js';
 const checkedSession = { ...checked, id:'c:0', sessionId:'2026-10-19', exercises:[{_exerciseId:'press',sets:3}] };
 const later = { ...checkedSession,id:'d:0',sessionId:'2026-10-20' };
 const partial = { session_id:'d:0', exercise_id:'press', sets:[{...phases[3],timestamp:'2026-10-20T13:00:00'}] };
 const summary = muscleSummary({workouts:[checkedSession,checkedSession,later,{...later,id:'e:0',skippedSlots:[0]}],
     logs:[partial,partial,{...partial,session_id:'c:0',sets:[phases[0]]}]},library,'2026-10-20',7);
-assert.deepEqual(summary,[{muscle:'chest',current:4,prior:0,estimated:3,priorEstimated:0,frequency:2,last:'2026-10-20'}]);
+assert.deepEqual(summary,[{muscle:'chest',current:4,prior:0,estimated:3,priorEstimated:0,frequency:2,last:'2026-10-20',
+    sources:[{id:'press',date:'2026-10-20',total:1,estimated:false},{id:'press',date:'2026-10-19',total:3,estimated:true}]}]);
 assert.equal(nextSet([],[]).type,'warmup');
 assert.equal(nextSet([],[phases[0]]).type,'work');

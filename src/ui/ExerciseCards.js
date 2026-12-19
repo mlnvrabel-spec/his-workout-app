@@ -1,7 +1,20 @@
 import { bindSheetDismiss } from './Modal.js';
 import { icon } from './Icons.js';
-import { nextSet, setTypes, typeOfSet, isWorking } from '../core/SetRecord.js';
+import { nextSet, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// A second tap can land on Complete when it replaces the previous save action.
+export function savingOrJustSaved(form) {
+    return Boolean(form.dataset.saving) || performance.now() - Number(form.dataset.savedAt) < 350;
+}
+
+export function matchText(engine, previous, match, paired) {
+    if (!match) return '';
+    const split = engine.protocolData?.find(day => day.id === previous.day_id)?.title;
+    const date = new Date(match.timestamp);
+    const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
+    return ['Last time', split, when, setResult(match,paired)].filter(Boolean).join(' · ');
+}
 
 export function setGuidance(exercise, previous, sets) {
     const target = String(exercise.rir).match(/\d+/g)?.map(Number);
@@ -30,8 +43,8 @@ export function setGuidance(exercise, previous, sets) {
         }
     }
     if (last.reps < top && (atTarget(last) || last.rpe_source === 'unreported')) {
-        const why = atTarget(last) ? `Last time you had ${10 - last.rpe} RIR.` : `Last time · ${last.reps} reps.`;
-        return `${why} Try ${last.reps + 1} reps if you can keep ${exercise.rir} RIR.`;
+        const why = atTarget(last) ? `Previous effort · ${10 - last.rpe} RIR. ` : '';
+        return `${why}Try ${last.reps + 1} reps if you can keep ${exercise.rir} RIR.`;
     }
     return `Aim for ${exercise.reps} reps at ${exercise.rir} RIR. Adjust the load to how you feel today.`;
 }
@@ -47,15 +60,17 @@ export class ExerciseCards {
         if (this.cards) this.cards.innerHTML = '';
 
         const order = this.engine?.getExerciseOrder?.(day) || workout.exercises.map((_, index) => index);
+        const next = this.engine.resumeSlot(day);
         order.forEach((index, position) => {
             const exercise = workout.exercises[index];
             const id = `ex-${day}-${index}`;
             const isDone = doneIds.includes(id);
             const cardWrap = this.createCard(day, workout, exercise, index, id, isDone, expandedCardId === id);
+            cardWrap.classList.toggle('is-next', index === next);
             if (!this.cards) return;
             (cardWrap.querySelector('.ex-number') || cardWrap.querySelector('.ex-num')).textContent = position + 1;
             this.cards.appendChild(cardWrap);
-            this.bindCardInteractions(cardWrap, onToggleCard, onCloseCard);
+            this.bindCardInteractions(cardWrap, onToggleCard, onCloseCard, exercise);
         });
 
         this.cards?.classList.toggle('is-completed-workout', Boolean(this.engine?.isDaySealed?.(day)));
@@ -65,6 +80,9 @@ export class ExerciseCards {
     createCard(day, workout, exercise, index, id, isDone, isExpanded) {
         const finished = this.engine?.isDaySealed?.(day);
         const skipped = finished ? this.engine?.getDaySummary?.(day)?.skippedSlots?.includes(index) : this.engine?.isSkipped?.(day,index);
+        const noteKey = 'hv3_setup_' + exercise._exerciseId;
+        const note = this.engine?.storage?.getLightState?.(noteKey);
+        const setup = typeof note === 'string' ? note.slice(0,100) : '';
         const originalExerciseId = this.engine?.rawWorkouts?.[day]?.exercises?.[index]?.id;
         const isCustom = originalExerciseId && exercise._exerciseId !== originalExerciseId;
         const setPrescription = typeof exercise.sets === 'string'
@@ -77,7 +95,11 @@ export class ExerciseCards {
             ? `<span class="swap-indicator" aria-label="Alternatives available">${icon('swap')}</span>`
             : '';
         const originalName = isCustom ? (this.engine?.exerciseLibrary?.[originalExerciseId]?.name || originalExerciseId) : '';
-        const customTag = isCustom ? `<div class="ex-custom-tag">&#8634; ${originalName}</div>` : '';
+        const temporary = this.engine?.state?.sessionSwaps?.[`${day}_${index}`];
+        const customTag = temporary ? '<div class="ex-custom-tag">This workout only</div>' :
+            isCustom ? `<div class="ex-custom-tag">&#8634; ${originalName}</div>` : '';
+        const sets = this.engine?.getExerciseLogs?.(exercise._exerciseId) || [];
+        const progress = sets.length && !skipped ? setProgress(sets, exercise.sets).summary : '';
         const cardWrap = document.createElement('div');
 
         cardWrap.id = id;
@@ -92,7 +114,7 @@ export class ExerciseCards {
             <div class="card" data-id="${id}" style="transition: transform 0.25s ${this.motionCurve}, opacity 0.25s ${this.motionCurve}">
                 <div class="card-head">
                     ${!finished ? `<button type="button" class="ex-num reorder-handle" aria-label="Actions for ${escapeHTML(exercise.name)}" aria-expanded="false" title="Exercise actions; arrow keys move unfinished exercises"><span class="ex-number">${index + 1}</span></button>` : `<div class="ex-num">${index + 1}</div>`}
-                    <button type="button" class="ex-info" aria-expanded="${isExpanded}" aria-controls="details-${id}" aria-label="${escapeHTML(exercise.name)} details">
+                    <button type="button" class="ex-info" aria-describedby="progress-${id}" aria-expanded="${isExpanded}" aria-controls="details-${id}" aria-label="${escapeHTML(exercise.name)} details">
                         <div class="ex-name">${exercise.name}</div>
                         ${customTag}
                         ${skipped ? '<span class="skip-label">Skipped today</span>' : ''}
@@ -102,6 +124,7 @@ export class ExerciseCards {
                             <span class="pill sets rest">${exercise.rest} rest</span>
                             ${swapIndicator}
                         </div>
+                        <span class="lift-progress" id="progress-${id}">${progress}</span>
                     </button>
                     <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 12.5 9.5 18 20 6.5" /></svg></span></button>
                 </div>
@@ -109,8 +132,18 @@ export class ExerciseCards {
                     <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">${icon('close')}</button></div>
                     <div class="details-inner">
                     <p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>
+                    <p class="setup-pin" ${setup ? '' : 'hidden'}>${escapeHTML(setup)}</p>
+                    <div class="rest-clock" hidden><span role="timer"></span><button type="button" data-dismiss-rest>Dismiss</button></div>
                     ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished, alternatives)}
                     <details class="technique-disclosure"><summary>Technique & guidance</summary><div class="technique-content">
+                    <button class="lift-action" type="button" data-ask-lift>Ask about this exercise</button>
+                    <form class="setup-form">
+                        <label>Setup note<input name="setup" autocomplete="off" maxlength="100" placeholder="Seat 4 · neutral grip" value="${escapeHTML(setup)}"></label>
+                        <button class="lift-action" type="submit">Pin note</button>
+                        <button class="lift-action" type="button" data-clear-note ${setup ? '' : 'hidden'}>Clear</button>
+                        <small>Only on this device. Excluded from backups, Coach and Garmin.</small>
+                        <small role="status"></small>
+                    </form>
                     ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
                     ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
                     ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
@@ -118,7 +151,12 @@ export class ExerciseCards {
                     ${!finished && !skipped ? '<button class="sheet-complete" type="button">Complete exercise</button>' : ''}
                 </div></dialog>
             </div>
-            ${!finished ? `<div class="reorder-options" hidden><button type="button" data-skip>${skipped ? 'Restore exercise' : 'Skip today'}</button><button type="button" class="machine-busy" data-busy hidden aria-label="Machine busy for ${escapeHTML(exercise.name)}. Find a later position">Machine busy</button><button type="button" data-move="-1" ${isDone ? 'disabled' : ''}>Move up</button><button type="button" data-move="1" ${isDone ? 'disabled' : ''}>Move down</button>${alternatives.map(option => `<button type="button" data-replace-exercise="${escapeHTML(option.id)}">Use ${escapeHTML(option.name)}</button>`).join('')}<p class="reorder-note" ${isDone ? '' : 'hidden'}>Uncheck this exercise to move it. A replacement starts unchecked.</p></div>` : ''}`;
+            ${!finished ? `<div class="reorder-options" hidden><button type="button" data-skip>${skipped ? 'Restore exercise' : 'Skip today'}</button><button type="button" class="machine-busy" data-busy hidden aria-label="Machine busy for ${escapeHTML(exercise.name)}. Find a later position">Machine busy</button><button type="button" data-move="-1" ${isDone ? 'disabled' : ''}>Move up</button><button type="button" data-move="1" ${isDone ? 'disabled' : ''}>Move down</button>${alternatives.map(option => `
+                <div class="swap-choice" role="group" aria-label="Replace with ${escapeHTML(option.name)}">
+                    <strong>${escapeHTML(option.name)}</strong>
+                    <button type="button" data-replace-exercise="${escapeHTML(option.id)}" data-scope="session">This workout</button>
+                    <button type="button" data-replace-exercise="${escapeHTML(option.id)}" data-scope="split">Keep for ${escapeHTML(workout.title)}</button>
+                </div>`).join('')}<p class="reorder-note" ${isDone ? '' : 'hidden'}>Uncheck this exercise to move it. A replacement starts unchecked.</p></div>` : ''}`;
 
         this.updateBusyButton(cardWrap, this.engine?.busySlots?.(day) || []);
         return cardWrap;
@@ -134,8 +172,28 @@ export class ExerciseCards {
         card.querySelector('.reorder-options [data-skip]').hidden = !skipped && !movable.includes(slot);
     }
 
-    bindCardInteractions(cardWrap, onToggleCard, onCloseCard) {
+    bindCardInteractions(cardWrap, onToggleCard, onCloseCard, exercise) {
+        const noteKey = 'hv3_setup_' + exercise._exerciseId;
         const sheet = cardWrap.querySelector('.exercise-sheet');
+        const noteForm = sheet.querySelector('.setup-form');
+        const clear = noteForm.querySelector('[data-clear-note]');
+        const saveNote = value => {
+            const status = noteForm.querySelector('[role=status]');
+            if (!this.engine.storage.setLightState(noteKey, value)) {
+                status.textContent = 'Could not save this note. Try again.';
+                return;
+            }
+            const pin = sheet.querySelector('.setup-pin');
+            pin.textContent = noteForm.elements.setup.value = value;
+            pin.hidden = clear.hidden = !value;
+            status.textContent = value ? 'Pinned above the set fields.' : 'Note cleared.';
+        };
+        noteForm.onsubmit = event => { event.preventDefault(); saveNote(noteForm.elements.setup.value.trim()); };
+        clear.onclick = () => saveNote('');
+        sheet.querySelector('[data-ask-lift]').onclick = () => {
+            onToggleCard(cardWrap);
+            window.dispatchEvent(new CustomEvent('coach:exercise', {detail:exercise._exerciseId}));
+        };
         bindSheetDismiss(sheet, () => onToggleCard(cardWrap));
         sheet.addEventListener('pointerdown', event => {
             event.stopPropagation();
@@ -150,6 +208,7 @@ export class ExerciseCards {
             if (event.target.closest('[data-sheet-close]') || (event.target === sheet && (event.clientY < sheet.getBoundingClientRect().top || event.clientX < sheet.getBoundingClientRect().left || event.clientX > sheet.getBoundingClientRect().right))) {
                 onToggleCard(cardWrap);
             } else if (event.target.closest('.sheet-complete')) {
+                if (savingOrJustSaved(sheet.querySelector('.set-form'))) return;
                 onToggleCard(cardWrap);
                 cardWrap.querySelector('.check-wrap').click();
             }
@@ -171,8 +230,36 @@ export class ExerciseCards {
         cardWrap.addEventListener('click', event => onCloseCard(cardWrap, event));
     }
 
-    logRow(exercise, set, finished) {
-        return `<li><span>${isWorking(set) ? "Set" : setTypes[typeOfSet(set)]} ${set.set_number}${set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10 - set.rpe} RIR` : ''}</span><strong>${set.weight_kg} kg × ${set.reps}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} set ${set.set_number}">Edit</button>`}</li>`;
+    logRow(exercise, set, finished, label) {
+        return `<li><span>${label}${set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10 - set.rpe} RIR` : ''}</span><strong>${escapeHTML(setResult(set,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired))}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} ${label}">Edit</button>`}</li>`;
+    }
+
+    workingHistory(exercise) {
+        const id = exercise._exerciseId;
+        const history = (this.engine?.exerciseHistory?.(id) || [])
+            .filter(log => log.day_id === this.engine.currentSession.day_id && log.sets.some(isWorking))
+            .slice(0,5).map(log => log.sets.filter(isWorking));
+        if (!history.length) return '';
+        const current = this.engine.getExerciseLogs(id).filter(isWorking);
+        if (current.length) history.unshift(current);
+        if (history.length<2) return '';
+        const result = set => setResult(set,this.engine.exerciseLibrary?.[id]?.paired)
+            + (set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10-set.rpe} RIR` : '');
+        const latest = history[0];
+        const position = latest.length - 1;
+        const set = latest[position], prior = history[1]?.[position];
+        let title = 'Recent working sets';
+        if (prior) {
+            const delta = set.reps - prior.reps;
+            const change = delta === 0 ? 'same reps' : `${delta>0?'up':'down'} ${Math.abs(delta)} ${Math.abs(delta)===1?'rep':'reps'}`;
+            title = `Working ${position+1} · ${result(set)} · ${set.weight_kg===prior.weight_kg ? change : 'previously '+result(prior)}`;
+        }
+        const rows = history.map(sets => {
+            const date = new Date(sets.at(-1).timestamp);
+            const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined,{month:'short',day:'numeric'}) : 'Date unknown';
+            return `<p>${escapeHTML(when)} · ${sets.map((s,i)=>escapeHTML((i+1)+'. '+result(s))).join('<br>')}</p>`;
+        });
+        return `<details class="lift-history"><summary>${escapeHTML(title)}</summary>${rows.join('')}</details>`;
     }
 
     renderLogForm(exercise, finished, alternatives = this.engine?.getSwapOptions?.(exercise._exerciseId) || []) {
@@ -180,51 +267,61 @@ export class ExerciseCards {
         const previous = this.engine?.getPreviousLog?.(exercise._exerciseId, true);
         const split = this.engine?.protocolData?.find(day => day.id === previous?.day_id)?.title;
         const recent = previous?.sets || [];
-        const history = (this.engine?.exerciseHistory?.(exercise._exerciseId) || [])
-            .filter(log => log.day_id === this.engine.currentSession.day_id && log.sets.some(isWorking)).slice(0,5);
-        const trends = history.length > 1 ? `<details class="lift-history"><summary>Recent working sets · ${history.length} sessions</summary>
-            ${history.map(log => {
-                const date = new Date(log.sets.at(-1).timestamp).toLocaleDateString(undefined,{month:'short',day:'numeric'});
-                const values = log.sets.filter(isWorking).map(s => s.weight_kg + ' kg × ' + s.reps).join(' · ');
-                return '<p>' + escapeHTML(date + '  ·  ' + values) + '</p>';
-            }).join('')}</details>` : '';
+        const dumbbells = this.engine?.exerciseLibrary?.[exercise._exerciseId]?.paired ?? /\b(?:DB|dumbbell)\b/i.test(exercise.name);
+        const trends = this.workingHistory(exercise);
         const { type, match, draft: last } = nextSet(recent, sets);
-        const logRows = sets.map(set => this.logRow(exercise, set, finished)).join('');
+        const progress = setProgress(sets, exercise.sets, type);
+        const logRows = sets.map((set,i) => this.logRow(exercise, set, finished, phaseLabel(sets,i))).join('');
         const prior = previous?.sets.at(-1);
-        const dumbbells = /\b(?:DB|dumbbell)\b/i.test(exercise.name);
+
         const priorDate = prior?.timestamp && !Number.isNaN(Date.parse(prior.timestamp))
             ? new Date(prior.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
         return `<section class="set-logging" aria-label="${escapeHTML(exercise.name)} set log">
-            <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
-            ${prior && !finished ? `<p class="previous-set">Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</p>
-            <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${setTypes[typeOfSet(set)]} set ${i + 1}, ${set.weight_kg} kg, ${set.reps} reps"><span>${isWorking(set) ? "Set" : setTypes[typeOfSet(set)]} ${i + 1}</span>${set.weight_kg} kg × ${set.reps}</button></li>`).join('')}</ol>` : ''}
-            ${trends}
-            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
             ${finished ? '' : `<form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" novalidate>
                 <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}" ${key === type ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-                <label>${dumbbells ? 'Pair · kg' : 'Load · kg'}<input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${dumbbells ? 'combined pair' : 'load'} in kilograms"></label>
+                <div class="draft-context">
+                    <p class="match-result">${escapeHTML(matchText(this.engine,previous,match,dumbbells))}</p>
+                    <p class="progression-cue">${escapeHTML(type === 'work' ? setGuidance(exercise, recent.filter(isWorking), sets.filter(isWorking)) : 'Preparation set · excluded from working volume.')}</p>
+                </div>
+                <label>${dumbbells ? 'Pair · kg' : 'Load · kg'}<input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${dumbbells ? 'combined pair' : 'load'} in kilograms">${dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}</label>
                 <label>Reps<input name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} repetitions"></label>
-                <button type="submit" class="save-set-btn">Log set ${sets.length + 1}</button>
-                <div class="set-adjust"><button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
+                <div class="set-target" ${progress.reached ? '' : 'hidden'}>
+                    <p>${progress.summary}</p>
+                    <button class="sheet-complete" type="button">Complete exercise</button>
+                </div>
+                <button type="submit" class="save-set-btn">${progress.action}</button>
+                <div class="set-adjust">
+                    ${[-1,1].map(sign => `<button type="button" data-load="${sign*(dumbbells?2:2.5)}">${sign<0?'−':'+'}${dumbbells?2:2.5} kg</button>`).join('')}
+                    <button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
                 <label>RIR<select name="rir" aria-label="Actual reps in reserve, optional"><option value="">—</option>${[0,1,2,3,4,5].map(n => `<option>${n}</option>`).join('')}</select></label></div>
                 <p class="set-feedback" role="status" aria-live="polite"></p>
-            </form><div class="logging-guidance"><p class="progression-cue">${escapeHTML(type === 'work' ? setGuidance(exercise, recent.filter(isWorking), sets.filter(isWorking)) : 'Preparation set · excluded from working volume.')}</p>
+            </form>`}
+            ${prior && !finished ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
+            <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells))}</button></li>`).join('')}</ol></details>` : ''}
+            <div class="working-history">${trends}</div>
+            <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
+            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
+            ${finished ? '' : `<div class="logging-guidance">
             ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${alternatives.length ? '<p class="exercise-hint">Tap the number for alternatives. Swipe left to skip or restore, right for Machine busy.</p>' : ''}</div>`}
         </section>`;
     }
 
     completionSummary(session) {
-        const working = this.engine.logs.filter(log => log.session_id === session.id)
+        const logs = this.engine.logs.filter(log => log.session_id === session.id);
+        const working = logs
             .reduce((count, log) => count + log.sets.filter(isWorking).length, 0);
         const count = session.completedExercises;
+        const checkOnly = session.exercises.filter((exercise,i) => !session.skippedSlots?.includes(i) &&
+            !logs.some(log => log.exercise_id === exercise._exerciseId && log.sets.some(isWorking))).length;
         const skipped = session.skippedSlots?.length || 0;
         const next = this.engine.protocolData[this.engine.state.activeDay].title;
         const rolled = session.cycleId !== this.engine.cycleId;
         return `<section class="workout-receipt" aria-labelledby="receipt-title">
             <h2 id="receipt-title">${icon('check')}${escapeHTML(session.title)} complete</h2>
             <p>${count} exercise${count===1?'':'s'}${skipped ? ` · ${skipped} skipped` : ''} · ${working} working set${working===1?'':'s'} logged</p>
+            ${checkOnly ? `<p>${checkOnly} checked without logged working sets</p>` : ''}
             <button type="button" data-continue>Continue to ${escapeHTML(next)}${icon('next')}</button>
-            ${rolled ? `<button type="button" id="undo-workout-btn">Undo ${escapeHTML(session.title)} completion<span>Clears checks and keeps saved sets and later progress</span></button>` : ''}
+            <button type="button" data-undo-completion ${rolled ? 'id="undo-workout-btn"' : ''}>Undo ${escapeHTML(session.title)} completion<span>Clears checks and keeps saved sets and later progress</span></button>
         </section>`;
     }
 
@@ -247,7 +344,10 @@ export class ExerciseCards {
         } else if (sealed) {
             actions.innerHTML = `<button class="finish-btn" id="continue-workout-btn" ${disabled}>Continue ${escapeHTML(activeTitle)}</button>`;
         } else {
-            actions.innerHTML = `<button class="finish-btn" id="finish-workout-btn" ${allSkipped ? 'disabled' : disabled}>${this.engine?.pending ? 'Saving workout…' : `Finish ${escapeHTML(title)}`}<span class="action-consequence">${allSkipped ? 'Restore an exercise to finish' : 'Marks all unskipped exercises complete'}</span></button>`;
+            const remaining = this.engine.protocolData[day].exercises.filter((_,i) =>
+                !this.engine.isSkipped(day,i) && !this.engine.state.done[day]?.[`ex-${day}-${i}`]).length;
+            const effect = remaining ? `Marks ${remaining} more exercise${remaining === 1 ? '' : 's'} complete` : 'All unskipped exercises checked';
+            actions.innerHTML = `<button class="finish-btn" id="finish-workout-btn" ${allSkipped ? 'disabled' : disabled}>${this.engine?.pending ? 'Saving workout…' : `Finish ${escapeHTML(title)}`}<span class="action-consequence">${allSkipped ? 'Restore an exercise to finish' : effect}</span></button>`;
         }
         if (summary) actions.insertAdjacentHTML('afterbegin', `<p class="workout-state-label" role="status">${escapeHTML(this.engine?.getSessionStatus?.(day) || 'Recorded')}</p>`);
         if (!sealed && this.engine?.state.orderUndo?.[day]) actions.innerHTML += '<button type="button" class="undo-order-btn">Undo exercise order</button>';

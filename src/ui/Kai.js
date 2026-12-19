@@ -1,18 +1,24 @@
-import { nextSet, typeOfSet, isWorking } from '../core/SetRecord.js';
+import { nextSet, typeOfSet, isWorking, setProgress, phaseLabel, pairHint } from '../core/SetRecord.js';
 /**
  * Kai.js (Motion & Interaction Module)
  * Responsible for UI rendering, motion physics, haptics, and event delegation.
  */
 import { HeroHeader } from './HeroHeader.js';
-import { ExerciseCards, setGuidance } from './ExerciseCards.js';
+import { ExerciseCards, setGuidance, savingOrJustSaved, matchText } from './ExerciseCards.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
 import { animateSelection } from './ViewNavigation.js';
 
+function updatePair(form) {
+    const hint = form.querySelector('.pair-hint');
+    if (hint) hint.textContent = pairHint(form.elements.weight.value);
+}
+
 function updatePhase(form, engine, refill = true) {
     const id = form.dataset.exercise;
-    const history = engine.getPreviousLog(id, true)?.sets || [];
+    const previous = engine.getPreviousLog(id, true);
+    const history = previous?.sets || [];
     const today = engine.getExerciseLogs(id);
     const { type, draft, match } = nextSet(history, today, form.elements.phase.value);
     if (refill) {
@@ -20,11 +26,19 @@ function updatePhase(form, engine, refill = true) {
         form.elements.reps.value = draft?.reps ?? '';
     }
     const section = form.closest('.set-logging');
+    updatePair(form);
+    section.querySelector('.match-result').textContent = matchText(engine,previous,match,engine.exerciseLibrary[id]?.paired);
     for (const button of section.querySelectorAll('[data-copy-set]')) {
         if (history[Number(button.dataset.copySet)] === match) button.setAttribute('aria-current', 'step');
         else button.removeAttribute('aria-current');
     }
     const exercise = engine.protocolData[engine.state.day].exercises.find(ex => ex._exerciseId === id);
+    const progress = setProgress(today, exercise.sets, type);
+    form.querySelector('.save-set-btn').textContent = progress.action;
+    const target = form.querySelector('.set-target');
+    target.hidden = !progress.reached;
+    target.querySelector('p').textContent = progress.summary;
+    form.closest('.card-wrapper').querySelector('.lift-progress').textContent = today.length ? progress.summary : '';
     section.querySelector('.progression-cue').textContent = type === 'work'
         ? setGuidance(exercise, history.filter(isWorking), today.filter(isWorking))
         : 'Preparation set · excluded from working volume.';
@@ -189,7 +203,9 @@ export class Kai {
         const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === id);
         const list = form.closest('.set-logging').querySelector('.logged-sets');
         if (sets.length === 1) list.replaceChildren();
-        list.insertAdjacentHTML('beforeend', this.exerciseCards.logRow(exercise, sets.at(-1), false));
+        list.insertAdjacentHTML('beforeend', this.exerciseCards.logRow(exercise, sets.at(-1), false, phaseLabel(sets,sets.length-1)));
+        const historyPanel = form.closest('.set-logging').querySelector('.working-history');
+        if (historyPanel) historyPanel.innerHTML = this.exerciseCards.workingHistory(exercise);
         form.dataset.next = String(sets.length);
         const history = this.engine.getPreviousLog(id, true)?.sets || [];
         if (!form.dataset.editedWhileSaving) {
@@ -289,6 +305,42 @@ export class Kai {
         }
     }
 
+    showRestClock(sheet) {
+        clearInterval(this.restInterval);
+        const clock = sheet?.querySelector('.rest-clock');
+        if (!clock) return;
+        clock.hidden = true;
+        const storage = this.engine.storage;
+        if (storage.getLightState('hv3_rest_enabled') !== true) return;
+        const id = sheet.querySelector('.set-form')?.dataset.exercise;
+        if (!id) return;
+        const latest = this.engine.getExerciseLogs(id).findLast(isWorking);
+        const saved = storage.getLightState('hv3_rest_start');
+        if (!latest || saved?.exercise !== id || saved.session !== this.engine.currentSession.session_id || saved.timestamp !== latest.timestamp) return;
+        const start = Date.parse(saved.timestamp);
+        if (!Number.isFinite(start)) return;
+        const prescription = this.engine.protocolData[this.engine.state.day].exercises.find(ex=>ex._exerciseId===id);
+        const display = clock.querySelector('[role=timer]');
+        const tick = () => {
+            const elapsed = Math.floor((Date.now()-start)/1000);
+            if (!sheet.open || !sheet.isConnected || elapsed<0 || elapsed>=3600) {
+                clearInterval(this.restInterval);
+                clock.hidden = true;
+                return;
+            }
+            display.textContent = `Rest · ${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')} / ${prescription.rest}`;
+            clock.hidden = false;
+        };
+        clock.querySelector('button').onclick = () => {
+            clearInterval(this.restInterval);
+            storage.setLightState('hv3_rest_start',null);
+            clock.hidden = true;
+            sheet.querySelector('[name=weight]').focus({preventScroll:true});
+        };
+        this.restInterval = setInterval(tick,1000);
+        tick();
+    }
+
     toggleCard(card) {
         const wasActive = this.expandedCardId === card.id;
         this.expandedCardId = wasActive ? null : card.id;
@@ -304,8 +356,8 @@ export class Kai {
                 cue.className = 'progression-cue coach-cue';
                 cue.textContent = 'Loading coaching cue…';
                 card.querySelector('.technique-content').append(cue);
-                this.chat.generateCoachingCue(exercise._exerciseId, exercise.name, { targetRir: exercise.rir, repRange: exercise.reps })
-                    .then(text => { cue.textContent = text; });
+                this.chat.generateCoachingCue(exercise._exerciseId, exercise.name, { localOnly:true, targetRir: exercise.rir, repRange: exercise.reps })
+                    .then(text => { cue.textContent = 'Local guidance · ' + text; });
             }
         }
     }
@@ -323,7 +375,10 @@ export class Kai {
             card.classList.toggle('active', expanded);
             card.querySelector('.ex-info')?.setAttribute('aria-expanded', String(expanded));
             const details = card.querySelector('.card-details');
-            if (expanded && details && !details.open) details.showModal();
+            if (expanded && details && !details.open) {
+                details.showModal();
+                this.showRestClock(details);
+            }
             if (!expanded) details?.classList.remove('restored');
             if (!expanded && details?.open) {
                 details.close();
@@ -354,10 +409,12 @@ export class Kai {
         const checks = state.done?.[state.day] || {};
 
         const movable = this.engine.busySlots?.(state.day) || [];
+        const next = this.engine.resumeSlot(state.day);
         // 1. Update Exercise Cards
         const cards = document.querySelectorAll('.card-wrapper');
         cards.forEach(card => {
             const done = Boolean(checks[card.id]);
+            card.classList.toggle('is-next', Number(card.dataset.idx) === next);
             card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(done));
             const handle = card.querySelector('.reorder-handle');
             if (handle) {
@@ -388,6 +445,7 @@ export class Kai {
     setupEventDelegation() {
         if (!this.els.cards) return;
         this.els.cards.addEventListener('input', event => {
+            if (event.target.matches('.set-form [name="weight"]')) updatePair(event.target.form);
             const form = event.target.closest('.set-form[data-saving]');
             if (form) form.dataset[event.target.name === 'rir' ? 'editedEffort' : 'editedWhileSaving'] = 'true';
         });
@@ -416,10 +474,11 @@ export class Kai {
             if (replacement) {
                 const wrap = replacement.closest('.card-wrapper');
                 const slot = Number(wrap.dataset.idx);
-                if (await this.engine.swapExercise(this.engine.state.day, slot, replacement.dataset.replaceExercise)) {
+                const {scope,replaceExercise} = replacement.dataset;
+                if (await this.engine.swapExercise(this.engine.state.day, slot, replaceExercise, scope)) {
                     triggerHaptic('confirmation');
                     document.getElementById(wrap.id)?.querySelector('.reorder-handle')?.focus({ preventScroll: true });
-                    this.showFeedback('Exercise replaced · Previous sets remain saved');
+                    this.showFeedback((scope === 'session' ? 'Replaced for this workout' : 'Replacement saved for this split') + ' · Previous sets remain saved');
                 }
                 return;
             }
@@ -445,7 +504,7 @@ export class Kai {
                 return;
             }
 
-            const undoBtn = e.target.closest('#undo-workout-btn');
+            const undoBtn = e.target.closest('#undo-workout-btn, [data-undo-completion]');
             if (undoBtn) {
                 const reopened = await this.engine?.reopenLastDay?.();
                 if (reopened) triggerHaptic('selection');
@@ -466,11 +525,14 @@ export class Kai {
         });
 
         this.els.cards.addEventListener('click', event => {
-            const button = event.target.closest('[data-copy-set], [data-rep]');
+            const button = event.target.closest('[data-copy-set], [data-rep], [data-load]');
             if (!button) return;
             const form = button.closest('.set-logging').querySelector('.set-form');
             if (form.dataset.saving) return;
-            if (button.dataset.rep) {
+            if (button.dataset.load) {
+                form.elements.weight.stepUp(Number(button.dataset.load) * 4);
+                updatePair(form);
+            } else if (button.dataset.rep) {
                 form.elements.reps.stepUp(Number(button.dataset.rep));
             } else {
                 const set = this.engine.getPreviousLog(form.dataset.exercise, true)?.sets[Number(button.dataset.copySet)];
@@ -478,6 +540,7 @@ export class Kai {
                 form.elements.phase.value = typeOfSet(set);
                 updatePhase(form, this.engine, false);
                 form.elements.weight.value = set.weight_kg;
+                updatePair(form);
                 form.elements.reps.value = set.reps;
             }
         });
@@ -485,7 +548,7 @@ export class Kai {
             const form = event.target.closest('.set-form');
             if (!form) return;
             event.preventDefault();
-            if (form.dataset.saving) return;
+            if (savingOrJustSaved(form)) return;
             const inputs = [form.elements.weight, form.elements.reps];
             inputs.forEach(input => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
             const invalid = inputs.find(input => !input.checkValidity());
@@ -504,10 +567,12 @@ export class Kai {
             form.dataset.saving = 'true';
             const session = this.engine.currentSession.session_id;
             const button = form.querySelector('button[type="submit"]');
+            const previousAction = button.textContent;
             button.disabled = true;
             button.textContent = 'Saving…';
             form.setAttribute('aria-busy', 'true');
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
+            const working = form.elements.phase.value === 'work';
             const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value, form.elements.rir.value === '' ? null : 10 - Number(form.elements.rir.value), form.elements.phase.value);
             const currentForm = this.engine.currentSession.session_id === session
                 ? [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise) : null;
@@ -519,6 +584,12 @@ export class Kai {
             }
             if (saved) {
                 triggerHaptic('confirmation');
+                if (working && currentForm && this.engine.storage.getLightState('hv3_rest_enabled') === true) {
+                    const set = this.engine.getExerciseLogs(exercise._exerciseId).at(-1);
+                    if (set && isWorking(set) && this.engine.storage.setLightState('hv3_rest_start',{session,exercise:exercise._exerciseId,timestamp:set.timestamp})) {
+                        this.showRestClock(currentForm.closest('.exercise-sheet[open]'));
+                    }
+                }
                 const row = currentForm?.closest('.exercise-sheet[open]')?.querySelector('.logged-sets li:last-child');
                 if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                     row.classList.add('just-saved');
@@ -531,7 +602,8 @@ export class Kai {
                 delete currentForm.dataset.saving;
                 const currentButton = currentForm.querySelector('button[type="submit"]');
                 currentButton.disabled = false;
-                currentButton.textContent = `Log set ${(this.engine.getExerciseLogs?.(form.dataset.exercise)?.length || 0) + 1}`;
+                if (!saved && currentForm === form) currentButton.textContent = previousAction;
+                if (saved) currentForm.dataset.savedAt = String(performance.now());
             }
             form.removeAttribute('aria-busy');
             button.disabled = false;
@@ -619,12 +691,15 @@ export class Kai {
     }
 
     resumeExercise() {
-        const card = this.els.cards.querySelector('.card-wrapper:not(.done,.is-skipped)');
-        if (!card || this.engine.isDaySealed()) return false;
+        const slot = this.engine.resumeSlot();
+        if (slot === undefined) return false;
+        const card = this.els.cards.querySelector(`#ex-${this.engine.state.day}-${slot}`);
+        if (!card) return false;
         const app = document.getElementById('app');
         const top = app.scrollTop + card.getBoundingClientRect().top - this.els.header.getBoundingClientRect().bottom - 12;
         app.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
         card.querySelector('.ex-info').focus({preventScroll:true});
+        this.toggleCard(card);
         return true;
     }
 
@@ -686,7 +761,8 @@ export class Kai {
     }
 
     updateNavState(activeDay) {
-        this.heroHeader.renderDay(this.engine.protocolData[activeDay], this.engine.getCompletionSummary(activeDay));
+        this.heroHeader.renderDay(this.engine.protocolData[activeDay], this.engine.getCompletionSummary(activeDay),
+            this.engine.isDayCompleted(activeDay) && !this.engine.isDaySealed(activeDay));
         if (!this.els.navDock) return;
         this.els.navDock.style.setProperty('--selected-index', activeDay);
         this.els.navDock.querySelectorAll('.nav-item').forEach((n) => {

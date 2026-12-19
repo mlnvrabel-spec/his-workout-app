@@ -24,6 +24,23 @@ export class ChatAssistant {
         this.sendBtn = document.getElementById('chat-send-btn');
         if (!this.ov) return;
         this.connection = new CoachConnection();
+        this.scope = document.getElementById('coach-lift');
+        this.clearScope = document.getElementById('coach-clear-lift');
+        this.scope.onchange = () => {
+            this.focusedExerciseId = this.scope.value;
+            this.clearScope.hidden = !this.scope.value;
+        };
+        this.clearScope.onclick = () => {
+            this.scope.value = '';
+            this.scope.onchange();
+            this.scope.focus();
+        };
+        window.addEventListener('coach:exercise', event => {
+            this.focusedExerciseId = event.detail;
+            if (!this.input.value.trim()) this.input.value = 'Any form tips?';
+            document.getElementById('coach-connection').open = false;
+            this.open();
+        });
         this.setupConnection();
         this.modal = new Modal(this.ov, () => this.close(), 'Coaching assistant', () => this.open());
         document.getElementById('ai-fab').onclick = () => this.toggle();
@@ -41,12 +58,16 @@ export class ChatAssistant {
     }
 
     open() {
+        const exercises = this.engine.protocolData?.[this.engine.state.day]?.exercises || [];
+        this.scope.replaceChildren(new Option('Whole workout',''), ...exercises.map(ex => new Option(ex.name,ex._exerciseId)));
+        this.scope.value = exercises.some(ex=>ex._exerciseId===this.focusedExerciseId) ? this.focusedExerciseId : '';
+        this.scope.onchange();
         this.isOpen = true;
         this.modal.open();
         this.ov.classList.add('show');
         document.getElementById('ai-fab').setAttribute('aria-expanded', 'true');
         this.input.focus();
-        this.connection.status().then(() => this.connectionStatus()).catch(() => this.connectionStatus('Backend unavailable · open AI connection'));
+        this.connection.status().then(() => this.connectionStatus()).catch(() => this.connectionStatus('Local guidance · backend unavailable'));
     }
     close() {
         const form = document.getElementById('coach-connect-form');
@@ -55,7 +76,7 @@ export class ChatAssistant {
     }
 
     connectionStatus(message) {
-        document.getElementById('coach-connection-status').textContent = message || (this.connection.connected ? `${this.connection.provider} · session ready` : 'Not connected');
+        document.getElementById('coach-connection-status').textContent = message || (this.connection.connected ? `${this.connection.provider} · session ready` : 'Local guidance');
         document.getElementById('coach-disconnect-btn').disabled = !this.connection.connected;
     }
 
@@ -97,17 +118,20 @@ export class ChatAssistant {
         const message = this.input.value.trim();
         if (!message || this.sending || !this.engine?.protocolData) return;
         const workout = this.engine.protocolData[this.engine.state.day];
-        const exercise = this.engine.protocolData.flatMap(day => day.exercises).find(ex => message.toLowerCase().includes(ex.name.toLowerCase())) || workout.exercises.find(ex => ex._exerciseId === this.focusedExerciseId) || workout.exercises[0];
-        const previous = this.engine.getPreviousLog(exercise._exerciseId, true)?.sets.findLast(isWorking);
+        const exercise = workout.exercises.find(ex => ex._exerciseId === this.focusedExerciseId)
+            || workout.exercises.find(ex => message.toLowerCase().includes(ex.name.toLowerCase()));
+        const previous = exercise && this.engine.getPreviousLog(exercise._exerciseId, true)?.sets.findLast(isWorking);
         const next = this.engine.protocolData[this.engine._nextDay(this.engine.state, this.engine.state.activeDay)];
         const payload = {
-            readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise.name,
-            last_session_log: previous ? describeSet(previous) : 'First time performing this logged locally.',
-            target_rir: String(exercise.rir), rep_range: exercise.reps,
+            readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise?.name || 'Whole workout',
+            last_session_log: !exercise ? 'No specific exercise selected.' : previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'First time performing this logged locally.',
+            target_rir: exercise ? String(exercise.rir) : '', rep_range: exercise?.reps || '',
             message: message.slice(0, 2000), workout_title: workout.title, next_workout: next.title,
             exercise_names: workout.exercises.map(ex => ex.name), history: this.history.slice(-8)
         };
         this.sending = true;
+        // Disabling a focused Send button drops keyboard events outside the dialog.
+        if (this.isOpen && document.activeElement === this.sendBtn) this.input.focus({preventScroll:true});
         this.sendBtn.disabled = true;
         this.input.value = '';
         this.addMsg('You', message, 'user');
@@ -120,13 +144,14 @@ export class ChatAssistant {
         } catch {
             const response = /next|plan|schedule/i.test(message)
                 ? `Your current workout is ${workout.title}. Next in program order is ${next.title}. Use Calendar for the actual planned dates.`
-                : `The AI connection is unavailable, so this is general local guidance. Follow the saved prescription and use a controlled, pain-free range on ${exercise.name}. Open AI connection to check the backend and session.`;
+                : exercise ? this._fallbackCoachingCue(exercise.name, {repRange:exercise.reps,targetRir:exercise.rir}, previous)
+                : `Your current workout is ${workout.title}. Choose an exercise for local guidance or connect Coach for a question-specific answer.`;
             this.addMsg('Coach · offline guidance', response);
         } finally { this.sending = false; this.sendBtn.disabled = false; }
     }
 
     async generateCoachingCue(exerciseId, exerciseName = "this exercise", prescription = {}) {
-        this.focusedExerciseId = exerciseId;
+        // Keep exercise cues independent of the draft in Coach.
         let previous;
         try {
             const archiveLog = this.engine?.getPreviousLog(exerciseId, true) || await this.storage.getLastArchiveLog(exerciseId);
@@ -148,8 +173,9 @@ export class ChatAssistant {
                 rep_range: prescription.repRange || ''
             };
 
+            if (prescription.localOnly) return this._fallbackCoachingCue(exerciseName, prescription, previous);
             const data = this.connection ? await this.connection.request('coach', { method: 'POST', body: payload }) : {};
-            return data.cue || this._fallbackCoachingCue(exerciseName, prescription, previous);
+            return typeof data.cue === 'string' && data.cue.trim() ? data.cue : this._fallbackCoachingCue(exerciseName, prescription, previous);
 
         } catch (error) {
 
