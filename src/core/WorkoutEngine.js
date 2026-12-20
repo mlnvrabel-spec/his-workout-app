@@ -1,4 +1,4 @@
-import { setTypes } from './SetRecord.js';
+import { isWorking, setTypes } from './SetRecord.js';
 /**
  * WorkoutEngine.js
  *
@@ -958,6 +958,11 @@ export class WorkoutEngine {
             savedLog.sync_status = 'pending';
             if (!logs.includes(savedLog)) logs.push(savedLog);
             workout.activeDay = day;
+            // Only crossing the target checks the exercise. Extra sets respect manual unchecks.
+            if (type === 'work' && savedLog.sets.filter(isWorking).length === this.protocolData[day].exercises[slot].sets) {
+                workout.done[day] ||= {};
+                workout.done[day][`ex-${day}-${slot}`] = true;
+            }
             return { log: savedLog };
         });
         if (success) {

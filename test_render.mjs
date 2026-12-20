@@ -264,6 +264,8 @@ assert.doesNotMatch(sheet(), /class="set-target" hidden/);
 assert.match(sheet(), /Add extra set/);
 assert.match(sheet(), /Working 1<\/span>/);
 assert.equal(session.getSessionStatus(0),'In progress');
+assert.equal((await engine()).resumeSlot(0),0,'Resume skips the automatically checked exercise');
+await session.toggleComplete('ex-0-1',0);
 sessionHome.render();
 assert.ok(root.innerHTML.includes(squat.name+' · 3 of 3 working sets logged'));
 assert.equal((await engine()).resumeSlot(0),1,'Latest unfinished exercise survives reload');

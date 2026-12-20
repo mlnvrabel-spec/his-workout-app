@@ -571,7 +571,15 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
  body :is(.agenda-dialog,.set-editor,#auth-overlay){align-items:flex-end;padding:0;backdrop-filter:blur(5px);background:color-mix(in srgb,var(--overlay) var(--sheet-dim,100%),transparent)}
  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card){
    width:min(100%,560px);max-width:100%;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
-   border-radius:28px 28px 0 0;padding-top:12px;padding-bottom:calc(22px + env(safe-area-inset-bottom));background:var(--bg)
+   border-radius:28px 28px 0 0;padding-top:12px;padding-bottom:calc(22px + env(safe-area-inset-bottom) + var(--accessory-clearance,0px));background:var(--bg)
+ }
+ /* Keep the backdrop full size while the keyboard shrinks or pans the visible area. */
+ body :is(.agenda-dialog,.set-editor,#auth-overlay){
+   padding-bottom:var(--visual-viewport-bottom,0px)
+ }
+ body :is(.agenda-dialog-panel,.set-editor-form,.auth-card){
+   max-height:min(88dvh,calc(var(--visual-viewport-height,100dvh) - 12px));
+   --accessory-clearance:min(48px,var(--visual-viewport-bottom,0px))
  }
  body .history-panel,body #settings-panel{inset:auto 0 0;margin:auto;box-shadow:0 0 0 100vmax color-mix(in srgb,var(--overlay) var(--sheet-dim,100%),transparent);transition:none}
  body #settings-panel{box-shadow:none}

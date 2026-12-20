@@ -2,6 +2,35 @@ import assert from 'node:assert/strict';
 import { environment, engine } from './test_helpers.mjs';
 import { effortLabel, describeSet } from './src/core/SetRecord.js';
 
+// #15: the final working set and checklist share one local commit.
+{
+    environment();
+    const workout = await engine();
+    const lift = workout.protocolData[0].exercises[0];
+    const log = type => workout.logSet(lift._exerciseId, 20, 8, null, type);
+    await workout.toggleComplete('ex-0-1', 0);
+    await workout.toggleComplete('ex-0-2', 0);
+    for (const type of ['warmup', 'ramp', ...Array(lift.sets - 1).fill('work')]) {
+        assert.ok(await log(type));
+        assert.ok(!workout.state.done[0]['ex-0-0']);
+    }
+    const mutate = workout.storage.mutateWorkout;
+    workout.storage.mutateWorkout = () => Promise.reject(new Error('aborted final set'));
+    assert.equal(await log('work'), false);
+    workout.storage.mutateWorkout = mutate;
+    assert.equal(workout.summaries.length, 0);
+    assert.ok(await log('work'));
+    assert.equal(workout.state.done[0]['ex-0-0'], true);
+    const reopened = await engine();
+    assert.equal(reopened.summaries[0].completedExercises, 3);
+    assert.ok(await reopened.logSet(lift._exerciseId, 20, 7));
+    assert.equal(reopened.state.done[0]['ex-0-0'], true);
+    assert.ok(await reopened.toggleComplete('ex-0-0', 0));
+    assert.ok(await reopened.logSet(lift._exerciseId, 20, 6));
+    assert.equal(reopened.state.done[0]['ex-0-0'], false);
+    assert.equal(reopened.summaries.length, 0);
+}
+
 environment();
 let a = await engine();
 const exercise = a.protocolData[0].exercises[0];
@@ -48,7 +77,7 @@ assert.equal(await a.editSet(exercise._exerciseId, 1, -1, 9, corrected, session)
 assert.equal(await a.editSet(exercise._exerciseId, 1, 20, 1.5, corrected, session), false);
 assert.equal(await a.editSet(exercise._exerciseId, 1, 20, 9, corrected, 'another-session'), false);
 
-await a.toggleComplete('ex-0-0', 0);
+assert.equal(a.state.done[0]['ex-0-0'], true, 'Third set in the other window completed the exercise');
 await a.toggleComplete('ex-0-1', 0);
 await a.toggleComplete('ex-0-2', 0);
 assert.equal(a.getSessionStatus(), 'Counted toward training · Still editable today');

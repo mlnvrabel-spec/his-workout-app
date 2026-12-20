@@ -1,0 +1,36 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set editor keyboard regression</title>
+<link rel="stylesheet" href="./src/ui/Elena.css">
+<link rel="stylesheet" href="./src/ui/TrainingAgenda.css">
+<style>* { animation: none !important }</style>
+<body>
+<script type="module">
+import { SetEditor } from './src/ui/SetEditor.js';
+
+const editor = new SetEditor({
+    getExerciseLogs: () => [{set_number: 1, weight_kg: 20, reps: 8}],
+    isDaySealed: () => false, currentSession: {}, state: {day: 0},
+    protocolData: [{exercises: []}], exerciseLibrary: {}
+});
+editor.open('sample', 1);
+const root = document.documentElement;
+if (root.clientWidth > 760) throw Error('Run at phone width');
+for (const [field, top, height] of [['weight', 0, 360], ['reps', 48, 280], ['weight', 0, root.clientHeight]]) {
+    editor.form.elements[field].focus();
+    // Some keyboards draw an accessory row over the reported visual viewport.
+    const accessoryHeight = height < root.clientHeight ? 48 : 0;
+    root.style.setProperty('--visual-viewport-top', top + 'px');
+    root.style.setProperty('--visual-viewport-height', height + 'px');
+    root.style.setProperty('--visual-viewport-bottom', (root.clientHeight - top - height) + 'px');
+    editor.form.scrollTop = editor.form.scrollHeight;
+    for (const button of editor.form.querySelectorAll('.set-editor-actions button')) {
+        const rect = button.getBoundingClientRect();
+        if (rect.top < top || rect.bottom > top + height - accessoryHeight ||
+            !button.contains(document.elementFromPoint(rect.x + rect.width/2, rect.y + rect.height/2))) {
+            throw Error(document.title = 'FAIL ' + field + ' footer bottom ' + rect.bottom);
+        }
+    }
+}
+document.title = 'PASS keyboard and footer';
+</script>
