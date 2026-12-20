@@ -2,8 +2,9 @@ import { triggerHaptic } from './Haptics.js';
 // Both docks use the same rebound and short directional entrance.
 export function animateSelection(active, content, direction, reduced) {
     if (reduced) return;
-    const press = active?.animate?.([{scale:'1'}, {scale:'.84',offset:.2}, {scale:'1.09',offset:.59}, {scale:'1'}],
-        { duration: 385, easing: 'ease-out' });
+    const pressed = active?.getAnimations?.().some(effect => effect.id === 'control-press');
+    const press = pressed ? null : active?.animate?.([{scale:'1'}, {scale:'.84',offset:.2}, {scale:'1.09',offset:.59}, {scale:'1'}],
+        { id: 'control-press', duration: 385, easing: 'ease-out' });
     const entrance = content?.animate?.([
         { opacity: .85, transform: `translateX(${direction * 6}px)` },
         { opacity: 1, transform: 'translateX(0)' }

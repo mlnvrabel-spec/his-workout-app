@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { ViewNavigation, animateSelection } from './src/ui/ViewNavigation.js';
+import { bindTouchFeedback } from './src/ui/TouchFeedback.js';
 const calls = [], attributes = new Map();
 const button = name => ({ setAttribute: (key, value) => attributes.set(`${name}:${key}`, value), removeAttribute: key => attributes.delete(`${name}:${key}`) });
 let canceled = 0, reduced = false;
@@ -29,7 +30,6 @@ assert.equal(app.scrollTop, 0);
 assert.equal(calls.length, count, 'reduced motion must not start animations');
 navigation.show('unknown');
 assert.equal(body.dataset.view, 'workout');
-console.log('Navigation: independent scroll positions, explicit reset, rapid cancellation and reduced motion OK');
 
 navigation.buttons.home = button('home');
 navigation.show('home');
@@ -54,3 +54,121 @@ cancel();
 assert.ok(effects.every(effect => effect.canceled));
 animateSelection(target, target, 1, true);
 assert.equal(effects.length, 2);
+
+// A tap already returning from compression must not replay the selection bounce.
+target.getAnimations = () => [{ id: 'control-press' }];
+animateSelection(target, target, 1, false);
+assert.equal(effects.length, 3);
+assert.equal(effects.at(-1).frames[0].transform, 'translateX(6px)');
+
+// Feed the real passive listeners synthetic gestures and a deterministic frame clock.
+globalThis.window = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), { body, closest: () => null });
+const preference = Object.assign(new EventTarget(), { matches: false });
+globalThis.matchMedia = () => preference;
+let frame, now = 0;
+globalThis.performance = { now: () => now };
+globalThis.requestAnimationFrame = fn => { frame = fn; return 1; };
+globalThis.cancelAnimationFrame = () => { frame = null; };
+function tick(ms) {
+    now += ms;
+    const fn = frame;
+    frame = null;
+    fn?.(now);
+}
+const rows = [150, 450].map(top => ({ style: {}, getBoundingClientRect: () => ({ top, height: 100 }) }));
+const scroller = Object.assign(new EventTarget(), {
+    clientHeight: 600, scrollHeight: 960, scrollTop: 0, closest: () => null, querySelectorAll: () => rows
+});
+const cards = Object.assign(new EventTarget(), { querySelector: () => null });
+bindTouchFeedback(scroller, cards);
+function touch(type, y, x = 180) {
+    const event = new Event('touch' + type, { cancelable: true });
+    event.touches = y == null ? [] : [{ clientX: x, clientY: y }];
+    assert.ok(scroller.dispatchEvent(event), 'native scrolling must stay available');
+}
+const shift = i => parseFloat(rows[i].style.translate?.split(' ')[1]) || 0;
+body.dataset.view = 'workout';
+touch('start', 200);
+touch('move', 360);
+tick(16);
+const held = shift(0);
+assert.ok(held > 0 && held < 40, 'edge stretch has resistance');
+tick(500);
+touch('end');
+tick(32);
+assert.ok(shift(0) > 0 && shift(0) < held, 'release must spring back even after a stationary hold');
+tick(500);
+assert.equal(shift(0), 0);
+assert.equal(frame, null);
+touch('start', 500);
+touch('move', 450);
+scroller.scrollTop = 42;
+scroller.dispatchEvent(new Event('scroll'));
+tick(16);
+assert.ok(shift(0) > shift(1), 'the row under the finger follows native scrolling most closely');
+cards.dispatchEvent(new Event('exercise:reorder_started'));
+assert.equal(shift(0), 0);
+assert.equal(frame, null);
+// A passive wheel event can arrive after the compositor has changed scrollTop.
+scroller.scrollTop = 90;
+scroller.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 48, clientY: 500 }));
+scroller.dispatchEvent(new Event('scroll'));
+tick(16);
+assert.ok(shift(0) > 0, 'single wheel steps also have follow-through');
+tick(500);
+assert.equal(shift(0), 0);
+scroller.dispatchEvent(Object.assign(new Event('wheel'), { deltaY: -30, clientY: 500 }));
+tick(16);
+scroller.scrollTop = 60;
+scroller.dispatchEvent(new Event('scroll'));
+tick(16);
+assert.ok(shift(0) < 0, 'a wheel step can also precede the native scroll by a frame');
+tick(500);
+scroller.scrollTop = 0;
+for (const [view, reduce] of [['agenda', false], ['home', false], ['workout', true]]) {
+    body.dataset.view = view;
+    preference.matches = reduce;
+    touch('start', 200);
+    touch('move', 300);
+    tick(16);
+    assert.equal(shift(0), 0);
+    touch('end');
+}
+
+const buttonEffects = [];
+const control = {
+    isConnected: true, matches: () => false, querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 10, left: 20, width: 90, height: 48 }),
+    getAnimations: () => buttonEffects.filter(e => !e.canceled),
+    animate(frames, options) {
+        const effect = { frames, ...options, currentTime: 0, cancel() { this.canceled = true; } };
+        buttonEffects.push(effect);
+        return effect;
+    }
+};
+document.closest = () => control;
+document.getAnimations = () => control.getAnimations();
+globalThis.getComputedStyle = () => ({ scale: 'none' });
+function pointer(type) {
+    const event = Object.assign(new Event('pointer' + type, { cancelable: true }),
+        { button: 0, isPrimary: true, pointerId: 1, clientX: 48, clientY: 41 });
+    assert.ok(document.dispatchEvent(event));
+}
+pointer('down');
+assert.equal(buttonEffects.length, 0, 'no press motion when reduced');
+preference.matches = false;
+pointer('down');
+const press = buttonEffects[0];
+assert.equal(press.fill, 'forwards', 'hold the squeeze until release');
+assert.equal(press.frames[0].transformOrigin, '28px 31px');
+assert.ok(parseFloat(press.frames.at(-1).scale) < 1);
+pointer('up');
+assert.ok(press.canceled);
+assert.equal(buttonEffects[1].frames[1].scale, press.frames.at(-1).scale, 'even a same-frame tap compresses');
+pointer('down');
+assert.ok(buttonEffects[1].canceled, 'a new press interrupts the previous rebound');
+preference.matches = true;
+preference.dispatchEvent(new Event('change'));
+assert.equal(control.getAnimations().length, 0);
+console.log('Navigation, press and hold, native scrolling, edge release and reduced motion OK');

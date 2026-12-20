@@ -19,6 +19,13 @@ body[data-view="agenda"] #app { padding-bottom: calc(94px + env(safe-area-inset-
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .header-controls .network-status { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 48px; width: 48px; height: 48px; border: 0; padding: 0; background: transparent; color: var(--text2); }
 .workout-identity { min-width: 0; }
+@media(max-width:350px) {
+    .header .header-top { gap: 4px; padding-right: 10px; }
+    .header .header-controls .network-status { margin-right: 0; }
+}
+.settings-row:has(.appearance-switch) { flex-wrap: nowrap; }
+.settings-row .settings-action-btn { min-height: 44px; }
+.settings-row:has(.appearance-switch) .settings-row-sub { line-height: 1.5; }
 #workout-progress { margin: 2px 0 0; color: var(--text2); font: 450 12px/1.35 var(--font); font-variant-numeric: tabular-nums; }
 .network-dot, .ov-dot, .agenda-progress-mark {
     display: block; box-sizing: border-box; flex-shrink: 0;
@@ -82,9 +89,6 @@ body .workout-session-nav.nav-dock { display: flex; max-width: 696px; width: cal
 }
 .workout-session-nav .nav-item { flex: 1; min-width: 0; height: 44px; padding: 0; border-radius: 12px; transition: transform var(--ui-fast) var(--ui-ease); }
 body .workout-session-nav .nav-item.active { background: transparent; box-shadow: none; }
-@media (prefers-reduced-motion: no-preference) {
-    .check-wrap:active:not(:disabled) .check-box { transform: scale(.92); transition-duration: 90ms; }
-}
 .workout-session-nav .nav-item .nav-label { font: 500 13px var(--font); text-transform: none; letter-spacing: -.015em; color: var(--text2); }
 .workout-session-nav .nav-item.active .nav-label { color: var(--split-ink); font-weight: 600; }
 .workout-session-nav .nav-item.completed::before { width: 4px; height: 4px; left: calc(50% - 2px); right: auto; bottom: 3px; border-radius: 50%; }
@@ -95,7 +99,11 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
     .app-nav, .coach-launcher { background: var(--dock-base); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 .coach-connection { flex-shrink: 0; margin: 0 20px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
-.coach-connection summary { min-height: 32px; cursor: pointer; color: var(--text1); }
+.chat-input-wrap .chat-input { min-width: 0; font-size: 16px; padding-inline: 10px; }
+.chat-input-wrap .chat-input:focus-visible { outline: none; }
+.chat-input-wrap:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+.chat-input-wrap .send-btn { flex: 0 0 44px; height: 44px; }
+.coach-connection summary { min-height: 44px; cursor: pointer; color: var(--text1); }
 .coach-connection summary span { display: block; color: var(--text2); font-size: 10px; margin: 5px 0; }
 .coach-connection form { display: grid; gap: 12px; max-height: 42dvh; overflow-y: auto; padding: 12px 2px; }
 .coach-connection form, .chat-body { scrollbar-width: thin; scrollbar-color: var(--text3) transparent; }
@@ -117,13 +125,6 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 #training-agenda .agenda-calendar-actions button { padding: 10px; background: transparent; color: var(--text2); }
 #training-agenda .agenda-options { width: 44px; padding: 12px; }
 .agenda-options svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.agenda-notice { font-size: 12px; line-height: 1.6; color: var(--accent); }
-.agenda-notice:not(:empty) { margin-top: 12px; }
-#training-agenda:has(.is-moving) .agenda-notice {
-    position: fixed; inset: auto 16px calc(88px + env(safe-area-inset-bottom)); z-index: 20;
-    margin: auto; max-width: 460px; padding: 12px 16px; border-radius: 16px;
-    background: var(--bg2); box-shadow: var(--shadow3); pointer-events: none;
-}
 .agenda-impact { font-size: 13px; line-height: 1.7; font-variant-numeric: tabular-nums; }
 .agenda-impact:empty { display: none; }
 #agenda-plan-form:has(.agenda-impact:not(:empty)) { gap: 12px; }
@@ -199,6 +200,11 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 .agenda-weekdays { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
 .agenda-dialog-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .agenda-dialog-footer .agenda-remove { margin-right: auto; color: var(--red); background: transparent; }
+@media(max-width:440px) {
+    .agenda-dialog-footer:has([data-agenda-open]) .agenda-primary { flex: 1 0 100%; }
+    .agenda-dialog-footer:has([data-agenda-open]) button { padding-inline: 10px; }
+    .agenda-dialog-panel:has(#agenda-preferences-form) .agenda-dialog-footer button { flex:1; padding-inline:6px; }
+}
 .agenda-dialog-error { color: var(--red); font-size: 12px; line-height: 1.6; margin-top: 12px; }
 .agenda-dialog-error:empty { display: none; }
 .agenda-entry-date { color: var(--text2); font-size: 12px; margin: -6px 0 20px; }
@@ -227,6 +233,13 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 .chat-window:has(.coach-connection[open]) .chat-foot { display: none; }
 .coach-connection[open] { flex: 1; scrollbar-width: thin; scrollbar-color: var(--text3) transparent; }
 .coach-connection[open] form { max-height: none; overflow: visible; }
+.chat-window { container-type: size; }
+@container (height < 460px) {
+    .chat-window .chat-head, .chat-window .chat-foot { padding: 6px 16px; }
+    .chat-window .coach-connection { padding-block: 4px; }
+    .chat-window .chat-body { padding: 8px 16px; }
+    .chat-window .coach-scope { margin-inline: 16px; }
+}
 
 .agenda-form [hidden] { display: none !important; }
 .agenda-plan-context { margin: 8px 0 16px; color: var(--text2); font-size: 12px; line-height: 1.6; }
@@ -243,6 +256,8 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 .agenda-form input:not([type="checkbox"]), .agenda-form select { min-height: 48px; }
 /* Shared component language for planning and execution. */
 #app { scroll-behavior: auto; }
+/* Keep a pull at the end of the exercise list inside Workout. */
+body[data-view="workout"] #app { overscroll-behavior-y: contain; }
 :root {
     --ui-space-1: 4px; --ui-space-3: 12px;
     --ui-space-4: 16px;
@@ -266,14 +281,70 @@ button { -webkit-tap-highlight-color: transparent; }
     transition: transform var(--ui-fast) var(--ui-ease), opacity var(--ui-fast) ease, background-color var(--ui-state) ease;
     touch-action: manipulation;
 }
-:where(button):active:not(:disabled) { transform: translateY(1px); opacity: .8; }
+:where(button):active:not(:disabled) { opacity: .85; }
 :where(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.set-form .set-feedback { min-height: 18px; }
+/* One status surface for Workout and Calendar. Updates stay in the page until acted on. */
+.notice {
+    display:flex; align-items:center; gap:10px; padding:10px 6px 10px 14px;
+    margin-inline:auto; border-radius:22px; background:var(--surface2); color:var(--text1);
+    box-shadow:inset 0 0 0 1px var(--rim),0 6px 22px var(--dock-shade);
+    --notice-ink:var(--split-ink); --notice-fill:var(--accent-dim);
+}
+.notice[data-kind=success] { --notice-ink:var(--teal); --notice-fill:var(--teal-dim); }
+.notice[data-kind=error] { --notice-ink:var(--red); --notice-fill:var(--red-dim); }
+.notice-symbol {
+    display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:50%;
+    background:var(--notice-fill);color:var(--notice-ink);
+}
+.notice-symbol .ui-icon {width:19px;height:19px;stroke-width:2}
+.notice-copy {flex:1;min-width:0;overflow-wrap:anywhere}
+.notice-title {display:block;font:600 15px/1.3 var(--font);letter-spacing:-.02em}
+.notice-detail:not(:empty) {display:block;margin-top:3px;color:var(--text2);font:400 13px/1.4 var(--font)}
+.notice button {border:0;min-height:44px;min-width:44px;border-radius:22px;flex:none}
+.notice .notice-close {display:grid;place-items:center;background:transparent;color:var(--text2)}
+.notice-close .ui-icon {width:18px;height:18px}
+.notice button:focus-visible {outline-color:var(--split-ink);outline-offset:-2px}
+#session-notice {
+    --dock-clearance:calc(94px + env(safe-area-inset-bottom) + var(--visual-viewport-bottom));
+    position:fixed;z-index:110;inset:auto 16px var(--dock-clearance);
+    width:fit-content;max-width:min(420px,100% - 32px);pointer-events:auto;
+}
+body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh - var(--actions-top,100dvh) + 12px)}
+#session-notice .notice-copy {max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+#session-notice .notice-detail {white-space:pre-line}
+#session-notice:has(.notice-detail:empty) {padding-block:5px;border-radius:28px}
+#session-notice:has(.notice-detail:not(:empty)) :is(.notice-symbol,.notice-close) {align-self:flex-start}
+#session-notice:has(.notice-detail:not(:empty)) .notice-symbol {margin-top:4px}
+#session-notice:has(.notice-detail:not(:empty)) .notice-close {margin-top:-2px}
+#session-notice[data-kind=drag] {pointer-events:none;padding-right:16px}
+#session-notice[data-kind=drag] .notice-close {display:none}
+#app-update-notice {width:min(696px,100% - 40px);margin-block:6px 16px;box-shadow:var(--shadow1);border-radius:18px}
+#app-update-btn {padding:0 16px;font:550 14px var(--font);background:var(--text1);color:var(--bg)}
+#app-update-notice .notice-close {margin-left:-8px}
+@media(max-width:390px) {
+    #app-update-notice {padding-left:10px;gap:8px}
+    #app-update-btn {padding-inline:12px}
+}
+@media(max-width:345px) {
+    #app-update-notice .notice-symbol {height:28px;flex-basis:28px}
+    #app-update-notice .notice-title {font-size:14px}
+}
+@media(prefers-reduced-motion:no-preference) {
+    #session-notice {transition:opacity var(--ui-state),transform var(--ui-state) var(--ui-ease),display var(--ui-state) allow-discrete}
+    #session-notice[hidden] {opacity:0;transform:translateY(8px);pointer-events:none}
+    @starting-style {#session-notice:not([hidden]) {opacity:0;transform:translateY(8px)}}
+}
+@media(forced-colors:active) {.notice,.notice button {outline:1px solid CanvasText}}
+.set-form .set-feedback { min-height: 24px; }
+.set-form .set-feedback:not(:empty) {
+    justify-self:start;padding:3px 10px;background:var(--teal-dim);border-radius:12px;font-weight:500;
+}
+.set-form .set-feedback.is-error:not(:empty) {background:var(--red-dim)}
 .set-form[aria-busy="true"] .save-set-btn { opacity: .65; }
 .save-set-btn { min-width: 94px; font-variant-numeric: tabular-nums; }
 .logged-sets .just-saved { animation: saved-row var(--ui-panel) var(--ui-ease), saved-tint var(--ui-panel) ease-out; }
 @keyframes saved-tint { from { background-color: var(--teal-dim); } to { background-color: transparent; } }
-.cards .check-wrap:active:not(:disabled) { transform: none; opacity: 1; }
+.cards .check-wrap:active:not(:disabled) { opacity: 1; }
 .cards .check-box { transition: transform 160ms var(--ui-ease), background-color 140ms ease, border-color 140ms ease; }
 .workout-receipt {
     background:linear-gradient(125deg,var(--accent-dim),transparent 90%),var(--surface);
@@ -330,7 +401,7 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
     .logged-sets .just-saved, .card-wrapper.active .details-inner,
     .agenda-dialog:not([hidden]) .agenda-dialog-panel, .set-editor:not([hidden]) .set-editor-form,
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
-    :where(button):active:not(:disabled) { transform: none; }
+    .cards .check-wrap:active:not(:disabled) { opacity: .7; }
 }
 
 .agenda-form [data-run-option] { min-height: 48px; color: var(--text1); white-space: normal; }
@@ -376,12 +447,14 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .ov-pair.stacked{grid-template-columns:1fr}
 #overview .stacked .ov-metric{flex-direction:row-reverse}
 .ov-dots{display:grid;grid-template-columns:repeat(7,1fr);margin:10px 0}
-#overview .ov-dots button{min-width:0;min-height:36px}
+#overview .ov-dots button{min-width:0;min-height:44px}
+#overview .ov-dots button[aria-current=date]{background:var(--accent-dim);border-radius:12px}
+#overview .ov-dots button:focus-visible{outline-offset:-3px}
 #overview .ov-legend{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap}
 .ov-legend span{display:inline-flex;align-items:center;gap:7px}
 .ov-dots i{margin:auto}
 .ov-dots small{text-align:center}
-.ov-dots [aria-current=date] i{outline:1px solid var(--accent);outline-offset:4px}
+.ov-dots [aria-current=date] i{outline:1px solid var(--split-ink);outline-offset:5px}
 .ov-start{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;color:var(--accent)}
 #overview .ov-start button{font-size:13px}
 .setup-pin{margin:0 0 10px;color:var(--accent);font-size:14px;overflow-wrap:anywhere}
@@ -402,7 +475,7 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .ov-dot.run.gym{box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--text1)}
 #overview .ov-volume{padding:5px 0}
 .ov-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;flex:1}
-#overview .ov-track button{flex:0 0 100%;scroll-snap-align:start;background:none;padding:10px 0;gap:6px}
+#overview .ov-track button{flex:0 0 100%;scroll-snap-align:start;background:none;padding:10px 6px;gap:6px}
 #overview .ov-volume>button{font-size:24px;color:var(--text2)}
 #overview button:disabled{opacity:.35}
 
@@ -429,15 +502,54 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .cards .is-skipped .card{opacity:.68}
 .cards .is-skipped .ex-meta,.cards .is-skipped .check-wrap{display:none}
 .skip-label{display:block;color:var(--text2);font:500 13px var(--font);margin-top:5px}
+.cards .reorder-options {
+    flex-wrap:nowrap; align-items:center; justify-content:space-evenly; gap:4px;
+    max-width:360px; margin:4px auto 0; padding:0 6px;
+    scroll-margin-block:calc(90px + env(safe-area-inset-top)) calc(100px + env(safe-area-inset-bottom));
+}
+/* Opening the final row should leave Finish and Undo above the dock, too. */
+@media(min-height:600px) {
+    .card-wrapper:has(+ .workout-actions) .reorder-options {scroll-margin-bottom:calc(260px + env(safe-area-inset-bottom))}
+}
+.cards .reorder-options button {
+    display:grid;place-items:center;flex:0 1 56px;min-width:44px;min-height:44px;
+    padding:0;background:transparent;color:var(--text1)
+}
 .cards .reorder-options button[hidden]{display:none}
-.reorder-handle .ex-number::after{content:"";display:block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:2px auto}
+.cards .reorder-options button:disabled{opacity:.34;cursor:default}
+.cards .reorder-options button:focus-visible{outline-offset:-3px}
+.cards .reorder-options button:is(:active,:focus-visible):enabled{background:var(--accent-dim);color:var(--split-ink)}
+.swap-error:not(:empty){font-size:14px;color:var(--red);margin-top:8px}
+.swap-picker[aria-busy=true] .swap-choice{opacity:.65}
+#cards .reorder-handle[aria-expanded=true]{color:var(--split-ink)}
+.reorder-handle:enabled .ex-number::after{content:"";display:block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:2px auto}
 .reorder-handle[aria-expanded=true] .ex-number::after{transform:rotate(225deg);margin-top:5px}
-.swap-choice{width:100%;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:8px}
-.swap-choice strong{width:100%;text-align:right;font:550 14px/1.5 var(--font);color:var(--text1)}
-.swap-choice button{font-size:13px;padding:8px 12px}
-.is-skipped .swap-choice{display:none}
-
-.cards .is-skipped .reorder-options button:not([data-skip]){display:none}
+.swap-picker .sheet-plan{margin:8px 0 20px}
+.swap-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+.swap-choice strong{grid-column:1/-1;font:550 16px/1.35 var(--font);color:var(--text1)}
+.swap-choice button,.cards .undo-order-btn{min-height:46px;padding:8px;border:0;border-radius:12px;font:500 14px/1.3 var(--font);cursor:pointer;color:var(--text1);background:var(--surface2)}
+.swap-choice [data-scope=session]{color:var(--split-ink);background:var(--accent-dim)}
+.finish-btn .action-consequence{font-size:12px}
+.history-panel .history-intro{font-size:14px;line-height:1.55}
+.history-panel .export-history + .history-intro{font-size:13px}
+#overview .ov-track button:focus-visible {outline-offset:-3px}
+@media(max-width:390px) {
+    #overview .ov-dots {margin-inline:-12px}
+}
+.set-editor-form .set-phase{font-size:13px;color:var(--text2);margin-top:14px;flex-wrap:wrap}
+.set-editor-form .set-phase select{flex:1;min-width:0}
+@media(max-width:350px) {
+    .set-editor-form .set-phase select{flex-basis:100%;margin-inline:0}
+    .agenda-dialog #agenda-preferences-form{gap:10px}
+    .agenda-dialog-panel:has(#agenda-preferences-form) .agenda-dialog-footer{margin-top:12px}
+}
+@media(max-width:760px) and (min-height:480px) {
+    .exercise-sheet, .history-panel, .agenda-dialog-panel{scroll-padding-top:80px}
+    .exercise-sheet .sheet-heading, .history-panel .history-head, .agenda-dialog-heading{
+        position:sticky;top:-4px;z-index:3;align-items:center;
+        background:var(--bg);box-shadow:0 -13px var(--bg),0 6px var(--bg)
+    }
+}
 .cards .card-wrapper.dragging .card{position:relative;z-index:1}
 
 /* Leave a single clearance for the floating navigation. */

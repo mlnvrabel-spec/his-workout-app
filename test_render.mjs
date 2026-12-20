@@ -33,6 +33,17 @@ for (let day = 0; day < workout.protocolData.length; day++) {
             const hasAlternatives = !finished && workout.getSwapOptions(exercise._exerciseId).length > 0;
             assert.equal(card.innerHTML.includes('class="swap-indicator"'), hasAlternatives);
             assert.equal(card.innerHTML.includes('data-replace-exercise='), hasAlternatives);
+            if (!finished) {
+                const controls = card.innerHTML.match(/<div class="reorder-options"[^>]*>([\s\S]*?)<\/div>/)[1];
+                assert.equal((controls.match(/<button /g)||[]).length, hasAlternatives ? 5 : 4);
+                assert.doesNotMatch(controls,/data-replace-exercise|<\/button>[^<]*\w/);
+                for (const button of controls.match(/<button .*?<\/button>/g)) {
+                    assert.match(button,/aria-label="[^"]+"/);
+                    assert.match(button,/<svg .*aria-hidden="true"/);
+                    assert.equal(button.replace(/<[^>]+>/g,'').trim(),'');
+                }
+                assert.equal(card.innerHTML.includes('class="exercise-sheet swap-picker"'),hasAlternatives);
+            }
             const checkButton = card.innerHTML.match(/<button[^>]*class="check-wrap"[^>]*>/)[0];
             assert.equal(checkButton.includes(' disabled'), finished);
             assert.equal(card.innerHTML.includes('class="ex-num reorder-handle"'), !finished);
@@ -55,7 +66,7 @@ assert.ok(loggingHTML.indexOf('name="weight"') < loggingHTML.indexOf('data-copy-
 assert.match(loggingHTML, /Log working set 2 of 3/);
 assert.match(loggingHTML, /enterkeyhint="next"/);
 assert.match(loggingHTML, /class="set-feedback" role="status"/);
-assert.match(loggingHTML, /Tap the number for alternatives/);
+assert.match(loggingHTML, /Tap the number to reorder or swap/);
 assert.doesNotMatch(logging.renderLogForm({ _exerciseId: 'press', name: 'Press' }, true), /set-form|exercise-hint/);
 assert.match(logging.renderLogForm({ _exerciseId: 'press', name: 'DB Press' }, false), /combined weight of the pair/);
 
@@ -73,6 +84,52 @@ renderNetworkStatus(indicator, '<script>');
 assert.equal(indicator.dataset.state, 'CACHED');
 assert.doesNotMatch(indicator.innerHTML, /<script>/);
 console.log('Connection status dots retain explicit accessible labels and reject unknown states.');
+// Feedback should never insert a row above the list or reload the app on its own.
+{
+    const markup = (await import('node:fs')).readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    assert.match(markup.match(/<div id="session-notice"[\s\S]*?<\/button>/)?.[0] || '', /id="session-feedback" role="status" aria-atomic="true"[\s\S]*aria-label="Dismiss notification"/);
+    assert.match(markup, /id="app-update-notice"[^>]*hidden[\s\S]*Update ready[\s\S]*Save your sets[\s\S]*id="app-update-btn"/);
+    const { showNotice, dismissNotice } = await import('./src/ui/Notices.js');
+    const notice = { dataset:{}, hidden:true };
+    const parts = { '.notice-title':{}, '.notice-detail':{}, '.notice-symbol':{}, '.notice-copy':{}, '.notice-close':{} };
+    notice.querySelector = s => parts[s];
+    document.getElementById = id => id === 'session-notice' ? notice : null;
+    const originalTimeout = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalFrame = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => {};
+    const timers = new Set();
+    globalThis.setTimeout = callback => { timers.add(callback); return callback; };
+    globalThis.clearTimeout = token => timers.delete(token);
+    try {
+        showNotice('Order saved. Some muscle overlap remains.');
+        assert.equal(parts['.notice-title'].textContent, 'Order saved');
+        assert.equal(parts['.notice-detail'].textContent, 'Some muscle overlap remains.');
+        assert.equal(timers.size, 1);
+        parts['.notice-close'].onfocus();
+        assert.equal(timers.size, 0, 'Keyboard focus pauses dismissal');
+        parts['.notice-close'].onblur();
+        assert.equal(timers.size, 1);
+        showNotice('Exercise restored');
+        assert.equal(parts['.notice-detail'].textContent, '');
+        assert.equal(timers.size, 1, 'A replacement cancels the previous timer');
+        [...timers][0]();
+        assert.equal(notice.hidden, true);
+        showNotice('Drag to move', 'drag');
+        assert.equal(notice.hidden, false);
+        dismissNotice('drag');
+        assert.equal(notice.hidden, true);
+        showNotice('Could not save. <b>Try again.</b>', 'error');
+        showNotice('Choose another unfinished position', 'info');
+        dismissNotice('drag');
+        assert.equal(notice.hidden, false);
+        assert.equal(timers.size, 0, 'Errors stay readable until dismissed');
+        assert.equal(parts['.notice-detail'].textContent, '<b>Try again.</b>');
+        dismissNotice();
+    } finally {
+        globalThis.setTimeout = originalTimeout;
+        globalThis.clearTimeout = originalClear;
+        globalThis.requestAnimationFrame = originalFrame;
+    }
+}
 const completion = { els: { completionAnnouncement: {} } };
 document.getElementById = () => null;
 Kai.prototype.sealCompletedWorkout.call(completion, { title: 'Push A', day: 0, id:'completed-day' });

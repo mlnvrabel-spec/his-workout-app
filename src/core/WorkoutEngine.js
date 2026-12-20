@@ -219,9 +219,14 @@ export class WorkoutEngine {
             workout.orderUndo ||= {};
             workout.orderUndo[day] = { before: order, after: next, busy };
             workout.orders[day] = next;
-            workout.orderNotice = busy
-                ? `Moved to #${next.indexOf(slot) + 1}. Do ${this.protocolData[day].exercises[next[order.indexOf(slot)]].name} instead.`
-                : next.slice(1).some((value, index) => sequenceConflict(relationships[next[index]], relationships[value]) > 0) ? 'Order saved. Some muscle overlap remains.' : 'Order saved. Non-competing exercises separated.';
+            const name = i => this.exerciseLibrary[selectedExercise(workout, day, i) || this.rawWorkouts[day].exercises[i].id].name;
+            const position = next.indexOf(slot) + 1;
+            if (busy) {
+                workout.orderNotice = `Moved to #${position}. Do ${name(next[order.indexOf(slot)])} instead.`;
+            } else {
+                const overlap = next.slice(1).some((value, index) => sequenceConflict(relationships[next[index]], relationships[value]) > 0);
+                workout.orderNotice = `Order saved. ${name(slot)} moved to #${position}.${overlap ? ' Some muscle overlap remains.' : ''}`;
+            }
             return true;
         });
     }

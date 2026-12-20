@@ -53,8 +53,23 @@
             <p id="network-description" class="network-description" hidden></p>
         </header>
 
-        <p id="session-feedback" class="session-feedback" role="status" hidden></p>
-        <button id="app-update-btn" hidden>Update app after saving your sets</button>
+        <div id="session-notice" class="notice" hidden>
+            <span class="notice-symbol" aria-hidden="true"></span>
+            <div id="session-feedback" role="status" aria-atomic="true" class="notice-copy">
+                <strong class="notice-title"></strong>
+                <span class="notice-detail"></span>
+            </div>
+            <button type="button" class="notice-close" aria-label="Dismiss notification"></button>
+        </div>
+        <div id="app-update-notice" class="notice" hidden>
+            <span class="notice-symbol" aria-hidden="true"></span>
+            <div class="notice-copy" role="status">
+                <strong class="notice-title">Update ready</strong>
+                <span class="notice-detail" id="update-info">Save your sets before reloading.</span>
+            </div>
+            <button type="button" id="app-update-btn" aria-label="Update app" aria-describedby="update-info">Update</button>
+            <button type="button" class="notice-close" aria-label="Dismiss update for now"></button>
+        </div>
         <section id="overview" aria-label="Training overview"></section>
         <section id="training-agenda" aria-label="Training agenda"></section>
         <nav class="nav-dock workout-session-nav" id="nav-dock" aria-label="Workout sessions">
@@ -101,8 +116,8 @@
                     <label>Backend HTTPS address<input name="backend" type="url" required autocomplete="url" placeholder="https://your-coach-backend.example"></label>
                     <label>Provider<select name="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select></label>
                     <label>Coach access code<input name="accessCode" type="password" required maxlength="200" autocomplete="off"></label>
-                    <label>Provider API key<input name="apiKey" type="password" maxlength="1000" autocomplete="off" placeholder="Leave blank if configured on backend"></label>
-                    <p>Enter your provider API key. The Coach keeps it in backend memory for up to seven days. Your questions, exercise prescription and previous sets go to the selected AI provider.</p>
+                    <label>Provider API key<input name="apiKey" type="password" maxlength="1000" autocomplete="off" placeholder="Optional if configured"></label>
+                    <p>Leave the key blank if your backend already has one. Keys entered here stay in backend memory for up to seven days. Your provider receives your questions, recent conversation, workout details and available readiness data.</p>
                     <p>Only connect to a backend you trust: this address receives your access code, API key and workout context. A hosted HTTPS backend is required on your phone; one on the same site avoids third-party cookie restrictions.</p>
                     <div class="coach-connect-actions"><button type="submit">Connect</button><button type="button" id="coach-disconnect-btn">Disconnect</button></div>
                     <p id="coach-connect-feedback" role="status"></p>
@@ -116,7 +131,7 @@
 
             <div class="chat-foot">
                 <div class="chat-input-wrap">
-                    <input type="text" class="chat-input" id="chat-input" aria-label="Message to coach" placeholder="Ask about your log, form, or schedule...">
+                    <input type="text" class="chat-input" id="chat-input" aria-label="Message to coach" placeholder="Ask Coach…">
                     <button class="send-btn" id="chat-send-btn" aria-label="Send message">
                         <svg viewBox="0 0 24 24">
                             <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -138,6 +153,19 @@
         import { TrainingAgenda } from '/src/ui/TrainingAgenda.js';
         import { Overview } from '/src/ui/Overview.js';
         import { ViewNavigation } from '/src/ui/ViewNavigation.js';
+        import { bindTouchFeedback } from '/src/ui/TouchFeedback.js';
+        import { icon } from '/src/ui/Icons.js';
+        import { dismissNotice, positionNotice } from '/src/ui/Notices.js';
+
+        const updateNotice = document.getElementById('app-update-notice');
+        updateNotice.querySelector('.notice-symbol').innerHTML = icon('update');
+        for (const close of document.querySelectorAll('.notice-close')) close.innerHTML = icon('close');
+        updateNotice.querySelector('.notice-close').onclick = () => { updateNotice.hidden = true; };
+        document.querySelector('#session-notice .notice-close').onclick = () => dismissNotice();
+        document.getElementById('app').addEventListener('scroll', positionNotice, { passive: true });
+        document.addEventListener('click', event => {
+            if (event.target.closest('button') && !event.target.closest('.notice')) dismissNotice('success');
+        }, true);
 
         const syncVisualViewportInset = () => {
             const viewport = window.visualViewport;
@@ -147,6 +175,7 @@
             document.documentElement.style.setProperty('--visual-viewport-bottom', `${Math.round(viewportBottom)}px`);
             document.documentElement.style.setProperty('--visual-viewport-height', `${Math.round(viewport?.height || window.innerHeight)}px`);
             document.documentElement.style.setProperty('--visual-viewport-top', `${Math.round(viewport?.offsetTop || 0)}px`);
+            positionNotice();
         };
 
         let viewportSyncFrame = 0;
@@ -170,8 +199,10 @@
                     const offerUpdate = () => {
                         const button = document.getElementById('app-update-btn');
                         if (!registration.waiting || !navigator.serviceWorker.controller) return;
-                        button.hidden = false;
+                        updateNotice.hidden = false;
                         button.onclick = () => {
+                            if (!registration.waiting) { updateNotice.hidden = true; return; }
+                            button.disabled = true;
                             navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
                             registration.waiting.postMessage('ACTIVATE_UPDATE');
                         };
@@ -194,6 +225,7 @@
             const chat = new ChatAssistant(engine);
             new HistoryPanel(engine);
             const kai = new Kai(engine, chat);
+            bindTouchFeedback(document.getElementById('app'), document.getElementById('cards'));
             const agendaElement = document.getElementById('training-agenda');
             const agenda = new TrainingAgenda(agendaElement, engine);
             const navigation = new ViewNavigation(document.getElementById('app'), document.body, {

@@ -1,4 +1,5 @@
 import { triggerHaptic } from './Haptics.js';
+import { dismissNotice } from './Notices.js';
 
 function capturePositions(cards) {
     if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return () => {};
@@ -21,6 +22,17 @@ function capturePositions(cards) {
     };
 }
 
+// Buttons and keyboard shortcuts must agree on which positions are available.
+export function moveDestination(engine, day, slot, direction) {
+    const order = engine.getExerciseOrder(day);
+    const locked = value => engine.state.done[day]?.[`ex-${day}-${value}`] || engine.isSkipped(day, value);
+    if (locked(slot)) return -1;
+    for (let i = order.indexOf(slot) + direction; i >= 0 && i < order.length; i += direction) {
+        if (!locked(order[i])) return i;
+    }
+    return -1;
+}
+
 export class ExerciseReorder {
     constructor(cards, engine, feedback) {
         this.cards = cards;
@@ -40,6 +52,10 @@ export class ExerciseReorder {
                 cards.querySelectorAll('.reorder-handle').forEach(other => { if (other !== handle) other.setAttribute('aria-expanded', 'false'); });
                 options.hidden = !options.hidden;
                 handle.setAttribute('aria-expanded', String(!options.hidden));
+                if (!options.hidden) {
+                    if (event.detail === 0) options.querySelector('button:not([disabled]):not([hidden])')?.focus({preventScroll:true});
+                    options.scrollIntoView({block:'nearest'});
+                }
             }
             const skip = event.target.closest('[data-skip]');
             if (skip) {
@@ -48,7 +64,7 @@ export class ExerciseReorder {
                 const animate = capturePositions(cards);
                 const saved = await engine.toggleSkip(day, slot);
                 animate(saved);
-                feedback(saved ? (engine.isSkipped(day,slot) ? 'Skipped today. Swipe left to restore.' : 'Exercise restored') : 'Only unstarted exercises can be skipped');
+                feedback(saved ? (engine.isSkipped(day,slot) ? 'Skipped today. Swipe left to restore.' : 'Exercise restored') : 'Only unstarted exercises can be skipped', saved ? 'success' : 'info');
                 cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({preventScroll:true});
                 return;
             }
@@ -61,7 +77,7 @@ export class ExerciseReorder {
                 const saved = await engine.reorderExercise(day, slot, 'busy');
                 animate(saved);
                 if (saved && event.detail) triggerHaptic('light');
-                feedback(saved ? engine.state.orderNotice : 'No later unstarted exercise available');
+                feedback(saved ? engine.state.orderNotice : 'No later unstarted exercise available', saved ? 'success' : 'info');
                 if (saved) cards.querySelector(`#ex-${day}-${engine.getExerciseOrder(day)[position]} .reorder-handle`)?.focus({ preventScroll: true });
                 return;
             }
@@ -71,13 +87,14 @@ export class ExerciseReorder {
                 const animate = capturePositions(cards);
                 const saved = await engine.undoExerciseOrder();
                 animate(saved);
-                feedback(saved ? 'Exercise order restored' : 'Order cannot be restored after new checks or sets');
+                feedback(saved ? 'Exercise order restored' : 'Order cannot be restored after new checks or sets', saved ? 'success' : 'info');
             }
         });
         cards.addEventListener('keydown', event => {
             const handle = event.target.closest('.reorder-handle');
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !event.target.closest('dialog')) {
                 this.cancel();
+                event.target.closest('.reorder-options')?.closest('.card-wrapper').querySelector('.reorder-handle')?.focus({preventScroll:true});
                 cards.querySelectorAll('.reorder-options').forEach(options => { options.hidden = true; });
                 cards.querySelectorAll('.reorder-handle').forEach(button => button.setAttribute('aria-expanded', 'false'));
             }
@@ -110,7 +127,7 @@ export class ExerciseReorder {
                 cards.querySelectorAll('.reorder-options').forEach(options => { options.hidden = true; });
                 cards.querySelectorAll('.reorder-handle').forEach(button => button.setAttribute('aria-expanded', 'false'));
                 card.classList.add('is-reordering');
-                this.feedback('Drag to choose a position. Other unfinished exercises will adjust.');
+                this.feedback('Drag to reorder. Release to place the exercise.', 'drag');
                 this.frame = requestAnimationFrame(() => this.tick());
             }, 350);
         });
@@ -132,6 +149,7 @@ export class ExerciseReorder {
             if (!drag || drag.pointer !== event.pointerId) return;
             if (!drag.active) return this.cancel();
             const destination = this.getDestination(event.clientY, drag.rows);
+            dismissNotice('drag');
             const animate = capturePositions(cards);
             // Hold the preview in place until the engine replaces the DOM or rejects the drop.
             this.drag = null;
@@ -221,24 +239,22 @@ export class ExerciseReorder {
         cancelAnimationFrame(this.frame);
         const drag = this.drag;
         this.drag = null;
+        if (drag?.active) dismissNotice('drag');
         if (drag?.surface) this.clearPreview(drag);
         if (drag?.active && drag.handle.hasPointerCapture(drag.pointer)) drag.handle.releasePointerCapture(drag.pointer);
     }
 
     async move(card, direction) {
         const day = this.engine.state.day, slot = Number(card.dataset.idx);
-        const order = this.engine.getExerciseOrder(day);
-        let destination = order.indexOf(slot) + direction;
-        while (destination >= 0 && destination < order.length &&
-            (this.engine.state.done[day]?.[`ex-${day}-${order[destination]}`] || this.engine.isSkipped(day, order[destination]))) destination += direction;
-        await this.save(day, slot, destination);
+        const destination = moveDestination(this.engine, day, slot, direction);
+        if (destination !== -1) await this.save(day, slot, destination);
     }
 
     async save(day, slot, destination, animate = capturePositions(this.cards)) {
         const saved = await this.engine.reorderExercise(day, slot, destination);
         animate(saved);
         if (saved) triggerHaptic('light');
-        this.feedback(saved ? this.engine.state.orderNotice : 'Choose another unfinished position');
+        this.feedback(saved ? this.engine.state.orderNotice : 'Choose another unfinished position', saved ? 'success' : 'info');
         this.cards.querySelector(`#ex-${day}-${slot} .reorder-handle`)?.focus({ preventScroll: true });
     }
 }

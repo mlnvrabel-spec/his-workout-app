@@ -1,4 +1,5 @@
 import { bindSheetDismiss } from './Modal.js';
+import { moveDestination } from './ExerciseReorder.js';
 import { icon } from './Icons.js';
 import { nextSet, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -100,6 +101,8 @@ export class ExerciseCards {
             isCustom ? `<div class="ex-custom-tag">&#8634; ${originalName}</div>` : '';
         const sets = this.engine?.getExerciseLogs?.(exercise._exerciseId) || [];
         const progress = sets.length && !skipped ? setProgress(sets, exercise.sets).summary : '';
+        const action = (attributes, symbol, label) =>
+            `<button type="button" ${attributes} title="${label}" aria-label="${label}">${icon(symbol)}</button>`;
         const cardWrap = document.createElement('div');
 
         cardWrap.id = id;
@@ -108,12 +111,12 @@ export class ExerciseCards {
         cardWrap.dataset.exname = exercise.name;
         cardWrap.innerHTML = `
             <div class="swipe-bg" aria-hidden="true">
-                <span>${icon('swap')}Machine busy</span>
+                <span>${icon('busy')}Machine busy</span>
                 <span>${skipped ? icon('restore')+'Restore' : icon('skip')+'Skip today'}</span>
             </div>
             <div class="card" data-id="${id}" style="transition: transform 0.25s ${this.motionCurve}, opacity 0.25s ${this.motionCurve}">
                 <div class="card-head">
-                    ${!finished ? `<button type="button" class="ex-num reorder-handle" aria-label="Actions for ${escapeHTML(exercise.name)}" aria-expanded="false" title="Exercise actions; arrow keys move unfinished exercises"><span class="ex-number">${index + 1}</span></button>` : `<div class="ex-num">${index + 1}</div>`}
+                    ${!finished ? `<button type="button" class="ex-num reorder-handle" aria-label="Actions for ${escapeHTML(exercise.name)}" aria-expanded="false" aria-controls="actions-${id}" title="Exercise actions. Arrow keys move unfinished exercises."><span class="ex-number">${index + 1}</span></button>` : `<div class="ex-num">${index + 1}</div>`}
                     <button type="button" class="ex-info" aria-describedby="progress-${id}" aria-expanded="${isExpanded}" aria-controls="details-${id}" aria-label="${escapeHTML(exercise.name)} details">
                         <div class="ex-name">${exercise.name}</div>
                         ${customTag}
@@ -151,30 +154,66 @@ export class ExerciseCards {
                     ${!finished && !skipped ? '<button class="sheet-complete" type="button">Complete exercise</button>' : ''}
                 </div></dialog>
             </div>
-            ${!finished ? `<div class="reorder-options" hidden><button type="button" data-skip>${skipped ? 'Restore exercise' : 'Skip today'}</button><button type="button" class="machine-busy" data-busy hidden aria-label="Machine busy for ${escapeHTML(exercise.name)}. Find a later position">Machine busy</button><button type="button" data-move="-1" ${isDone ? 'disabled' : ''}>Move up</button><button type="button" data-move="1" ${isDone ? 'disabled' : ''}>Move down</button>${alternatives.map(option => `
-                <div class="swap-choice" role="group" aria-label="Replace with ${escapeHTML(option.name)}">
+            ${!finished ? `<div class="reorder-options" id="actions-${id}" role="group" aria-label="Actions for ${escapeHTML(exercise.name)}" hidden>
+                ${action('data-move="-1"', 'moveUp', 'Move up')}
+                ${action('data-move="1"', 'moveDown', 'Move down')}
+                ${action('data-busy', 'busy', 'Machine busy · Move later')}
+                ${alternatives.length ? action('data-open-swap aria-haspopup="dialog"', 'swap', 'Swap exercise') : ''}
+                ${action('data-skip', skipped ? 'restore' : 'skip', skipped ? 'Restore exercise' : 'Skip today')}
+            </div>` : ''}
+            ${alternatives.length && !skipped ? `<dialog class="exercise-sheet swap-picker" aria-labelledby="swap-${id}">
+                <div class="sheet-heading"><h2 id="swap-${id}">Replace ${escapeHTML(exercise.name)}</h2>
+                    <button type="button" data-close-swap aria-label="Close alternatives">${icon('close')}</button></div>
+                <p class="sheet-plan">Saved sets stay in History. The replacement starts unchecked.</p>
+                <p class="swap-error" role="alert"></p>
+                ${alternatives.map(option => `<div class="swap-choice" role="group" aria-label="Replace with ${escapeHTML(option.name)}">
                     <strong>${escapeHTML(option.name)}</strong>
                     <button type="button" data-replace-exercise="${escapeHTML(option.id)}" data-scope="session">This workout</button>
                     <button type="button" data-replace-exercise="${escapeHTML(option.id)}" data-scope="split">Keep for ${escapeHTML(workout.title)}</button>
-                </div>`).join('')}<p class="reorder-note" ${isDone ? '' : 'hidden'}>Uncheck this exercise to move it. A replacement starts unchecked.</p></div>` : ''}`;
+                </div>`).join('')}
+            </dialog>` : ''}`;
 
-        this.updateBusyButton(cardWrap, this.engine?.busySlots?.(day) || []);
+        this.updateActions(cardWrap, day, this.engine?.busySlots?.(day) || [], isDone);
         return cardWrap;
     }
 
-    updateBusyButton(card, movable) {
-        const button = card.querySelector('[data-busy]');
-        if (!button) return;
+    updateActions(card, day, movable, done) {
+        const busy = card.querySelector('[data-busy]');
+        if (!busy) return;
         const slot = Number(card.dataset.idx);
-        button.hidden = !movable.slice(0, -1).includes(slot);
         const skipped = !!card.querySelector('.skip-label');
         card.classList.toggle('is-skipped', skipped);
+        busy.hidden = !movable.slice(0,-1).includes(slot);
         card.querySelector('.reorder-options [data-skip]').hidden = !skipped && !movable.includes(slot);
+        const swap = card.querySelector('[data-open-swap]');
+        if (swap) swap.hidden = skipped;
+        for (const button of card.querySelectorAll('[data-move]')) {
+            button.hidden = done || skipped;
+            button.disabled = done || skipped || moveDestination(this.engine, day, slot, Number(button.dataset.move)) === -1;
+        }
+        const handle = card.querySelector('.reorder-handle');
+        handle.disabled = !card.querySelector('.reorder-options button:not([hidden]):enabled');
+        handle.setAttribute('aria-expanded','false');
+        card.querySelector('.reorder-options').hidden = true;
     }
 
     bindCardInteractions(cardWrap, onToggleCard, onCloseCard, exercise) {
         const noteKey = 'hv3_setup_' + exercise._exerciseId;
         const sheet = cardWrap.querySelector('.exercise-sheet');
+        const picker = cardWrap.querySelector('.swap-picker');
+        if (picker) {
+            cardWrap.querySelector('[data-open-swap]').onclick = () => {
+                picker.querySelector('.swap-error').textContent = '';
+                picker.showModal();
+            };
+            bindSheetDismiss(picker, () => picker.close());
+            picker.onclick = event => {
+                if (event.target.closest('[data-close-swap]')) picker.close();
+                if (event.target !== picker) return;
+                const bounds = picker.getBoundingClientRect();
+                if (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right) picker.close();
+            };
+        }
         const noteForm = sheet.querySelector('.setup-form');
         const clear = noteForm.querySelector('[data-clear-note]');
         const saveNote = value => {
@@ -302,7 +341,7 @@ export class ExerciseCards {
             <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
             <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
             ${finished ? '' : `<div class="logging-guidance">
-            ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${alternatives.length ? '<p class="exercise-hint">Tap the number for alternatives. Swipe left to skip or restore, right for Machine busy.</p>' : ''}</div>`}
+            ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${alternatives.length ? '<p class="exercise-hint">Tap the number to reorder or swap. Swipe left to skip or restore, right for Machine busy.</p>' : ''}</div>`}
         </section>`;
     }
 

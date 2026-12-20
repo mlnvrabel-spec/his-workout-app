@@ -9,6 +9,7 @@ import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
 import { animateSelection } from './ViewNavigation.js';
+import { showNotice, dismissNotice } from './Notices.js';
 
 function updatePair(form) {
     const hint = form.querySelector('.pair-hint');
@@ -81,7 +82,7 @@ export class Kai {
         this.exerciseCards = new ExerciseCards(this.els.cards, this.engine);
 
         this.drafts = new Map();
-        this.setEditor = new SetEditor(engine, message => this.showFeedback(message));
+        this.setEditor = new SetEditor(engine, showNotice);
         const networkButton = document.getElementById('network-status');
         renderNetworkStatus(networkButton);
         const networkDescription = document.getElementById('network-description');
@@ -102,7 +103,7 @@ export class Kai {
         });
         this.setupListeners();
         this.setupEventDelegation();
-        this.exerciseReorder = new ExerciseReorder(this.els.cards, this.engine, message => this.showFeedback(message));
+        this.exerciseReorder = new ExerciseReorder(this.els.cards, this.engine, showNotice);
         this.setupNavGestures();
 
         window.addEventListener('theme:change_requested', event => {
@@ -131,11 +132,11 @@ export class Kai {
                 this.updateCompletionState(state);
             } else {
                 if (type === 'day_reopened') {
-                    this.showFeedback(`${this.engine.protocolData[state.day].title} reopened · Exercise checks cleared; saved sets and later progress kept`);
+                    showNotice(`${this.engine.protocolData[state.day].title} reopened · Checks cleared. Your sets and later progress are saved.`);
                     if (this.els.completionAnnouncement) this.els.completionAnnouncement.textContent = '';
                 }
                 if (type === 'cycle_restarted') {
-                    this.showFeedback('Workout cycle restarted. Saved history and sets are unchanged.');
+                    showNotice('Workout cycle restarted. Saved history and sets are unchanged.');
                     if (this.els.completionAnnouncement) this.els.completionAnnouncement.textContent = '';
                 }
                 if (type === 'day_change' || type === 'day_reopened' || type === 'cycle_restarted') {
@@ -155,7 +156,11 @@ export class Kai {
                 }
             }
         });
-        window.addEventListener('engine:error', event => this.showFeedback(event.detail.message, true));
+        window.addEventListener('engine:error', event => {
+            // The active sheet reports its own failure next to the affected controls.
+            if (document.querySelector('dialog[open], #app[inert]')) return;
+            showNotice(`${event.detail.message.replace(/[.\s]+$/, '')}. Your last saved workout is preserved. Try again.`, 'error');
+        });
         window.addEventListener('network:state_change', event => {
             renderNetworkStatus(document.getElementById('network-status'), event.detail?.state, event.detail?.personalGarmin);
             const description = document.getElementById('network-description');
@@ -223,8 +228,7 @@ export class Kai {
      */
     sealCompletedWorkout(session) {
         this.finishedId = session?.id;
-        const feedback = document.getElementById('session-feedback');
-        if (feedback) feedback.hidden = true;
+        dismissNotice();
         this.justCompletedDay = Number.isInteger(session?.day) ? session.day : null;
         const app = document.getElementById('app');
         if (app && document.body.dataset.view === 'workout') app.scrollTo({top:0,behavior:'instant'});
@@ -387,14 +391,6 @@ export class Kai {
         });
     }
 
-    showFeedback(message, error = false) {
-        const feedback = document.getElementById('session-feedback');
-        if (!feedback) return;
-        feedback.hidden = false;
-        feedback.textContent = error ? `${message} Your last saved workout is preserved. Try the action again.` : message;
-        feedback.classList.toggle('is-error', error);
-    }
-
     /**
      * Surgically update the DOM for exercise completions without destroying existing elements,
      * preventing visual blinking and loss of expanded state.
@@ -416,15 +412,7 @@ export class Kai {
             const done = Boolean(checks[card.id]);
             card.classList.toggle('is-next', Number(card.dataset.idx) === next);
             card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(done));
-            const handle = card.querySelector('.reorder-handle');
-            if (handle) {
-                this.exerciseCards.updateBusyButton?.(card, movable);
-                handle.setAttribute('aria-expanded', 'false');
-                card.querySelector('.reorder-options').hidden = true;
-                card.querySelectorAll('[data-move]').forEach(button => { button.disabled = done; });
-                const note = card.querySelector('.reorder-note');
-                if (note) note.hidden = !done;
-            }
+            this.exerciseCards.updateActions?.(card, state.day, movable, done);
             if (done) {
                 card.classList.add('done');
             } else {
@@ -475,10 +463,18 @@ export class Kai {
                 const wrap = replacement.closest('.card-wrapper');
                 const slot = Number(wrap.dataset.idx);
                 const {scope,replaceExercise} = replacement.dataset;
+                const picker = replacement.closest('.swap-picker');
+                if (picker.getAttribute('aria-busy') === 'true') return;
+                picker.setAttribute('aria-busy','true');
                 if (await this.engine.swapExercise(this.engine.state.day, slot, replaceExercise, scope)) {
                     triggerHaptic('confirmation');
                     document.getElementById(wrap.id)?.querySelector('.reorder-handle')?.focus({ preventScroll: true });
-                    this.showFeedback((scope === 'session' ? 'Replaced for this workout' : 'Replacement saved for this split') + ' · Previous sets remain saved');
+                    showNotice((scope === 'session' ? 'Replaced for this workout' : 'Replacement saved for this split') + ' · Previous sets remain saved');
+                } else {
+                    picker.removeAttribute('aria-busy');
+                    const warning = picker.querySelector('.swap-error');
+                    warning.textContent = 'Could not save this replacement. Try again.';
+                    warning.scrollIntoView({block:'nearest'});
                 }
                 return;
             }
@@ -580,7 +576,7 @@ export class Kai {
             if (currentFeedback) {
                 currentFeedback.hidden = false;
                 currentFeedback.classList.toggle('is-error', !saved);
-                currentFeedback.textContent = saved ? 'Set saved on this device' : (document.getElementById('session-feedback')?.textContent || 'Set not saved. Your previous sets are preserved. Try again.');
+                currentFeedback.textContent = saved ? 'Set saved on this device' : 'Set not saved. Your previous sets are preserved. Try again.';
             }
             if (saved) {
                 triggerHaptic('confirmation');

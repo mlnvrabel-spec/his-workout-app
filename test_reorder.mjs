@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { environment, engine, protocol } from './test_helpers.mjs';
 import { arrangeExercises, sequenceConflict } from './src/core/ExerciseOrder.js';
-import { ExerciseReorder } from './src/ui/ExerciseReorder.js';
+import { ExerciseReorder, moveDestination } from './src/ui/ExerciseReorder.js';
 import { Kai } from './src/ui/Kai.js';
 
 const chest = { primary: 'chest', muscles: ['chest', 'triceps'] };
@@ -17,6 +17,13 @@ for (const ex of Object.values(protocol.exercise_library)) {
 environment();
 let a = await engine();
 const original = a.getExerciseOrder(0);
+assert.equal(moveDestination(a,0,original[0],-1),-1);
+assert.equal(moveDestination(a,0,original.at(-1),1),-1);
+const limited = {state:{done:{0:{'ex-0-1':true}}},getExerciseOrder:()=>[2,1,3,0],isSkipped:(_,slot)=>slot===3};
+assert.equal(moveDestination(limited,0,2,1),3);
+assert.equal(moveDestination(limited,0,0,-1),0);
+assert.equal(moveDestination(limited,0,1,1),-1);
+assert.equal(moveDestination(limited,0,3,-1),-1);
 await a.logSet(a.protocolData[0].exercises[0]._exerciseId, 20, 8, 8);
 await a.swapExercise(0, 1, 'LEG_PRESS');
 const beforePreview = structuredClone(a.state);
@@ -26,6 +33,7 @@ assert.equal(await a.reorderExercise(0, 2, 0), true);
 const changed = a.getExerciseOrder(0);
 assert.deepEqual(changed, preview);
 assert.equal(changed[0], 2);
+assert.ok(a.state.orderNotice.startsWith(`Order saved. ${a.protocolData[0].exercises[2].name} moved to #1.`));
 assert.notEqual(changed[1], 0, 'Chest exercises stay separated');
 assert.equal(a.protocolData[0].exercises[1]._exerciseId, 'LEG_PRESS');
 assert.equal(a.getExerciseLogs(a.protocolData[0].exercises[0]._exerciseId).length, 1);

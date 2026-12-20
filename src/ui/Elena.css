@@ -124,10 +124,6 @@
             transition: all var(--dur);
         }
 
-        .ctrl-btn:active {
-            transform: scale(0.9);
-        }
-
         .ctrl-btn svg {
             width: 18px;
             height: 18px;
@@ -204,8 +200,6 @@
             transition: all var(--dur);
         }
 
-        .settings-close:active { transform: scale(0.9); }
-
         .settings-body {
             flex: 1;
             overflow-y: auto;
@@ -281,8 +275,6 @@
             transition: all var(--dur);
             white-space: nowrap;
         }
-
-        .settings-action-btn:active { transform: scale(0.95); }
 
         #restart-cycle, .settings-restart-actions button { min-height: 44px; color: var(--text1); }
         #restart-cycle:focus-visible, .settings-restart-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -365,7 +357,7 @@
             transform-origin: center center;
             will-change: transform;
             transition: box-shadow .3s, transform 0.15s linear, filter .4s var(--ease), opacity .4s var(--ease);
-            touch-action: pan-y;
+            touch-action: pan-y pinch-zoom;
             max-width: 100%;
             box-sizing: border-box;
         }
@@ -701,10 +693,6 @@
             transition: all var(--dur) var(--ease);
         }
 
-        .finish-btn:active {
-            transform: scale(0.96);
-        }
-
         .finish-btn--undo {
             background: var(--surface2);
             color: var(--text1);
@@ -820,10 +808,6 @@
             }
         }
 
-        .ai-fab:active {
-            transform: scale(0.9)
-        }
-
         .ai-fab svg {
             width: 24px;
             height: 24px;
@@ -920,10 +904,6 @@
             justify-content: center;
             cursor: pointer;
             transition: all var(--dur)
-        }
-
-        .icon-btn:active {
-            transform: scale(0.9)
         }
 
         .icon-btn svg {
@@ -1043,10 +1023,6 @@
             border: none;
             transition: transform .2s;
             color: #1a1917
-        }
-
-        .send-btn:active {
-            transform: scale(0.9)
         }
 
         .send-btn svg {
@@ -1573,8 +1549,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .network-status { font-size: 9px; letter-spacing: 1px; color: var(--text2); }
 .network-status[data-state="LIVE"] { color: var(--teal); }
 .network-status[data-state="SYNCING"] { color: var(--accent); }
-.session-feedback { margin: 0 20px 14px; padding: 12px 4px; color: var(--teal); font-size: 13px; line-height: 1.5; }
-.session-feedback.is-error { color: var(--red); }
 .card-wrapper.active .card-details { max-height: none; }
 .set-logging { padding-bottom: 24px; }
 .logged-sets { list-style: none; margin: 12px 0; }
@@ -1594,12 +1568,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .history-list details { padding: 20px 0; border-bottom: 1px solid var(--check-border); }
 .history-list summary { cursor: pointer; line-height: 1.6; }
 .history-list p { margin-top: 12px; color: var(--text2); font-size: 13px; line-height: 1.6; }
-#app-update-btn { margin: 0 20px 14px; padding: 12px; border: 0; border-radius: 12px; color: var(--text1); background: var(--surface2); }
 
 /* Hold the card to reorder; the existing number also offers keyboard controls. */
 .card-wrapper:not(.done) .card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .card input, .card textarea, .card [contenteditable] { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
-.ex-num.reorder-handle { position: relative; padding: 0; cursor: grab; touch-action: none; user-select: none; }
+.ex-num.reorder-handle { position: relative; padding: 0; cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; }
 .ex-num.reorder-handle::before { content: ''; position: absolute; inset: -5px; }
 .ex-num.reorder-handle:disabled { cursor: default; }
 .reorder-handle:focus-visible, .reorder-options button:focus-visible, .undo-order-btn:focus-visible { outline: 2px solid var(--text1); outline-offset: 2px; }

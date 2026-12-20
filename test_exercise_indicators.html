@@ -52,6 +52,7 @@ if (!params.has('width')) {
     const engine = {
         state, cycleId: 'synthetic-indicators',
         isDaySealed: () => sealed,
+        getExerciseOrder: () => [0,1,2], isSkipped: () => false,
         resumeSlot: () => [0,1,2].find(i => !state.done[0]['ex-0-'+i]),
         async toggleComplete(id) {
             state.done[0][id] = !state.done[0][id];

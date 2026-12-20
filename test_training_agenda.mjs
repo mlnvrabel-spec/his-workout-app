@@ -435,7 +435,7 @@ try {
     await add.commitChange(directEdit);
     assert.equal(commitCount, 3, 'A calendar edit commits directly from its existing action');
     assert.equal(closeCount, 2, 'No review dialog replaces the existing edit form');
-    assert.match(announcement, /Push A moved to.*Undo|Undo.*Push A moved to/, 'The saved result describes changed workout dates');
+    assert.match(announcement, /Calendar updated\. Undo is available\.\nPush A moved to /, 'The saved result lists changed workout dates on separate lines');
     // Manual past entries expose correction rather than the protected-session dialog.
     const record = Object.create(TrainingAgenda.prototype);
     const recordForm = new EventTarget(), removeRecord = new EventTarget(), saveRecord = {};

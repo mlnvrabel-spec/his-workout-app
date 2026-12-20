@@ -3,6 +3,7 @@ import { addDays } from '../core/TrainingSchedule.js';
 import { recordedSessions } from '../core/TrainingStats.js';
 import { icon } from './Icons.js';
 import { Modal } from './Modal.js';
+import { showNotice, dismissNotice } from './Notices.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const dayDate = value => new Date(`${value}T12:00:00`);
@@ -129,7 +130,6 @@ export class TrainingAgenda {
             </div>
             ${this.view.planning?.conflict ? '<p class="agenda-plan-context" role="status">Fixed dates prevent the preferred run window.</p>' : ''}
             ${this.view.planning?.scheduleConflict ? `<p class="agenda-plan-context" role="status"><strong>Calendar needs attention.</strong> ${escape(this.view.planning.scheduleConflict)} Saved dates are kept until this conflict is resolved.</p>` : ''}
-            <p class="agenda-notice" role="status" aria-live="polite">${escape(this.notice || '')}</p>
             ${overdue.length ? `<section class="agenda-overdue" aria-label="Earlier unfinished sessions"><h3>Still to account for</h3>${overdue.map(entry => this.entryHTML(entry, true)).join('')}</section>` : ''}
             <div class="agenda-range-actions">
                 <button type="button" class="agenda-range" data-agenda-action="earlier" aria-expanded="${this.daysBefore > 2}" aria-controls="agenda-days">Show earlier days</button>
@@ -252,8 +252,10 @@ export class TrainingAgenda {
             case 'open': this.openWorkout(entry); break;
             case 'undo':
                 button.disabled = true;
-                try { this.announce(await this.engine.undoSchedule() ? 'Last schedule change undone.' : 'This change can no longer be undone. Your recorded training stays unchanged.'); }
-                catch (error) { this.announce(error.message); }
+                try {
+                    if (await this.engine.undoSchedule()) this.announce('Last schedule change undone.');
+                    else this.announce('This change can no longer be undone. Your recorded training stays unchanged.', 'info');
+                } catch (error) { this.announce(error.message, 'error'); }
                 this.render();
                 break;
         }
@@ -265,10 +267,8 @@ export class TrainingAgenda {
 
     scrollBehavior() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
 
-    announce(message) {
-        this.notice = message;
-        const notice = this.element.querySelector('.agenda-notice');
-        if (notice) notice.textContent = message;
+    announce(message, kind) {
+        showNotice(message, this.drag?.active ? 'drag' : kind);
     }
 
     dialogHTML(title, body, footer) {
@@ -385,7 +385,7 @@ export class TrainingAgenda {
 
     preferencesDialog() {
         const prefs = this.view.preferences || { runTargetDays: 7, runLatestDays: 10, gymTargetPerWeek: 3.5 };
-        this.dialogHTML('Plan settings', `<form id="agenda-preferences-form" class="agenda-form"><label>Aim for a 4×4 every (days)<input type="number" name="target" min="2" max="30" step="1" value="${prefs.runTargetDays}" required></label><label>Give 4×4 priority by (days)<input type="number" name="latest" min="2" max="60" step="1" value="${prefs.runLatestDays}" required></label><label>28-day gym target (sessions / week)<input type="number" name="gym" min="0.5" max="7" step="0.5" value="${prefs.gymTargetPerWeek}" required></label><p>The planner limits demanding training to three consecutive days. Gym sessions, 4x4 runs and activities marked demanding count. A 4×4 reserves the following day for recovery. The gym target is a rolling average, with no weekly minimum or catch-up quota. Recorded training and chosen dates stay protected.</p></form>`, '<button type="button" data-agenda-cancel>Close</button><button type="button" data-agenda-recurring>Recurring rest days</button><button type="submit" class="agenda-primary" form="agenda-preferences-form">Save preferences</button>');
+        this.dialogHTML('Plan settings', `<form id="agenda-preferences-form" class="agenda-form"><label>Aim for a 4×4 every (days)<input type="number" name="target" min="2" max="30" step="1" value="${prefs.runTargetDays}" required></label><label>Give 4×4 priority by (days)<input type="number" name="latest" min="2" max="60" step="1" value="${prefs.runLatestDays}" required></label><label>28-day gym target (sessions / week)<input type="number" name="gym" min="0.5" max="7" step="0.5" value="${prefs.gymTargetPerWeek}" required></label><p>Plan up to three demanding days in a row, including gym sessions and 4×4 runs. A 4×4 reserves the next day for recovery. The gym target is a rolling average. Recorded and fixed dates stay protected.</p></form>`, '<button type="button" data-agenda-recurring>Recurring rest days</button><button type="submit" class="agenda-primary" form="agenda-preferences-form">Save preferences</button>');
         this.dialog.querySelector('[data-agenda-recurring]').addEventListener('click', () => this.officeDialog());
         this.bindPlanSettings(values => ({ type:'preferences', preferences:{
             runTargetDays:Number(values.target.value), runLatestDays:Number(values.latest.value), gymTargetPerWeek:Number(values.gym.value)
@@ -443,9 +443,12 @@ export class TrainingAgenda {
             if (intent.type === 'move') triggerHaptic('light');
             if (!this.dialog.hidden) this.closeDialog();
             const moves = (proposal.changes || []).filter(change => change.kind === 'gym' && change.action === 'moved');
-            const changedDates = moves.slice(0, 3).map(change => `${change.title} moved to ${dateLabel(change.to)}`).join('; ');
+            const changedDates = moves.slice(0, 3).map(change => `${change.title} moved to ${dateLabel(change.to)}`);
+            if (moves.length > 3) changedDates.push(`+${moves.length - 3} more workout dates changed`);
             const warnings = proposal.warnings || [];
-            this.announce(`${message}${changedDates ? ` ${changedDates}${moves.length > 3 ? `; ${moves.length - 3} more workout dates changed` : ''}.` : ''}${warnings.length ? ` ${warnings[0]}${warnings.length > 1 ? ` ${warnings.length - 1} more notices.` : ''}` : ''}`);
+            if (warnings.length) changedDates.push(warnings[0]);
+            if (warnings.length > 1) changedDates.push(`${warnings.length - 1} more notices.`);
+            this.announce([message, ...changedDates].join('\n'));
             this.render();
         } catch (error) {
             if (button) button.disabled = false;
@@ -457,7 +460,7 @@ export class TrainingAgenda {
                 return;
             }
             if (errorMessage && !this.dialog.hidden) errorMessage.textContent = error.message;
-            else this.announce(error.message);
+            else this.announce(error.message, 'error');
         }
     }
 
@@ -623,8 +626,8 @@ export class TrainingAgenda {
             this.suppressClick = true;
             setTimeout(() => { this.suppressClick = false; }, 400);
             const entry = this.view.entries.find(item => item.id === drag.id);
-            if (!entry || !date || date === entry.date) { this.announce('Move cancelled. The schedule is unchanged.'); return; }
-            if (error) { this.announce(error); return; }
+            if (!entry || !date || date === entry.date) { this.announce('Move cancelled. The schedule is unchanged.', 'info'); return; }
+            if (error) { this.announce(error, 'info'); return; }
             if (['run', 'activity'].includes(entry.kind) && date < this.view.today) this.moveDialog(entry, date);
             else this.commitChange({ type: 'move', id: entry.id, date }, drag.preview);
         });
@@ -669,6 +672,7 @@ export class TrainingAgenda {
         cancelAnimationFrame(this.dragFrame);
         const drag = this.drag;
         this.drag = null;
+        if (drag?.active) dismissNotice('drag');
         this.dropDate = null;
         this.dropError = null;
         if (drag?.card.hasPointerCapture?.(drag.pointer)) drag.card.releasePointerCapture(drag.pointer);
