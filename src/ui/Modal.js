@@ -1,4 +1,11 @@
-// Only the handle strip owns the gesture. Scrolling and form controls stay native.
+// A pull must start at the top of every scroll container up to the sheet.
+function atTop(target, sheet) {
+    for (let node = target; node && node !== sheet; node = node.parentElement) {
+        if (node.scrollTop > 0) return false;
+    }
+    return sheet.scrollTop <= 0;
+}
+
 export function bindSheetDismiss(element, close) {
     let drag, frame;
     function reset() {
@@ -36,16 +43,17 @@ export function bindSheetDismiss(element, close) {
     }
     element.addEventListener('touchstart', event => {
         if (event.touches.length !== 1) return reset();
-        if (event.target.closest('button,input,select,textarea,a,summary,[contenteditable]')) return;
         const sheet = event.target.closest('.exercise-sheet,.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel,.auth-card');
-        if (!sheet || sheet.scrollTop > 0 || !matchMedia('(max-width:760px)').matches) return;
+        if (!sheet || !matchMedia('(max-width:760px)').matches || !atTop(event.target,sheet)) return;
+        if (event.target.closest('input[type="range"],textarea,[contenteditable]')) return;
         const {clientX:x, clientY:y} = event.touches[0];
         const rect = sheet.getBoundingClientRect();
-        if (x < rect.left || x > rect.right || y < rect.top || y > rect.top + 48) return;
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.top + rect.height) return;
+        const handle = y <= rect.top + 48 && !event.target.closest('button,input,select,a,summary');
         const offset = drag?.y || 0;
         if (drag) cancelAnimationFrame(frame);
         const backdrop = sheet.id === 'settings-panel' ? document.getElementById('settings-backdrop') : element;
-        drag = {sheet, backdrop, x, start:y, offset, y:offset, height:rect.height,
+        drag = {sheet, backdrop, handle, x, start:y, offset, y:offset, height:rect.height,
             lastY:y, lastTime:event.timeStamp, velocity:0, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
     }, {passive:true});
     element.addEventListener('touchmove', event => {
@@ -53,7 +61,11 @@ export function bindSheetDismiss(element, close) {
         if (event.touches.length !== 1 || !event.cancelable) return reset();
         const {clientX:x, clientY:y} = event.touches[0];
         const delta = y - drag.start;
-        if (!drag.active && Math.abs(x - drag.x) > Math.abs(delta)) return reset();
+        if (!drag.active) {
+            const dx = Math.abs(x - drag.x);
+            if (Math.max(dx, Math.abs(delta)) < 4) return;
+            if (!atTop(event.target,drag.sheet) || dx >= Math.abs(delta) || (!drag.handle && delta < 0)) return reset();
+        }
         event.preventDefault();
         drag.active = true;
         const elapsed = event.timeStamp - drag.lastTime;

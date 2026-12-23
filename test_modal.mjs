@@ -61,13 +61,13 @@ assert.equal(nextElement.hidden, true);
 console.log('Dialogs: Back, Forward, close, focus, inert background and rapid replacement OK');
 
 // Run actual sheet handlers with a deterministic clock and synthetic touches.
-let frame, reduced = false, dismissed = 0, onControl = false;
+let frame, reduced = false, dismissed = 0, onSlider = false;
 globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
 globalThis.cancelAnimationFrame = () => { frame = null; };
 globalThis.matchMedia = query => ({ matches: query.includes('max-width') || reduced });
 const sheet = Object.assign(new EventTarget(), {
     isConnected: true, scrollTop: 0,
-    closest: selector => selector.startsWith('button') ? (onControl ? sheet : null) : sheet,
+    closest: selector => selector.startsWith('.') ? sheet : selector.includes('[type="range"]') && onSlider ? sheet : null,
     getBoundingClientRect: () => ({ top:100, left:0, right:390, height:400 }),
     style: { setProperty(key,value){this[key]=value;}, removeProperty(key){delete this[key];} }
 });
@@ -103,10 +103,14 @@ assert.equal(sheet.style.translate,'');
 sheet.scrollTop=20;
 touch('start',120,0); assert.equal(touch('move',240,40),false);
 sheet.scrollTop=0;
-onControl=true;
+onSlider=true;
 touch('start',120,0); assert.equal(touch('move',240,40),false);
-onControl=false;
-touch('start',220,0); assert.equal(touch('move',340,40),false);
+onSlider=false;
+touch('start',220,0); assert.equal(touch('move',150,40),false,'Upward content scrolling stays native');
+touch('start',220,0); assert.equal(touch('move',240,40,215),false,'Horizontal motion stays native');
+sheet.scrollTop=30;
+touch('start',220,0); sheet.scrollTop=0;
+assert.equal(touch('move',340,40),false,'Returning to the top does not dismiss in the same gesture');
 touch('start',120,0); assert.equal(touch('move',122,40,205),false);
 assert.equal(dismissed,1);
 reduced=true;
@@ -115,4 +119,24 @@ assert.equal(sheet.style.translate,'');
 touch('end',260,410);
 assert.equal(dismissed,2);
 assert.equal(frame,null);
+touch('start',260,0);
+assert.equal(touch('move',262,10),false,'Small tap movement stays native');
+assert.ok(touch('move',380,240),'Pull from the middle at the top');
+touch('end',380,250);
+assert.equal(dismissed,3);
+const body = Object.assign(new EventTarget(),{scrollTop:30,parentElement:sheet,closest:sheet.closest,style:sheet.style});
+const nested = bindSheetDismiss(body,()=>dismissed++);
+function pullBody() {
+    for (const [type,y] of [['start',240],['move',380],['end',380]]) {
+        const event = new Event('touch'+type,{cancelable:true});
+        event.touches = event.changedTouches = [{clientX:160,clientY:y}];
+        body.dispatchEvent(event);
+    }
+}
+pullBody();
+assert.equal(dismissed,3,'Nested Preferences body can still scroll back');
+body.scrollTop=0;
+pullBody();
+assert.equal(dismissed,4,'Nested content can dismiss at its top');
+nested();
 console.log('Sheets: tracking, resistance, flick, cancellation, scroll boundaries and reduced motion OK');
