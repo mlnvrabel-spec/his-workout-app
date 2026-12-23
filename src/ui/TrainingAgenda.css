@@ -578,21 +578,50 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .exercise-sheet .set-form :is(.set-phase,.save-set-btn,.set-adjust,.set-feedback){grid-column:1/-1}
 .exercise-sheet .save-set-btn{min-height:48px}
 .exercise-sheet .set-form{align-items:start}
-.exercise-sheet .set-adjust{grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:4px}
+.exercise-sheet .set-adjust{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
 .exercise-sheet .set-adjust button{font-size:12px;padding:0 2px}
 .exercise-sheet .set-adjust select{margin:0;padding:0 2px}
-@media(max-width:350px){.exercise-sheet .set-adjust{grid-template-columns:repeat(2,1fr) auto}.set-adjust label{grid-column:3;grid-row:1/3;align-self:center}}
+.effort-choices,.restore-draft:not([hidden]){grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.effort-choices{color:var(--text2);font:500 13px var(--font);justify-content:space-between}
+.effort-choices :is(select,button),.restore-draft button,.draft-context [data-use-match]{
+    border:0;background:var(--surface2);color:var(--text1);min-height:44px;min-width:44px;padding:4px;
+    cursor:pointer;font:500 14px var(--font);border-radius:10px;font-variant-numeric:tabular-nums
+}
+.effort-choices select{font-size:16px;max-width:76px}
+.effort-choices [aria-pressed=true]{background:var(--accent-dim);color:var(--split-ink);box-shadow:inset 0 0 0 1px var(--split-ink)}
+.effort-choices button:disabled{background:transparent;color:var(--text2);cursor:default}
+.restore-draft [data-restore-draft]{flex:1;background:var(--accent-dim);color:var(--split-ink)}
+.draft-context [data-use-match]{padding-inline:12px;margin:6px 0}
 .draft-context{grid-column:1/-1;color:var(--text2);font:400 13px/1.45 var(--font)}
 .draft-context .match-result{color:var(--split-ink);font-weight:550;font-variant-numeric:tabular-nums;text-wrap:balance}
 .draft-context .progression-cue{margin:0}
 .pair-hint:not(:empty){display:block;font:500 12px/1.4 var(--font);color:var(--split-ink);margin-top:4px}
 .set-editor-fields{align-items:start}
-.logged-sets strong{text-align:right;overflow-wrap:anywhere}
+.logged-sets li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:8px;line-height:1.45;min-height:44px}
+.logged-sets li:has(.edit-set-btn){grid-template-columns:minmax(0,1fr) minmax(0,1.55fr) 44px}
+.logged-sets li:only-child:not(:has(strong)){display:block}
+.logged-sets li span{overflow-wrap:anywhere}
+.logged-sets li small{display:block;font:inherit}
+.logged-sets strong{text-align:right;overflow-wrap:anywhere;white-space:normal;text-wrap:balance}
+.history-list .logged-sets{margin:0 0 16px}
+.history-list .logged-sets li{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr)}
+.logged-sets .edit-set-btn{width:44px;text-align:center}
+.set-editor-effort:empty{display:none}
+@media(max-height:560px){
+    .set-editor-form .set-editor-context{margin:4px 0 10px}
+    .set-editor-form .set-phase{gap:6px;margin-top:8px}
+    .set-editor-form .set-phase:last-of-type select{flex-basis:0}
+    .set-editor-form .set-editor-actions{margin-top:12px}
+    .set-editor-form .set-editor-error:empty{display:none}
+}
 .prior-sets button{overflow-wrap:anywhere}
 .set-target{grid-column:1/-1}
 .set-target p{color:var(--split-ink);font:500 14px/1.5 var(--font)}
-.set-target .sheet-complete{margin-top:8px;min-height:48px;background:var(--text1);color:var(--bg);font-size:14px}
-.card-wrapper:not(.done) .set-target:not([hidden]) + .save-set-btn{background:var(--surface);color:var(--text1)}
+.set-target :is(.sheet-complete,.next-lift){width:100%;margin-top:8px;min-height:48px;padding:10px 12px;border:0;border-radius:24px;background:var(--text1);color:var(--bg);font:500 14px var(--font);cursor:pointer}
+.card-wrapper:not(.done) .next-lift{display:none}
+.set-target:not([hidden]) + .save-set-btn{background:var(--surface2);color:var(--text1)}
+.workout-actions .leave-session{min-height:56px;padding:10px 12px;color:var(--split-ink);border:0;border-radius:var(--radius-sm);cursor:pointer;background:var(--accent-dim);font:550 16px var(--font)}
+.leave-session .action-consequence{display:block;margin-top:4px;color:var(--text2)}
 .details-inner:has(.set-target:not([hidden])) > .sheet-complete{display:none}
 @media(prefers-reduced-motion:no-preference){
  .exercise-sheet[open]:not(.restored){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
@@ -629,6 +658,9 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .ov-progress{width:38px;height:38px;flex:none;fill:none;stroke-width:3;stroke:var(--border2);transform:rotate(-90deg)}
 .ov-progress circle+circle{stroke:var(--split-ink)}
 #overview .ov-volume>button{display:grid;place-items:center}
+#overview :is(.ov-volume,.ov-run) small{white-space:pre-line}
+#overview .ov-track button{flex-wrap:wrap}
+#overview .ov-track strong{white-space:nowrap;font-size:26px}
 @media(max-width:355px){#overview .ov-progress{display:none}}
 
 /* Keep Today distinct from the date selected for an edit. */
@@ -708,3 +740,19 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 
 #overview .ov-recovery{margin:-4px 12px 0;color:var(--text2);font:400 14px/1.45 var(--font)}
 #overview .ov-unit{font:500 13px var(--font);color:var(--text2)}
+
+.fit-export, .fit-panel input {
+    background: var(--surface2); color: var(--text1); font: inherit;
+    border: 0; border-radius: 12px; min-height: 44px;
+}
+.fit-export { font-size: 15px; cursor: pointer; }
+.fit-panel fieldset { border: 0; padding: 0; margin: 22px 0; min-width: 0; }
+.fit-panel legend { font-weight: 600; margin-bottom: 8px; }
+.fit-panel fieldset div {
+    display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px;
+    align-items: center; padding: 4px 0; font-size: 14px;
+}
+.fit-panel label, .fit-panel small { display: block; color: var(--text2); font-size: 12px; }
+.fit-panel input { display: block; font-size: 16px; width: 100%; padding: 8px; margin-top: 3px; }
+.fit-panel footer { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg); }
+.fit-panel footer button { width: 100%; cursor: pointer; }

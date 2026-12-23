@@ -4,6 +4,7 @@ import { dateKey } from './TrainingSchedule.js';
  * @typedef {Object} WorkoutSet
  * @property {number} set_number - The sequential set number.
  * @property {number} weight_kg - Load stored and displayed in kilograms.
+ * @property {"added"} [load_kind] - External weight only. Older pull-up weights have no known basis.
  * @property {number} reps - Reps completed.
  * @property {number|null} rpe - Actual effort, or null when unreported.
  * @property {"reported"|"unreported"|"unknown"} [rpe_source] - Missing legacy provenance is unknown.

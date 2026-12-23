@@ -466,6 +466,7 @@
     },
     "NEUTRAL_PULLUP": {
       "name": "Weighted Pull-Up",
+      "addedLoad": true,
       "technique": [
         "Use a neutral grip and start by depressing the shoulders.",
         "Drive the elbows down toward the hips.",

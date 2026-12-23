@@ -47,6 +47,7 @@ class WorkoutSet(BaseModel):
     set_type: Literal["warmup", "ramp", "work"] | None = None
     set_number: int
     weight_kg: float
+    load_kind: Literal["added"] | None = None
     reps: int
     rpe: float | None = Field(default=None, ge=0, le=10)
     rpe_source: Literal["reported", "unreported", "unknown"] = "unknown"

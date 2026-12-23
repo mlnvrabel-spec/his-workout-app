@@ -1,6 +1,6 @@
 import { triggerHaptic } from './Haptics.js';
 import { Modal } from './Modal.js';
-import { effortLabel, setTypes, typeOfSet, phaseLabel, pairHint } from '../core/SetRecord.js';
+import { actualRir, setTypes, typeOfSet, phaseLabel, pairHint, knownLoad } from '../core/SetRecord.js';
 
 export class SetEditor {
     constructor(engine, feedback) {
@@ -16,6 +16,10 @@ export class SetEditor {
                 <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="1000" step="1" required></label>
             </div>
             <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
+            <label class="set-phase">Actual RIR<select name="rir">
+                <option value="keep" hidden></option><option value="">Unreported</option>
+                ${[0,1,2,3,4,5].map(n => `<option>${n}</option>`).join('')}
+            </select></label>
             <p class="set-editor-effort"></p>
             <p class="set-editor-error" role="alert"></p>
             <div class="set-editor-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Save changes</button></div>
@@ -32,9 +36,11 @@ export class SetEditor {
             const button = this.form.querySelector('[type="submit"]');
             button.disabled = true;
             this.panel.querySelector('.set-editor-error').textContent = '';
-            const { exerciseId, original, sessionId } = this.edit;
+            const { exerciseId, original, sessionId, effort } = this.edit;
+            const value = this.form.elements.rir.value;
+            const rir = value === effort || value === 'keep' ? undefined : value === '' ? null : Number(value);
             const saved = await this.engine.editSet(exerciseId, original.set_number,
-                Number(this.form.elements.weight.value), Number(this.form.elements.reps.value), original, sessionId, this.form.elements.phase.value);
+                Number(this.form.elements.weight.value), Number(this.form.elements.reps.value), original, sessionId, this.form.elements.phase.value, rir);
             this.saving = false;
             button.disabled = false;
             if (saved) {
@@ -54,14 +60,27 @@ export class SetEditor {
         this.edit = { exerciseId, original: structuredClone(original), sessionId: this.engine.currentSession.session_id };
         const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === exerciseId);
         this.panel.querySelector('.set-editor-context').textContent = `${exercise?.name || 'Exercise'} · ${phaseLabel(sets,sets.indexOf(original))}`;
-        this.panel.querySelector('.set-editor-effort').textContent = effortLabel(original);
+        const rir = this.form.elements.rir;
+        const reported = original.rpe_source === 'reported' && Number.isInteger(original.rpe) && original.rpe >= 5 && original.rpe <= 10;
+        const preserve = Number.isFinite(original.rpe) && !reported;
+        rir.options[0].hidden = !preserve;
+        rir.options[0].textContent = preserve ? `Keep ${actualRir(original)}` : 'Keep recorded effort';
+        rir.value = this.edit.effort = preserve ? 'keep' : reported ? String(10-original.rpe) : '';
+        const day = this.engine.state.day;
+        const slot = this.engine.protocolData[day].exercises.indexOf(exercise);
+        const id = `ex-${day}-${slot}`;
+        const legacy = Object.hasOwn(this.engine.state.done[day] || {},id) && !this.engine.state.checkSources?.[day]?.[id];
+        this.panel.querySelector('.set-editor-effort').textContent = legacy
+            ? 'Earlier checklist kept as saved. Use the exercise checkbox to change it.' : '';
         this.panel.querySelector('.set-editor-error').textContent = '';
         this.form.elements.weight.value = original.weight_kg;
-        const paired = this.engine.exerciseLibrary[exerciseId]?.paired;
-        this.form.querySelector('.weight-label').textContent = paired ? 'Pair · kg' : 'Load · kg';
+        const entry = this.engine.exerciseLibrary[exerciseId];
+        const unknown = !knownLoad(original,entry);
+        this.form.querySelector('.weight-label').textContent = unknown ? 'Recorded kg' : entry?.addedLoad ? 'Added kg' : entry?.paired ? 'Pair · kg' : 'Load · kg';
         const weight = this.form.elements.weight;
         weight.oninput = () => {
-            this.form.querySelector('.pair-hint').textContent = paired ? pairHint(weight.value) : '';
+            this.form.querySelector('.pair-hint').textContent = unknown ? 'Old load basis unknown' :
+                entry?.addedLoad ? '0 = bodyweight' : entry?.paired ? pairHint(weight.value) : '';
         };
         weight.oninput();
         this.form.elements.reps.value = original.reps;

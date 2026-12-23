@@ -1,7 +1,7 @@
 import { bindSheetDismiss } from './Modal.js';
 import { moveDestination } from './ExerciseReorder.js';
 import { icon } from './Icons.js';
-import { nextSet, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking } from '../core/SetRecord.js';
+import { setReference, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking, actualRir, knownLoad } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // A second tap can land on Complete when it replaces the previous save action.
@@ -17,6 +17,13 @@ export function matchText(engine, previous, match, paired) {
     return ['Last time', split, when, setResult(match,paired)].filter(Boolean).join(' · ');
 }
 
+export function guidanceFor(exercise, reference, today) {
+    if (reference.type !== 'work') return 'Preparation set · excluded from working volume.';
+    if (reference.otherSplit) return 'Different split · use this result as a reference only.';
+    if (!reference.samePlan) return 'The prescription changed. Use the previous result as a reference only.';
+    return setGuidance(exercise, reference.progression, today.filter(isWorking));
+}
+
 export function setGuidance(exercise, previous, sets) {
     const target = String(exercise.rir).match(/\d+/g)?.map(Number);
     const range = String(exercise.reps).match(/\d+/g)?.map(Number);
@@ -30,17 +37,29 @@ export function setGuidance(exercise, previous, sets) {
         const when = short === current ? 'This set' : 'Last time';
         const advice = short === current && sets.length >= exercise.sets
             ? 'Consider a lighter load next session.' : 'Consider a lighter load today.';
-        return `${when} · ${short.reps} reps at ${short.weight_kg} kg, below ${exercise.reps}. ${advice}`;
+        return `${when} · ${short.reps} reps at ${short.weight_kg} kg${short.load_kind === 'added' ? ' added' : ''}, below ${exercise.reps}. ${advice}`;
     }
     if (sets.length >= exercise.sets || !last) return baseline;
     const atTarget = set => set.rpe_source === 'reported' && Number.isFinite(set.rpe) && 10 - set.rpe >= target[0];
     const prior = previous[sets.length - 1];
     if (current && (current.weight_kg !== prior?.weight_kg || current.reps < prior?.reps
         || (current.rpe_source === 'reported' && !atTarget(current)))) return baseline;
-    if (!current && previous.length === exercise.sets && previous.every(s => s.reps >= top)) {
-        if (previous.every(atTarget)) return 'All working sets reached the top with enough reps in reserve. If ready, try the smallest load increase.';
-        if (previous.every(s => atTarget(s) || s.rpe_source === 'unreported')) {
-            return `All working sets reached ${top}. Only try the smallest load increase if you kept ${exercise.rir} RIR.`;
+    if (!current && previous.length >= exercise.sets) {
+        const prescribed = previous.slice(0,exercise.sets);
+        const load = prescribed.at(-1).weight_kg;
+        const steady = prescribed.every((s,i) => s.weight_kg === load || (i === 0 && s.weight_kg < load));
+        const reps = prescribed.map(s => s.reps).join(' · ');
+        const missed = prescribed.findIndex(s => s.reps < top);
+        if (missed < 0 && steady) {
+            if (prescribed.every(atTarget)) return `${reps} reps with enough RIR. If ready, try the smallest load increase.`;
+            if (prescribed.every(s => atTarget(s) || s.rpe_source === 'unreported')) {
+                return `${reps} reps. Only try the smallest load increase if you kept ${exercise.rir} RIR.`;
+            }
+            return `${reps} reps. Check effort against ${exercise.rir} RIR before going heavier.`;
+        }
+        if (missed > 0) {
+            const gap = top - prescribed[missed].reps;
+            return `${reps} reps · set ${missed+1} was ${gap} ${gap === 1 ? 'rep' : 'reps'} short of ${top}. Keep ${exercise.rir} RIR.`;
         }
     }
     if (last.reps < top && (atTarget(last) || last.rpe_source === 'unreported')) {
@@ -48,6 +67,21 @@ export function setGuidance(exercise, previous, sets) {
         return `${why}Try ${last.reps + 1} reps if you can keep ${exercise.rir} RIR.`;
     }
     return `Aim for ${exercise.reps} reps at ${exercise.rir} RIR. Adjust the load to how you feel today.`;
+}
+
+export function nextLiftText(engine, slot) {
+    const workout = engine.protocolData?.[engine.state?.day];
+    return workout?.exercises[slot] ? `Next · ${workout.exercises[slot].name}` : `Review ${workout?.title || 'workout'}`;
+}
+
+function stepSetting(engine, id) {
+    const value = engine.storage?.getLightState?.('hv3_step_' + id);
+    return Number.isInteger(value * 4) && value >= 0.25 && value <= 100 ? value : null;
+}
+
+function loadButtons(paired, custom) {
+    const step = custom ? custom * (paired ? 2 : 1) : paired ? 2 : 2.5;
+    return [-1,1].map(sign => `<button type="button" data-load="${sign*step}">${sign<0?'−':'+'}${paired && custom ? custom+' each' : step+' kg'}</button>`).join('');
 }
 
 export class ExerciseCards {
@@ -62,11 +96,12 @@ export class ExerciseCards {
 
         const order = this.engine?.getExerciseOrder?.(day) || workout.exercises.map((_, index) => index);
         const next = this.engine.resumeSlot(day);
+        const nextAction = nextLiftText(this.engine,next);
         order.forEach((index, position) => {
             const exercise = workout.exercises[index];
             const id = `ex-${day}-${index}`;
             const isDone = doneIds.includes(id);
-            const cardWrap = this.createCard(day, workout, exercise, index, id, isDone, expandedCardId === id);
+            const cardWrap = this.createCard(day, workout, exercise, index, id, isDone, expandedCardId === id, nextAction);
             cardWrap.classList.toggle('is-next', index === next);
             if (!this.cards) return;
             (cardWrap.querySelector('.ex-number') || cardWrap.querySelector('.ex-num')).textContent = position + 1;
@@ -78,12 +113,13 @@ export class ExerciseCards {
         this.renderFinishButton(this.engine?.getCompletionSummary?.(day));
     }
 
-    createCard(day, workout, exercise, index, id, isDone, isExpanded) {
+    createCard(day, workout, exercise, index, id, isDone, isExpanded, nextAction) {
         const finished = this.engine?.isDaySealed?.(day);
         const skipped = finished ? this.engine?.getDaySummary?.(day)?.skippedSlots?.includes(index) : this.engine?.isSkipped?.(day,index);
         const noteKey = 'hv3_setup_' + exercise._exerciseId;
         const note = this.engine?.storage?.getLightState?.(noteKey);
         const setup = typeof note === 'string' ? note.slice(0,100) : '';
+        const paired = this.engine?.exerciseLibrary?.[exercise._exerciseId]?.paired;
         const originalExerciseId = this.engine?.rawWorkouts?.[day]?.exercises?.[index]?.id;
         const isCustom = originalExerciseId && exercise._exerciseId !== originalExerciseId;
         const setPrescription = typeof exercise.sets === 'string'
@@ -137,7 +173,7 @@ export class ExerciseCards {
                     <p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>
                     <p class="setup-pin" ${setup ? '' : 'hidden'}>${escapeHTML(setup)}</p>
                     <div class="rest-clock" hidden><span role="timer"></span><button type="button" data-dismiss-rest>Dismiss</button></div>
-                    ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished, alternatives)}
+                    ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished, alternatives, nextAction)}
                     <details class="technique-disclosure"><summary>Technique & guidance</summary><div class="technique-content">
                     <button class="lift-action" type="button" data-ask-lift>Ask about this exercise</button>
                     <form class="setup-form">
@@ -147,6 +183,12 @@ export class ExerciseCards {
                         <small>Only on this device. Excluded from backups, Coach and Garmin.</small>
                         <small role="status"></small>
                     </form>
+                    ${finished || skipped ? '' : `<form class="setup-form step-form">
+                        <label>Load step · kg${paired ? ' each' : ''}<input name="increment" type="number" inputmode="decimal" min="0.25" max="100" step="0.25" placeholder="${paired ? 1 : 2.5}" value="${stepSetting(this.engine,exercise._exerciseId) ?? ''}"></label>
+                        <button class="lift-action" type="submit">Save step</button>
+                        <small>Only for this exercise on this device. Leave blank for ${paired ? '1 kg each' : '2.5 kg'}.</small>
+                        <small role="status"></small>
+                    </form>`}
                     ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
                     ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
                     ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
@@ -229,6 +271,20 @@ export class ExerciseCards {
         };
         noteForm.onsubmit = event => { event.preventDefault(); saveNote(noteForm.elements.setup.value.trim()); };
         clear.onclick = () => saveNote('');
+        const stepForm = sheet.querySelector('.step-form');
+        if (stepForm) stepForm.onsubmit = event => {
+            event.preventDefault();
+            const value = stepForm.elements.increment.valueAsNumber || null;
+            const status = stepForm.querySelector('[role=status]');
+            if (!this.engine.storage.setLightState('hv3_step_' + exercise._exerciseId, value)) {
+                status.textContent = 'Could not save this step. Try again.';
+                return;
+            }
+            const adjust = sheet.querySelector('.set-adjust');
+            adjust.querySelectorAll('[data-load]').forEach(button => button.remove());
+            adjust.insertAdjacentHTML('afterbegin',loadButtons(this.engine.exerciseLibrary[exercise._exerciseId].paired,value));
+            status.textContent = value ? 'Step saved. Logged weights stay the same.' : 'Default step restored.';
+        };
         sheet.querySelector('[data-ask-lift]').onclick = () => {
             onToggleCard(cardWrap);
             window.dispatchEvent(new CustomEvent('coach:exercise', {detail:exercise._exerciseId}));
@@ -270,16 +326,20 @@ export class ExerciseCards {
     }
 
     logRow(exercise, set, finished, label) {
-        return `<li><span>${label}${set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10 - set.rpe} RIR` : ''}</span><strong>${escapeHTML(setResult(set,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired))}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} ${label}">Edit</button>`}</li>`;
+        const entry = this.engine.exerciseLibrary?.[exercise._exerciseId];
+        const effort = actualRir(set);
+        return `<li><span>${label}${effort ? `<small>${escapeHTML(effort)}</small>` : ''}</span><strong>${escapeHTML(setResult(set,entry?.paired,entry?.addedLoad))}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} ${label}">Edit</button>`}</li>`;
     }
 
     workingHistory(exercise) {
         const id = exercise._exerciseId;
         const history = (this.engine?.exerciseHistory?.(id) || [])
-            .filter(log => log.day_id === this.engine.currentSession.day_id && log.sets.some(isWorking))
+            .filter(log => log.day_id === this.engine.currentSession.day_id && log.sets.some(isWorking)
+                && log.sets.every(set => knownLoad(set,this.engine.exerciseLibrary?.[id])))
             .slice(0,5).map(log => log.sets.filter(isWorking));
         if (!history.length) return '';
         const current = this.engine.getExerciseLogs(id).filter(isWorking);
+        if (current.some(set => !knownLoad(set,this.engine.exerciseLibrary?.[id]))) return '';
         if (current.length) history.unshift(current);
         if (history.length<2) return '';
         const result = set => setResult(set,this.engine.exerciseLibrary?.[id]?.paired)
@@ -301,14 +361,16 @@ export class ExerciseCards {
         return `<details class="lift-history"><summary>${escapeHTML(title)}</summary>${rows.join('')}</details>`;
     }
 
-    renderLogForm(exercise, finished, alternatives = this.engine?.getSwapOptions?.(exercise._exerciseId) || []) {
+    renderLogForm(exercise, finished, alternatives = this.engine?.getSwapOptions?.(exercise._exerciseId) || [], nextAction = nextLiftText(this.engine,this.engine.resumeSlot?.())) {
         const sets = this.engine?.getExerciseLogs?.(exercise._exerciseId) || [];
-        const previous = this.engine?.getPreviousLog?.(exercise._exerciseId, true);
+        const reference = setReference(this.engine,exercise._exerciseId,sets);
+        const { previous, source, type, match, draft: last } = reference;
         const split = this.engine?.protocolData?.find(day => day.id === previous?.day_id)?.title;
         const recent = previous?.sets || [];
         const dumbbells = this.engine?.exerciseLibrary?.[exercise._exerciseId]?.paired ?? /\b(?:DB|dumbbell)\b/i.test(exercise.name);
         const trends = this.workingHistory(exercise);
-        const { type, match, draft: last } = nextSet(recent, sets);
+        const entry = this.engine.exerciseLibrary?.[exercise._exerciseId];
+        const added = entry?.addedLoad;
         const progress = setProgress(sets, exercise.sets, type);
         const logRows = sets.map((set,i) => this.logRow(exercise, set, finished, phaseLabel(sets,i))).join('');
         const prior = previous?.sets.at(-1);
@@ -317,26 +379,35 @@ export class ExerciseCards {
             ? new Date(prior.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
         return `<section class="set-logging" aria-label="${escapeHTML(exercise.name)} set log">
             ${finished ? '' : `<form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" novalidate>
+                <div class="restore-draft" hidden><button type="button" data-restore-draft></button><button type="button" data-drop-draft>Discard</button></div>
                 <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}" ${key === type ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
                 <div class="draft-context">
-                    <p class="match-result">${escapeHTML(matchText(this.engine,previous,match,dumbbells))}</p>
-                    <p class="progression-cue">${escapeHTML(type === 'work' ? setGuidance(exercise, recent.filter(isWorking), sets.filter(isWorking)) : 'Preparation set · excluded from working volume.')}</p>
+                    <p class="match-result">${escapeHTML(matchText(this.engine,source,match,dumbbells))}</p>
+                    <button type="button" data-use-match ${match && source !== previous ? '' : 'hidden'}>Use matching set</button>
+                    <p class="progression-cue">${escapeHTML(guidanceFor(exercise,reference,sets))}</p>
                 </div>
-                <label>${dumbbells ? 'Pair · kg' : 'Load · kg'}<input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${dumbbells ? 'combined pair' : 'load'} in kilograms">${dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}</label>
+                <label>${added ? 'Added kg' : dumbbells ? 'Pair · kg' : 'Load · kg'}<input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">${added ? '<small class="pair-hint added-hint">0 = bodyweight</small>' : dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}</label>
                 <label>Reps<input name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} repetitions"></label>
                 <div class="set-target" ${progress.reached ? '' : 'hidden'}>
                     <p>${progress.summary}</p>
+                    <button class="next-lift" type="button" data-next-lift>${escapeHTML(nextAction)}</button>
                     <button class="sheet-complete" type="button">Complete exercise</button>
                 </div>
                 <button type="submit" class="save-set-btn">${progress.action}</button>
                 <div class="set-adjust">
-                    ${[-1,1].map(sign => `<button type="button" data-load="${sign*(dumbbells?2:2.5)}">${sign<0?'−':'+'}${dumbbells?2:2.5} kg</button>`).join('')}
+                    ${loadButtons(dumbbells,stepSetting(this.engine,exercise._exerciseId))}
                     <button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
-                <label>RIR<select name="rir" aria-label="Actual reps in reserve, optional"><option value="">—</option>${[0,1,2,3,4,5].map(n => `<option>${n}</option>`).join('')}</select></label></div>
+                </div>
+                <div class="effort-choices" role="group" aria-label="Actual reps in reserve, optional">
+                    <span>RIR</span>
+                    ${[0,1,2].map(n => `<button type="button" data-rir="${n}" aria-label="${n} RIR" aria-pressed="false">${n}</button>`).join('')}
+                    <select name="rir" aria-label="More RIR values, 3 to 5"><option value="">More</option>${[0,1,2].map(n => `<option hidden value="${n}">More</option>`).join('')}${[3,4,5].map(n => `<option>${n}</option>`).join('')}</select>
+                    <button type="button" data-rir="" aria-label="Clear actual RIR" disabled>Clear</button>
+                </div>
                 <p class="set-feedback" role="status" aria-live="polite"></p>
             </form>`}
             ${prior && !finished ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
-            <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells))}</button></li>`).join('')}</ol></details>` : ''}
+            <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${knownLoad(set,entry) ? '' : 'disabled'} ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells,added))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells,added))}</button></li>`).join('')}</ol></details>` : ''}
             <div class="working-history">${trends}</div>
             <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
             <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
@@ -383,10 +454,15 @@ export class ExerciseCards {
         } else if (sealed) {
             actions.innerHTML = `<button class="finish-btn" id="continue-workout-btn" ${disabled}>Continue ${escapeHTML(activeTitle)}</button>`;
         } else {
-            const remaining = this.engine.protocolData[day].exercises.filter((_,i) =>
-                !this.engine.isSkipped(day,i) && !this.engine.state.done[day]?.[`ex-${day}-${i}`]).length;
+            const { remaining,completed,total,hint,isFinished } = completion;
+            const started = completed || this.engine.logs.some(log => log.session_id === `${this.engine.cycleId}:${day}` && log.sets.length);
             const effect = remaining ? `Marks ${remaining} more exercise${remaining === 1 ? '' : 's'} complete` : 'All unskipped exercises checked';
             actions.innerHTML = `<button class="finish-btn" id="finish-workout-btn" ${allSkipped ? 'disabled' : disabled}>${this.engine?.pending ? 'Saving workout…' : `Finish ${escapeHTML(title)}`}<span class="action-consequence">${allSkipped ? 'Restore an exercise to finish' : effect}</span></button>`;
+            if (started && completed < total) {
+                const leave = isFinished ? `Leave at ${completed} of ${total}` : 'Pause';
+                actions.innerHTML += `<button type="button" class="leave-session" data-leave-session ${disabled}>${leave}<span class="action-consequence">${isFinished ? 'Counts today · keep editing until tomorrow' : 'Keep saved sets and resume this split'}</span></button>`;
+            }
+            if (hint && (started || completion.skipped)) actions.insertAdjacentHTML('afterbegin',`<p class="workout-state-label">${hint}</p>`);
         }
         if (summary) actions.insertAdjacentHTML('afterbegin', `<p class="workout-state-label" role="status">${escapeHTML(this.engine?.getSessionStatus?.(day) || 'Recorded')}</p>`);
         if (!sealed && this.engine?.state.orderUndo?.[day]) actions.innerHTML += '<button type="button" class="undo-order-btn">Undo exercise order</button>';

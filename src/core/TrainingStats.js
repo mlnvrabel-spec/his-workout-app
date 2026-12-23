@@ -97,6 +97,21 @@ export function muscleSummary(snapshot, library, today, days, estimates = true) 
     }));
 }
 
+export function loggingCoverage(snapshot, start, end) {
+    const key = (session,id) => JSON.stringify([session,id]);
+    const work = new Set(snapshot.logs.filter(log => log.sets.some(isWorking))
+        .map(log => key(log.workout_id || log.session_id,log.exercise_id)));
+    const checks = new Set();
+    for (const w of snapshot.workouts) {
+        if (!w.sessionId || w.sessionId < start || w.sessionId > end) continue;
+        (w.exercises || []).forEach((exercise,index) => {
+            if (!w.done?.[w.day]?.[`ex-${w.day}-${index}`] || w.skippedSlots?.includes(index)) return;
+            checks.add(key(w.id || `${w.cycleId}:${w.day}`,exercise._exerciseId));
+        });
+    }
+    return {checked:checks.size, logged:[...checks].filter(id => work.has(id)).length};
+}
+
 // Compare completed exercises independently of logging habits.
 export function checkedByMuscle(snapshot, library, today, days) {
     const start = addDays(today, 1 - days);
@@ -105,7 +120,7 @@ export function checkedByMuscle(snapshot, library, today, days) {
     for (const w of snapshot.workouts) {
         if (!w.sessionId || w.sessionId < previous || w.sessionId > today) continue;
         (w.exercises || []).forEach((exercise, index) => {
-            if (!w.done?.[w.day]?.[`ex-${w.day}-${index}`]) return;
+            if (!w.done?.[w.day]?.[`ex-${w.day}-${index}`] || w.skippedSlots?.includes(index)) return;
             countExercise(counts, library, exercise._exerciseId, w.sessionId >= start ? 'current' : 'prior');
         });
     }

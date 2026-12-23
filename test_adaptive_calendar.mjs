@@ -6,6 +6,31 @@ const context = { today: '2026-11-03', cycleId: 'c1', workout: { cycleId: 'c1', 
     protocolData: ['Push A', 'Pull A', 'Push B', 'Pull B'].map(title => ({ title })), summaries: [], logs: [] };
 const act = (schedule, intent, ctx = context) => proposeSchedule(schedule, intent, ctx).schedule;
 const initial = reconcileSchedule(null, context);
+{
+    const {runContext} = await import('./src/ui/Overview.js');
+    const window = {...context,today:'2026-12-23',activeDay:1,
+        summaries:[{id:'c1:0',cycleId:'c1',day:0,sessionId:'2026-12-23',title:'Push A'}]};
+    const before = reconcileSchedule(null,window);
+    const getGym = plan => plan.entries.filter(e=>e.kind==='gym' && e.status==='planned' &&
+        e.date>='2026-12-24' && e.date<='2026-12-30');
+    for (const [date, count] of [['2026-12-25',3],['2026-12-26',3],['2026-12-27',4]]) {
+        const entry = before.entries.find(e => e.date === date);
+        const preview = proposeSchedule(before,{type:'change',id:entry.id,kind:'run',date},window);
+        const {start,end,before:from,after,deferred,recovery} = preview.runImpact;
+        assert.deepEqual([start,end,from,after],['2026-12-24','2026-12-30',4,count]);
+        assert.equal(getGym(preview.schedule).length,count);
+        assert.equal(deferred?.date,count === 3 ? '2027-01-01' : undefined);
+        assert.equal(recovery,addDays(date,1));
+    }
+    const regular = proposeSchedule(before,{type:'add',kind:'activity',extraRun:true,runOnly:false,date:'2026-12-25'},window);
+    assert.equal(regular.runImpact.recovery,null);
+    assert.deepEqual(getGym(before),getGym(regular.schedule));
+    const planned = {source:'planner',date:'2026-12-27',id:'run'};
+    const view = {entries:[{runId:'run',recovery:true,recurring:true,date:'2026-12-28'}],planning:planningSummary(regular.schedule,window)};
+    assert.match(runContext(view,planned),/Suggested · no recorded 4×4 yet.*\nRecovery overlaps/);
+    view.planning = {lastRunDate:'2026-12-12',dueDate:'2026-12-19',latestDate:'2026-12-22',conflict:true};
+    assert.match(runContext(view,planned),/Last 4×4.*\nTarget .*priority by.*\nPlan falls outside/);
+}
 assert.equal(planningSummary(initial, context).lastRunDate, null);
 assert.equal(planningSummary(initial, context).overdue, false, 'Unknown history must not become overdue');
 const low = act(initial, { type: 'add', kind: 'run', date: '2026-10-31', performed: true });

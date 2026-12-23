@@ -333,6 +333,7 @@ export class WorkoutEngine {
             workout.activeDay = dayIndex;
             // A substitution is a different exercise; don't carry over its check.
             if (workout.done[dayIndex]) delete workout.done[dayIndex][`ex-${dayIndex}-${exerciseSlot}`];
+            delete workout.checkSources?.[dayIndex]?.[`ex-${dayIndex}-${exerciseSlot}`];
             return true;
         });
     }
@@ -659,6 +660,7 @@ export class WorkoutEngine {
         delete workout.sessionSwaps;
         workout.cycleId = cycleId;
         workout.done = {};
+        workout.checkSources = {};
         workout.completedDays = {};
         workout.autoCompletedDays = {};
         workout.orders = {};
@@ -674,6 +676,7 @@ export class WorkoutEngine {
         const draft = workout.nextCycleDraft;
         workout.cycleId = draft?.cycleId || nextScheduleCycleId(workout.schedule, workout.cycleId) || this._newCycleId();
         workout.done = draft?.done || {};
+        workout.checkSources = draft?.checkSources || {};
         workout.swaps = draft?.swaps || workout.swaps || {};
         workout.sessionSwaps = draft?.sessionSwaps || {};
         workout.orders = draft?.orders || {};
@@ -793,6 +796,7 @@ export class WorkoutEngine {
             if (this.isSkipped(day, Number(id.split('-').at(-1)), workout)) return false;
             workout.done[day] ||= {};
             workout.done[day][id] = !workout.done[day][id];
+            ((workout.checkSources ||= {})[day] ||= {})[id] = 'manual';
             workout.activeDay = day;
             return true;
         });
@@ -804,6 +808,7 @@ export class WorkoutEngine {
         return this._commit('readiness_shift', workout => {
             if (workout.cycleId !== cycle || this.isDaySealed(day, workout)) return false;
             workout.done[day] = {};
+            delete workout.checkSources?.[day];
             if (workout.skipped) delete workout.skipped[`${cycle}:${day}`];
             if (workout.orders) delete workout.orders[day];
             if (workout.orderUndo) delete workout.orderUndo[day];
@@ -822,7 +827,7 @@ export class WorkoutEngine {
                 Object.assign(workout, {
                     schedule, cycleId, manualRestartCycleId: cycleId, day: 0, activeDay: 0,
                     sessionSwaps: {},
-                    done: {}, completedDays: {}, autoCompletedDays: {}, orderUndo: {},
+                    done: {}, checkSources: {}, completedDays: {}, autoCompletedDays: {}, orderUndo: {},
                     lastCompletedSummaryId: null, workoutDate: this.storage.getDateKey()
                 });
                 delete workout.nextCycleDraft;
@@ -838,7 +843,17 @@ export class WorkoutEngine {
     getCompletionSummary(day = this.state.day) {
         const total = this.protocolData?.[day]?.exercises.length || 0;
         const completed = Array.from({length:total}, (_,i) => this.state.done[day]?.[`ex-${day}-${i}`]).filter(Boolean).length;
-        return { total, completed, required: Math.ceil(total / 2), eligible: total > 0, isFinished: this.isDayCompleted(day) };
+        const sealed = this.isDaySealed(day);
+        const skipped = sealed ? this.getDaySummary(day)?.skippedSlots?.length || 0 :
+            (this.protocolData?.[day]?.exercises || []).filter((_,slot) => this.isSkipped(day,slot)).length;
+        const required = Math.ceil(total / 2);
+        const remaining = total - skipped - completed;
+        const label = `${completed} of ${total} checked` + (skipped ? ` · ${skipped} skipped` : '');
+        const needed = required - completed;
+        const hint = sealed || needed <= 0 ? '' : needed > remaining
+            ? 'Restore a skipped exercise to keep going'
+            : `${needed} more check${needed === 1 ? '' : 's'} to count`;
+        return { total, completed, skipped, remaining, label, hint, required, eligible: total > 0, isFinished: this.isDayCompleted(day) };
     }
 
     isDayCompleted(day = this.state.day) { return Boolean(this.state.completedDays?.[day]); }
@@ -914,9 +929,10 @@ export class WorkoutEngine {
                 if (index < 0 || workout.lastCompletedSummaryId !== target) return false;
                 const summary = summaries[index];
                 if (summary.cycleId !== workout.cycleId) {
-                    workout.nextCycleDraft = { cycleId: workout.cycleId, done: workout.done, swaps: workout.swaps || {}, sessionSwaps: workout.sessionSwaps || {}, orders: workout.orders || {} };
+                    workout.nextCycleDraft = { cycleId: workout.cycleId, done: workout.done, checkSources: workout.checkSources, swaps: workout.swaps || {}, sessionSwaps: workout.sessionSwaps || {}, orders: workout.orders || {} };
                     workout.cycleId = summary.cycleId;
                     workout.done = structuredClone(summary.done || {});
+                    workout.checkSources = {};
                     workout.swaps = structuredClone(summary.swaps || {});
                     workout.sessionSwaps = structuredClone(summary.sessionSwaps || {});
                     workout.orders = structuredClone(summary.orders || {}); workout.orderUndo = {};
@@ -926,6 +942,7 @@ export class WorkoutEngine {
                 // sets and checks on later days remain durable and untouched.
                 delete workout.autoCompletedDays[summary.day];
                 workout.done[summary.day] = {};
+                delete workout.checkSources?.[summary.day];
                 workout.day = workout.activeDay = summary.day;
                 workout.lastCompletedSummaryId = null;
                 summaries.splice(index, 1);
@@ -938,6 +955,23 @@ export class WorkoutEngine {
         const exercise = this.protocolData[this.state.day].exercises.find(ex => ex.name === name);
         if (!exercise) return false;
         return this.logSet(exercise._exerciseId, Number(weight), Number(reps), rpe, type);
+    }
+
+    // Only a threshold crossing may change a check. A stored boolean without
+    // provenance predates this rule and could be a deliberate override.
+    _updateSetCheck(workout, day, slot, sets, delta) {
+        if (!delta) return;
+        const target = this.protocolData[day].exercises[slot].sets;
+        const count = sets.filter(isWorking).length;
+        if ((count >= target) === (count - delta >= target)) return;
+        const id = `ex-${day}-${slot}`;
+        const checks = workout.done[day] ||= {};
+        const sources = (workout.checkSources ||= {})[day] ||= {};
+        if (sources[id] === 'manual' || (!sources[id] && Object.hasOwn(checks, id))) return;
+        if (count < target && sources[id] !== 'auto') return;
+        checks[id] = count >= target;
+        sources[id] = 'auto';
+        workout.activeDay = day;
     }
 
     async logSet(exerciseId, weight, reps, rpe = null, type = 'work') {
@@ -959,15 +993,12 @@ export class WorkoutEngine {
                 session_id: sessionId, workout_id: sessionId, day_id: this.protocolData[day].id,
                 exercise_id: exerciseId, sets: [], sync_status: 'pending'
             };
-            savedLog.sets.push({ set_type: type, set_number: savedLog.sets.length + 1, weight_kg: weight, reps, rpe, rpe_source: rpe === null ? 'unreported' : 'reported', timestamp: new Date().toISOString() });
+            const basis = this.exerciseLibrary[exerciseId]?.addedLoad ? {load_kind: 'added'} : {};
+            savedLog.sets.push({ set_type: type, set_number: savedLog.sets.length + 1, weight_kg: weight, ...basis, reps, rpe, rpe_source: rpe === null ? 'unreported' : 'reported', timestamp: new Date().toISOString() });
             savedLog.sync_status = 'pending';
             if (!logs.includes(savedLog)) logs.push(savedLog);
             workout.activeDay = day;
-            // Only crossing the target checks the exercise. Extra sets respect manual unchecks.
-            if (type === 'work' && savedLog.sets.filter(isWorking).length === this.protocolData[day].exercises[slot].sets) {
-                workout.done[day] ||= {};
-                workout.done[day][`ex-${day}-${slot}`] = true;
-            }
+            this._updateSetCheck(workout, day, slot, savedLog.sets, Number(type === 'work'));
             return { log: savedLog };
         });
         if (success) {
@@ -997,8 +1028,9 @@ export class WorkoutEngine {
         return next;
     }
 
-    async editSet(exerciseId, setNumber, weight, reps, expectedSet, sessionId, type = expectedSet?.set_type) {
+    async editSet(exerciseId, setNumber, weight, reps, expectedSet, sessionId, type = expectedSet?.set_type, rir = undefined) {
         if (type !== undefined && !Object.hasOwn(setTypes, type)) return false;
+        if (rir != null && (!Number.isInteger(rir) || rir < 0 || rir > 5)) return false;
         if (this.pending) return false;
         if (!Number.isFinite(weight) || weight < 0 || weight > 2000 || !Number.isInteger(reps) || reps < 1 || reps > 1000) {
             this._error(new Error('Enter a valid load and a whole number of reps.'));
@@ -1015,9 +1047,17 @@ export class WorkoutEngine {
             if (!set || JSON.stringify(set) !== JSON.stringify(expectedSet)) {
                 throw new Error('This set changed in another view. Cancel and open Edit again to use the latest values.');
             }
+            const slot = this._snapshotExercises(day, workout).findIndex(ex => ex._exerciseId === exerciseId);
+            if (slot < 0 || this.isSkipped(day,slot,workout)) throw new Error('The active exercise changed. Reopen the workout.');
+            const wasWorking = isWorking(set);
             set.weight_kg = weight;
             set.reps = reps;
             if (type !== undefined) set.set_type = type;
+            if (rir !== undefined) {
+                set.rpe = rir === null ? null : 10 - rir;
+                set.rpe_source = rir === null ? 'unreported' : 'reported';
+            }
+            this._updateSetCheck(workout, day, slot, savedLog.sets, Number(isWorking(set)) - Number(wasWorking));
             savedLog.sync_status = 'pending';
             return { log: savedLog };
         });
@@ -1077,6 +1117,15 @@ export class WorkoutEngine {
             dateKey(rule.from);
         }
         for (const record of [active, active.nextCycleDraft, ...workouts]) {
+            if (record?.checkSources != null) {
+                if (typeof record.checkSources !== 'object' || Array.isArray(record.checkSources)) invalid();
+                for (const [index,checks] of Object.entries(record.checkSources)) {
+                    if (!day(Number(index)) || !checks || typeof checks !== 'object' || Array.isArray(checks)) invalid();
+                    for (const [key,source] of Object.entries(checks)) {
+                        if (!['manual','auto'].includes(source) || !day(Number(index)).exercises.some((_,i) => key === `ex-${index}-${i}`)) invalid();
+                    }
+                }
+            }
             for (const swaps of [record?.swaps, record?.sessionSwaps]) {
                 for (const [key, value] of Object.entries(swaps || {})) {
                     if (!/^\d+_\d+$/.test(key)) invalid();
@@ -1114,6 +1163,7 @@ export class WorkoutEngine {
                     set.weight_kg < 0 || set.weight_kg > 2000 || !Number.isInteger(set.reps) || set.reps < 1 || set.reps > 1000 ||
                     (set.rpe != null && (!Number.isFinite(set.rpe) || set.rpe < 0 || set.rpe > 10)) ||
                     (set.set_type != null && !Object.hasOwn(setTypes, set.set_type)) ||
+                    (set.load_kind != null && (set.load_kind !== 'added' || !this.exerciseLibrary[log.exercise_id]?.addedLoad)) ||
                     typeof set.timestamp !== 'string' || !Number.isFinite(Date.parse(set.timestamp))) invalid();
             }
         }

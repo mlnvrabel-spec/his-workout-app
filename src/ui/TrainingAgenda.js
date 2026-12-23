@@ -22,6 +22,15 @@ function impactLines(proposal) {
         .sort((a,b) => (a.to || a.from).localeCompare(b.to || b.from))
         .map(c => `${c.to?'Recovery':'Recovery removed'} · ${dateLabel(c.to || c.from)}`);
     const dates = moves.map(move => `${move.title} · ${short(move.from)} → ${short(move.to)}`);
+    if (proposal.runImpact) {
+        const {start,end,before,after,deferred,recovery:rest,nextLift} = proposal.runImpact;
+        const visible = [`${short(start)} – ${short(end)} · Planned gym sessions ${before} → ${after}`];
+        if (deferred) visible.push(`${deferred.title} moves to ${dateLabel(deferred.date)}`);
+        const next = [rest && 'Recovery ' + short(rest), nextLift && `Next · ${nextLift.title} ${short(nextLift.date)}`];
+        if (next.some(Boolean)) visible.push(next.filter(Boolean).join(' · '));
+        if (!moves.length && !rest && !recovery.length && before === after) visible.push('Gym dates unchanged');
+        return {visible, more:[...dates,...recovery.filter(line => !rest || line !== 'Recovery · ' + dateLabel(rest))]};
+    }
     const visible = recovery.slice(0,1);
     if (moves.length) visible.unshift(moves.length === 1 ? '1 workout moves' : `${moves.length} workouts move`);
     return {visible:[...visible,...dates.slice(0,3)], more:[...dates.slice(3),...recovery.slice(1)]};

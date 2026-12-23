@@ -1,6 +1,6 @@
 # Visual design
 
-This is the dashboard visual brief. [PRODUCT_SPEC.md](../PRODUCT_SPEC.md), sections 12–15, governs behavior. Record evidence in [REVIEW_VERIFICATION.md](../REVIEW_VERIFICATION.md).
+This is the dashboard visual brief. [PRODUCT_SPEC.md](../PRODUCT_SPEC.md) governs product behavior. Record evidence in [REVIEW_VERIFICATION.md](../REVIEW_VERIFICATION.md).
 
 ## Direction
 
@@ -17,6 +17,7 @@ Invisible Luxury means calm, legible training tools with restrained color and cl
 
 - Workout cards: 18px radius, desktop content 696px inside a 744px padded container. Calendar retains its 832px container.
 - Exercise number actions: at least 44px square. Tighten adjacent spacing first. No visible Actions label below the number.
+- Use a compact sticky Workout/Calendar header with shared title and icon alignment. Header controls keep 48px hit areas and no filled circular background. The connection dot is filled for LIVE, hollow for CACHED and dashed for SYNCING.
 - Saved sets: horizontal rows with a reachable Edit control. Prioritize logging inputs; group helper copy below. Preserve combined dumbbell-pair units and previous-session provenance.
 - Alternatives use a stroked swap symbol, not progress-like dots. Overlay close icons share 20px stroked geometry.
 - Calendar averages remain visible and explicitly use saved history. Planning context sits beside averages from 720px, below on phones. Preserve cadence, recovery and conflict context.
@@ -27,3 +28,10 @@ Invisible Luxury means calm, legible training tools with restrained color and cl
 ## Review
 
 Inspect dark/light themes, 360–390px phone widths and desktop; long names, empty/filled logs, Calendar, Preferences, Plan settings, History and Coach. Verify focus visibility, dismissal and targets. Use isolated local origins for synthetic records. Browser emulation is not real-device verification. Record actual checks and limitations in the existing verification record.
+
+
+## Shared components and interaction refinement
+
+[Shared interaction and accessibility](../PRODUCT_SPEC.md#shared-interaction-and-accessibility) defines the interaction contract. Workout and Calendar use the same card gradient/shadow, 18px radius and 17px title hierarchy. Use shared spacing tokens (4/8/12/16/24px), 12px metadata and consistent pressed/focus states. Preserve the distinct date/number and planning/execution layouts. Overlays share materials and inset geometry. History is bounded to a readable width.
+
+The completed scope is the five recommended areas (common components, screen continuity, action feedback, haptic refinement, overlay consistency) plus ten supporting details: spacing/surfaces, state styling, press feedback, scroll restoration, motion timings, interruptibility, stable save feedback, saved-row confirmation, completion response and reduced motion. Do not interpret this as approval for the remaining 50-item backlog or native packaging.

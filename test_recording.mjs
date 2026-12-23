@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { environment, engine } from './test_helpers.mjs';
-import { effortLabel, describeSet } from './src/core/SetRecord.js';
+import { effortLabel, describeSet, setReference, setResult } from './src/core/SetRecord.js';
+import { SetDrafts } from './src/ui/SetDrafts.js';
 
 // #15: the final working set and checklist share one local commit.
 {
@@ -122,8 +123,37 @@ for (const type of ['warmup','ramp','work','work']) assert.ok(await phased.logEx
 assert.deepEqual((await engine()).getExerciseLogs(pull._exerciseId).map(s=>s.set_type),['warmup','ramp','work','work']);
 
 const ramp = phased.getExerciseLogs(pull._exerciseId)[1];
+await phased.toggleComplete('ex-0-1',0);
+await phased.toggleComplete('ex-0-2',0);
 assert.ok(await phased.editSet(pull._exerciseId,2,20,8,ramp,phased.currentSession.session_id,'work'));
 assert.equal((await engine()).getExerciseLogs(pull._exerciseId)[1].set_type,'work');
+assert.equal((await engine()).getCompletionSummary().completed,3,'Changing prep to working reaches the target');
+assert.equal(phased.getDaySummary().completedExercises,3);
+const correctPhase = (type,rir) => phased.editSet(pull._exerciseId,2,20,8,
+    phased.getExerciseLogs(pull._exerciseId)[1],phased.currentSession.session_id,type,rir);
+assert.ok(await correctPhase('warmup',0));
+assert.equal((await engine()).getDaySummary(),null,'Dropping below the target removes only the automatic check');
+assert.equal(phased.resumeSlot(),0);
+assert.equal(phased.getExerciseLogs(pull._exerciseId)[1].rpe,10);
+assert.ok(await correctPhase('work',1));
+assert.equal(phased.getExerciseLogs(pull._exerciseId)[1].rpe,9);
+assert.equal(await correctPhase('work',6),false);
+await phased.toggleComplete('ex-0-0',0);
+assert.ok(await correctPhase('ramp',null));
+assert.equal(phased.getExerciseLogs(pull._exerciseId)[1].rpe,null);
+assert.ok(await correctPhase('work'));
+assert.equal(phased.getCompletionSummary().completed,2,'Respect an explicit uncheck across corrections');
+await phased.toggleComplete('ex-0-0',0);
+assert.ok(await correctPhase('ramp'));
+assert.equal(phased.getCompletionSummary().completed,3,'Respect an explicit check across corrections');
+// An older check has no reliable provenance. Leave it untouched.
+await phased.storage.mutateWorkout((workout,summaries,logs) => {
+    delete workout.checkSources;
+    return {workout,summaries,logs};
+});
+assert.ok(await correctPhase('work'));
+assert.ok(await correctPhase('ramp'));
+assert.equal(phased.getCompletionSummary().completed,3);
 
 environment();
 const skipping = await engine();
@@ -148,8 +178,82 @@ const allSkipped=await engine();
 for(let i=0;i<6;i++)assert.ok(await allSkipped.toggleSkip(0,i));
 assert.equal(await allSkipped.finishSession(),false);
 assert.equal(allSkipped.summaries.length,0);
+assert.match(allSkipped.getCompletionSummary().hint,/Restore/);
+assert.equal(allSkipped.getCompletionSummary().label,'0 of 6 checked · 6 skipped');
 allSkipped.storage.getDateKey=()=> '2099-01-01';
 assert.equal(allSkipped.isSkipped(0,0),false);
+
+// Drafts are tab-local and must match the exact unedited session, even
+// when a correction in a second window leaves the set count unchanged.
+{
+    environment();
+    globalThis.sessionStorage = new Map();
+    sessionStorage.setItem = sessionStorage.set;
+    sessionStorage.getItem = sessionStorage.get;
+    sessionStorage.removeItem = sessionStorage.delete;
+    const first = await engine(), id = first.protocolData[0].exercises[0]._exerciseId;
+    const notice = {querySelector(){return this;}};
+    const values = {weight:'57.5',reps:'11',phase:'work',rir:'0'};
+    const form = {dataset:{exercise:id},querySelector:()=>notice,
+        elements:Object.fromEntries(Object.entries(values).map(([k,value]) => [k,{value}]))};
+    const drafts = new SetDrafts(first);
+    drafts.track(form,'weight','reps');
+    const reload = new SetDrafts(await engine());
+    form.elements.weight.value = '';
+    assert.equal(reload.restore(form),false);
+    assert.match(notice.textContent,/57.5 kg.*11 reps.*0 RIR/);
+    assert.equal(form.elements.weight.value,'');
+    assert.ok(reload.restore(form,true));
+    assert.equal(form.elements.weight.value,'57.5');
+    assert.equal((await first.exportHistory()).logs.length,0);
+    const other = await engine();
+    await other.logSet(id,40,8);
+    await first.refresh();
+    drafts.prune();
+    assert.equal(sessionStorage.size,0);
+    drafts.track(form,'weight');
+    assert.ok(await other.editSet(id,1,42,8,other.getExerciseLogs(id)[0],other.currentSession.session_id));
+    await first.refresh();
+    drafts.prune();
+    assert.equal(sessionStorage.size,0);
+    drafts.track(form,'reps');
+    await first.swapExercise(0,0,first.getSwapOptions(id)[0].id,'session');
+    drafts.prune();
+    assert.equal(sessionStorage.size,0);
+    delete globalThis.sessionStorage;
+}
+
+{
+    environment();
+    const current = await engine();
+    await current.setDay(1);
+    const id = 'NEUTRAL_PULLUP';
+    const slot = current.protocolData[1].exercises.findIndex(e => e._exerciseId === id);
+    for (const weight of [0,10]) assert.ok(await current.logSet(id,weight,8));
+    const [bw,weighted] = current.getExerciseLogs(id);
+    assert.equal(setResult(bw),'BW × 8');
+    assert.equal(setResult(weighted),'BW + 10 kg × 8');
+    const transmitted = structuredClone(current.logs[0]);
+    assert.ok(await current.editSet(id,2,12.5,9,weighted,current.currentSession.session_id,'work',0));
+    await current.storage.markWorkoutLogSynced(transmitted);
+    const snapshot = await (await engine()).exportHistory();
+    assert.equal(snapshot.logs[0].sync_status,'pending');
+    assert.equal(snapshot.logs[0].sets[1].load_kind,'added');
+    assert.equal(snapshot.logs[0].sets[1].rpe,10);
+    environment();
+    const restored = await engine();
+    await restored.restoreHistory(JSON.stringify(snapshot));
+    assert.equal(setResult(restored.getExerciseLogs(id)[1]),'BW + 12.5 kg × 9');
+    assert.ok(await restored.swapExercise(1,slot,'LAT_PULLDOWN','session'));
+    assert.ok(await restored.logSet('LAT_PULLDOWN',50,10));
+    assert.equal(setResult(restored.getExerciseLogs('LAT_PULLDOWN')[0]),'50 kg × 10');
+    const old = {...weighted,load_kind:undefined};
+    assert.match(setResult(old,false,true),/basis unknown/);
+    restored.logs = [{...transmitted,session_id:'old',sets:[old]}];
+    const reference = setReference(restored,id,[],'work');
+    assert.equal(reference.draft,undefined);
+    assert.deepEqual(reference.progression,[]);
+}
 
 // Restore is all-or-nothing, including duplicate keys and concurrent use.
 {

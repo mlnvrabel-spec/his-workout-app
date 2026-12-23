@@ -552,6 +552,27 @@ function pinNextGym(schedule, date, today) {
     return next;
 }
 
+// Compare the same seven local dates on both sides. A workout already
+// started or counted is never a flexible appointment in this comparison.
+function runImpact(before, after, intent, today) {
+    const old = before.entries.find(e => e.id === intent.id);
+    if (intent.kind !== 'run' && !intent.extraRun && old?.kind !== 'run' && !old?.extraRun) return null;
+    const date = intent.date || old?.date;
+    if (!date || date < today) return null;
+    const start = date === today || date > addDays(today,7) ? date : addDays(today,1);
+    const end = addDays(start,6);
+    const planned = plan => plan.entries.filter(e => e.kind === 'gym' && e.status === 'planned')
+        .sort((a,b) => a.date.localeCompare(b.date));
+    const within = e => e.date >= start && e.date <= end;
+    const prior = planned(before).filter(within);
+    const next = planned(after);
+    const deferred = prior.map(e => next.find(n => n.id === e.id)).find(e => e?.date > end);
+    const intervals = intent.kind ? intent.kind === 'run' : old?.kind === 'run' && intent.type !== 'remove';
+    const recovery = intervals ? addDays(date,1) : null;
+    return {start,end,before:prior.length,after:next.filter(within).length,deferred,
+        recovery, nextLift:next.find(e => e.date > date || (!intervals && e.date === date))};
+}
+
 /** A proposal is an isolated value; only the engine may commit it. */
 export function proposeSchedule(saved, intent, context) {
     const before = reconcileSchedule(saved, context);
@@ -755,7 +776,8 @@ export function proposeSchedule(saved, intent, context) {
         recorded.status = 'completed';
     } else throw new Error('Unknown calendar action.');
     planTraining(schedule, context, { exactId, exactDate, strict: true });
-    return { schedule, recordedGym, restartedCycleId, removedRecord, correctedGym, changes: entryDiff(before, schedule, context), warnings: [...notices, ...warningsFor(schedule, context)] };
+    return { schedule, recordedGym, restartedCycleId, removedRecord, correctedGym, runImpact: runImpact(before,schedule,intent,today),
+        changes: entryDiff(before, schedule, context), warnings: [...notices, ...warningsFor(schedule, context)] };
 }
 
 /** The next generated cadence appointment, distinct from an explicitly chosen run. */

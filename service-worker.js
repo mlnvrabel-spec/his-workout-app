@@ -1,8 +1,8 @@
-const CACHE_NAME = 'hypertrophy-v113';
+const CACHE_NAME = 'hypertrophy-v114';
 const ASSETS = [
     '/', '/index.html', '/public/manifest.json', '/public/brand-mark.png', '/public/brand-mark-cutout.png',
     '/src/ui/Elena.css', '/src/ui/TrainingAgenda.css', '/src/ui/Kai.js', '/src/ui/HeroHeader.js', '/src/ui/Haptics.js',
-    '/src/ui/ExerciseCards.js', '/src/ui/ExerciseReorder.js', '/src/ui/AuthUI.js', '/src/ui/SettingsPanel.js', '/src/ui/Notices.js',
+    '/src/ui/ExerciseCards.js', '/src/ui/ExerciseReorder.js', '/src/ui/SetDrafts.js', '/src/ui/AuthUI.js', '/src/ui/SettingsPanel.js', '/src/ui/Notices.js',
     '/src/ui/ViewNavigation.js', '/src/ui/TouchFeedback.js', '/src/ui/Overview.js', '/src/ui/Icons.js', '/src/ui/Modal.js', '/src/ui/HistoryPanel.js', '/src/ui/SetEditor.js', '/src/ui/PhoneGarmin.js', '/src/core/SetRecord.js',
     '/src/ui/TrainingAgenda.js', '/src/core/TrainingSchedule.js', '/src/core/CalendarEdits.js', '/src/core/TrainingStats.js', '/src/core/CoachConnection.js',
     '/src/core/WorkoutEngine.js', '/src/core/ProtocolData.js', '/src/core/ExerciseOrder.js', '/src/core/StorageManager.js', '/src/core/GarminSync.js',

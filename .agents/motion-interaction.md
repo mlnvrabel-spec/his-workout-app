@@ -21,3 +21,9 @@ Motion and Interaction is responsible for the "feel" of the app. While Visual De
 
 ## **Signature Critique Style**
 *"The button release feels too sharp and the swap transition just 'pops' in. Soften the return curve, add a 10ms delay to the ripple, and make the new exercise levitate into place. It needs to feel like memory foam, not spring steel."*
+
+## Current interaction system
+
+Use 120ms press, 180ms state/navigation and 220ms panel/confirmation timings with the shared easing tokens. Navigation cancels superseded content animations and keeps the dock/header anchored. Use explicit Today scrolling to preserve independent destination positions. Reduced motion removes translation/entry effects. Haptics use short, action-specific patterns from [Haptics.js](../src/ui/Haptics.js). Verify physical feel on target devices.
+
+Exercise reordering picks up the unfinished card after a 350 ms hold. Preserve native scrolling before pickup, cancel on excessive movement before pickup or on pointer cancellation, Escape, navigation or focus loss, and suppress the click after a held drag. Calendar drag has its own gesture timing and a date-picker alternative.

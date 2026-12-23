@@ -171,6 +171,29 @@ const full=previous.map(s=>({...s,reps:10}));
 assert.match(setGuidance(movement,full,[]), /smallest load increase/);
 full[0].rpe_source='unknown';
 assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);
+{
+    const {setReference} = await import('./src/core/SetRecord.js');
+    const old = {day_id:'A',sets:previous.map(s=>({...s,reps:10,timestamp:'2026-12-09T12:00:00'}))};
+    const warm = {day_id:'A',sets:[{set_type:'warmup',weight_kg:35,reps:8,timestamp:'2026-12-16T12:00:00'}]};
+    const different = {...old,day_id:'B'};
+    const fixture = {state:{day:0},currentSession:{day_id:'A'},protocolData:[{id:'A',title:'Push A',exercises:[movement]}],
+        exerciseHistory:()=>[different,warm,old],getExerciseLogs:()=>warm.sets};
+    assert.equal(setReference(fixture,'press',[]).match,warm.sets[0]);
+    const cards = new ExerciseCards(null,fixture);
+    const date = new Date(old.sets[0].timestamp).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+    assert.ok(cards.renderLogForm(movement,false).includes('Push A · '+date+' · 60 kg pair'));
+    assert.match(cards.renderLogForm(movement,false),/data-use-match\s*>Use matching set/);
+    fixture.exerciseHistory = ()=>[{...old,sets:old.sets.slice(0,1)},old];
+    const shorter = setReference(fixture,'press',[previous[0]],'work');
+    assert.equal(shorter.match,old.sets[1]);
+    assert.deepEqual(shorter.progression,[],'Do not join a shorter session to older rows');
+    fixture.exerciseHistory = ()=>[different];
+    assert.match(cards.renderLogForm(movement,false),/Different split/);
+    assert.doesNotMatch(cards.renderLogForm(movement,false),/smallest load increase/);
+    assert.match(setGuidance(movement,previous,[]),/10 · 9 · 8.*set 2/);
+    assert.doesNotMatch(setGuidance(movement,[...previous,...old.sets],[]),/increase/);
+    assert.doesNotMatch(setGuidance(movement,old.sets.map((s,i)=>({...s,weight_kg:40+i})),[]),/increase/);
+}
 
 // Home uses the same icons for metric and schedule actions and both directions of paging.
 const {Overview} = await import('./src/ui/Overview.js');
@@ -319,6 +342,7 @@ for(let i=0;i<3;i++) await session.logSet(squat._exerciseId,70,7);
 assert.match(sheet(), /3 of 3 working sets logged/);
 assert.doesNotMatch(sheet(), /class="set-target" hidden/);
 assert.match(sheet(), /Add extra set/);
+assert.ok(sheet().includes('Next · '+press.name));
 assert.match(sheet(), /Working 1<\/span>/);
 assert.equal(session.getSessionStatus(0),'In progress');
 assert.equal((await engine()).resumeSlot(0),0,'Resume skips the automatically checked exercise');
@@ -379,6 +403,7 @@ assert.ok(await finishing.reorderExercise(0,4,3));
 for(const slot of [0,2,3]) await finishing.toggleComplete('ex-0-'+slot,0);
 finishHome.render();
 assert.match(root.innerHTML,/resume:0/,'Automatically counted sessions are still editable');
+assert.match(root.innerHTML,/3 of 6 checked · 1 skipped/);
 const beforeRun=finishing.getScheduleView();
 finishing.getScheduleView=()=>({...beforeRun,entries:[
     {kind:'activity',extraRun:true,status:'completed',title:'Regular run',date:finishing.storage.getDateKey()},
@@ -428,3 +453,44 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,15,21)),'');
 assert.equal(recoveryData({...report,date:'2026-12-14'},now),null);
 assert.equal(recoveryData({date:report.date,weeklyAvg:30,sleep:0},now),null);
 assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
+
+// First HTTPS visit and the activity relay request.
+{
+    environment();
+    const { SettingsPanel } = await import('./src/ui/SettingsPanel.js');
+    const syncStatus = {};
+    const form = {
+        elements: { endpoint: { addEventListener() {} }, code: { setAttribute() {} } },
+        querySelector: selector => selector === '[role=status]' ? syncStatus : { addEventListener() {} },
+        addEventListener(event, listener) { if (event === 'submit') this.submit = listener; }
+    };
+    const row = { querySelector: () => form };
+    const element = () => ({
+        innerHTML: '', setAttribute() {}, addEventListener() {},
+        querySelector(selector) { return selector === '#garmin-settings-row' && this.innerHTML.includes('id="garmin-settings-row"') ? row : null; }
+    });
+    document.createElement = element;
+    document.getElementById = id => id === 'garmin-action-btn' ? null : element();
+    document.body = { appendChild() {} };
+    globalThis.location = new URL('https://dashboard.example/');
+    const settings = new SettingsPanel(null, null, { StorageManager: { getLightState: () => null } });
+    assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HTTPS dashboard shows Garmin Sync');
+    assert.match(row.innerHTML, /Private relay URL/);
+    assert.match(row.innerHTML, /Phone sync code/);
+    assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
+
+    let relayRequest;
+    globalThis.fetch = async (url, options) => {
+        relayRequest = { url, options };
+        return { status: 401 };
+    };
+    form.elements.endpoint.value = 'https://relay.example';
+    form.elements.code.value = 'synthetic-invalid-code-for-testing';
+    await form.submit({ preventDefault() {} });
+    assert.equal(relayRequest.url.href, 'https://relay.example/activities');
+    assert.equal(relayRequest.options.method, 'POST');
+    assert.equal(relayRequest.options.headers['Content-Type'], 'application/json');
+    assert.equal(relayRequest.options.body, '{}', 'Cloud Run needs a body so clients send a content length');
+    assert.equal(form.elements.code.value, '');
+    assert.equal(syncStatus.textContent, 'Check your private sync access code.');
+}

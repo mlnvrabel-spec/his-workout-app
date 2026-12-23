@@ -12,6 +12,29 @@ const qualify = async (a, day = 0) => {
     for (let i = 0; i < Math.ceil(a.protocolData[day].exercises.length / 2); i++) await a.toggleComplete(`ex-${day}-${i}`, day);
 };
 try {
+    // Both sides of the qualification boundary must survive a correction,
+    // an offline reload and a local date change without an explicit Finish.
+    for (const restore of [false,true]) {
+        environment();
+        now = '2026-10-01T12:00:00';
+        const partial = await engine();
+        const lift = partial.protocolData[0].exercises[0];
+        for (const i of [1,2]) await partial.toggleComplete(`ex-0-${i}`,0);
+        for (let i=0;i<lift.sets;i++) await partial.logSet(lift._exerciseId,40,8);
+        const change = type => partial.editSet(lift._exerciseId,1,40,8,partial.getExerciseLogs(lift._exerciseId)[0],
+            partial.currentSession.session_id,type);
+        assert.ok(await change('warmup'));
+        if (restore) assert.ok(await change('work'));
+        const saved = await engine();
+        assert.equal(saved.getCompletionSummary().completed,restore ? 3 : 2);
+        assert.equal(saved.isDaySealed(0),false);
+        tomorrow();
+        const later = await engine();
+        assert.equal(later.state.activeDay,restore ? 1 : 0);
+        assert.equal(later.summaries.length,restore ? 1 : 0);
+        assert.equal(later.logs[0].sets.length,lift.sets);
+    }
+    now = '2026-10-01T12:00:00';
     environment();
     let a = await engine();
     await a.toggleComplete('ex-0-0', 0);

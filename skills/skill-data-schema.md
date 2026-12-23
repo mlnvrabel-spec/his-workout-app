@@ -91,3 +91,16 @@ exercise prescription and substitutions, exact checked count, local session
 date, timestamp, and pre-completion state needed for the latest Undo. Undo removes
 only its target summary and retains checks/sets entered subsequently.
 Hero localStorage values are disposable projections rebuilt from these summaries.
+
+The same active-workout record owns schedule changes and their Undo. The engine
+commits schedule and workout-history changes in the same transaction when they
+affect both. Legacy Hero memory and weekly completion dates remain compatibility
+projections of committed summaries.
+
+## Exercise order
+
+[ExerciseOrder.js](../src/core/ExerciseOrder.js) scores each shared muscle across
+adjacent exercises at 3 if primary for either exercise, or 1 otherwise. For
+equal scores, retain the priority opener when it was left in place, then choose
+the smallest total displacement from the requested order. The score determines
+exercise sequence only. It does not measure physiological recovery.

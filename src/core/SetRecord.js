@@ -34,6 +34,34 @@ export function nextSet(previous, today, requested) {
     return { type, match, draft: changed ? last : match || last };
 }
 
+export const knownLoad = (set, entry) => !entry?.addedLoad || set?.load_kind === 'added';
+
+// Keep the most recent session available for inspection even when a different
+// one supplies this phase and position. Never assemble a progression from rows.
+export function setReference(engine, id, today, requested, day = engine.state?.day) {
+    const split = engine.protocolData?.[day]?.id ?? engine.currentSession?.day_id;
+    const entry = engine.exerciseLibrary?.[id];
+    const history = engine.exerciseHistory?.(id, day) || [engine.getPreviousLog?.(id,true,day)].filter(Boolean);
+    const same = history.filter(log => log.day_id === split);
+    const previous = same[0] || history[0];
+    const usable = log => log.sets.every(set => knownLoad(set,entry));
+    const ordered = [...same, ...history.filter(log => log.day_id !== split)].filter(usable);
+    const {type} = nextSet(ordered[0]?.sets || [], today, requested);
+    const phase = set => typeOfSet(set) === type;
+    const position = today.filter(phase).length;
+    const source = ordered.find(log => log.sets.filter(phase).length > position);
+    const {match, draft} = nextSet(source?.sets || [], today, type);
+    const latestWork = same.find(log => log.sets.some(isWorking));
+    const priorPlan = latestWork && engine.summaries?.find(s => s.id === latestWork.session_id)
+        ?.exercises?.find(ex => ex._exerciseId === id);
+    const plan = engine.protocolData?.[day]?.exercises?.find(ex => ex._exerciseId === id);
+    const samePlan = !priorPlan || ['sets','reps','rir'].every(key => priorPlan[key] === plan?.[key]);
+    const comparable = latestWork && latestWork === source && samePlan && today.every(set => knownLoad(set,entry));
+    return { previous, source, type, match, draft: knownLoad(draft,entry) ? draft : undefined,
+        otherSplit: Boolean(source && source.day_id !== split), samePlan,
+        progression: comparable ? latestWork.sets.filter(isWorking) : [] };
+}
+
 // Prescribed effort is not an observation. Missing provenance on older records
 // must never be upgraded to a user report.
 export function effortLabel(set) {
@@ -46,7 +74,14 @@ export function pairHint(value) {
         ? '' : `${Number(value)/2} kg each`;
 }
 
-export function setResult(set, paired = false) {
+export function actualRir(set) {
+    if (!Number.isFinite(set.rpe)) return '';
+    return `${10 - set.rpe} RIR${set.rpe_source === 'reported' ? '' : ' · unverified'}`;
+}
+
+export function setResult(set, paired = false, addedLoad = false) {
+    if (set.load_kind === 'added') return `BW${set.weight_kg ? ' + ' + set.weight_kg + ' kg' : ''} × ${set.reps}`;
+    if (addedLoad) return `${set.weight_kg} kg × ${set.reps} · old load basis unknown`;
     return `${set.weight_kg} kg${paired ? ' pair' : ''} × ${set.reps}${paired ? ' · ' + pairHint(set.weight_kg) : ''}`;
 }
 

@@ -17,48 +17,30 @@ Open `http://localhost:3000`. The frontend expects the FastAPI Garmin bridge at 
 
 ## Checks
 
+Run `npm.cmd test` and `npm.cmd run build` for runtime releases. Use `npm.cmd run verify:agent-setup` when changing assistant entry points, skills or the browser workflow.
+
+For relevant backend changes, select the affected checks:
+
 ```powershell
-npm.cmd ci
-npm.cmd run verify
 python backend/test_api.py
 python backend/test_coach.py
 python backend/test_security.py
 python -m compileall -q backend
 ```
 
-The provider-neutral agent setup is verified together with the frontend checks:
-
-```powershell
-npm.cmd run verify
-```
-
-
 ## Workout behavior
 
-The app opens to Workout for the checklist and set logger. Use Calendar for
-dated training and planning. Rest,
-4×4 runs and other activities can be scheduled locally. Review displaced dates
-before applying a calendar change. Calendar Undo is separate from workout Undo
-and will not overwrite intervening training progress.
+Home opens first. Open Workouts for the checklist and set logger. Use Calendar to plan
+and record dated activities, and History to review or export saved training.
+See the [product specification](PRODUCT_SPEC.md) for completion, scheduling and
+Undo rules.
 
-Four gym sessions per week is the planning target; 3.5 is the user's acceptable
-long-term average. The split rolls across weeks. The accepted training evidence,
-preferences and deferred Garmin authority rules are recorded in
-[TRAINING_SCHEDULING_DECISIONS.md](TRAINING_SCHEDULING_DECISIONS.md).
-
-Finish checks every remaining exercise, saves the named day, and leaves it visible
-with one Undo action. Undo reopens that day with an empty checklist while retaining
-subsequent progress, including a draft of the next cycle. The next unfinished day
-is ready in the flow. Open an exercise to log sets, and use the history control to
-review or export local data.
-
-The service worker lives at `/service-worker.js`. Bump its cache version whenever
-shipping application assets. An installed app offers an update; save any unlogged
+The service worker lives at `/service-worker.js`. The production build generates
+its cache version automatically. An installed app offers an update; save any unlogged
 input before applying it. The local bridge queues sets durably but does not yet
-publish workouts to Garmin. Optional provider configuration uses backend
-`OPENAI_API_KEY` / `GEMINI_API_KEY` and `OPENAI_MODEL` / `GEMINI_MODEL` variables.
+publish workouts to Garmin.
 
-See `REVIEW_VERIFICATION.md` for regression coverage and device-only checks.
+See the [coverage matrix](.agents/skills/product-spec-qa/references/spec-coverage.md) for current checks.
 
 ## Coach connection from a phone
 
@@ -70,7 +52,6 @@ The backend supports DeepSeek (default), OpenAI and Gemini. Provider calls use t
 server; keys never enter localStorage or IndexedDB. Only the backend URL is saved.
 Phone-entered keys live in server memory for up to seven days, with an HttpOnly
 cookie on the phone; disconnect, expiry, eviction or a server restart removes access.
-This deliberately requires reconnection rather than storing permanent credentials.
 
 The frontend repository alone does not provide a hosted Python service. To enable
 phone use, host `backend/coach_app.py` behind HTTPS, preferably on the same site as the app.
@@ -99,12 +80,36 @@ the [official API guide](https://api-docs.deepseek.com/) on 20 October 2026;
 `DEEPSEEK_MODEL` can select another supported model. OpenAI/Gemini model variables
 remain supported. Real-provider and physical-phone tests require the actual setup.
 
+## Personal Garmin sync on a phone
+
+The laptop helper remains available at `http://127.0.0.1:8031`. Phone sync
+uses the stateless FastAPI relay in `backend/phone_garmin.py`. The relay accepts
+authenticated requests from the configured dashboard origin and returns activity
+type, Garmin ID and local start time. It keeps no activity database.
+
+For Cloud Run, use the `backend` source directory. Its upload allowlist includes
+only the relay, shared Garmin client, Dockerfile and pinned direct dependencies.
+Use public HTTPS ingress so the dashboard can reach the endpoint and let the
+relay authenticate requests with the private access code. Set:
+
+- `GARMIN_DASHBOARD_ORIGIN` to the exact HTTPS dashboard origin without a trailing slash.
+- `GARMIN_PERSONAL_API_KEY` from Secret Manager. Enter the key directly there.
+- `GARMIN_PHONE_ACCESS_CODE` from a separate Secret Manager secret. Generate a
+  unique value in a private terminal with
+  `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+
+Grant Secret Manager access for those two secrets to the relay's runtime service
+account. Keep a minimum of zero instances for occasional personal use.
+
+On the phone, open the HTTPS dashboard and go to
+**Preferences → Garmin Sync**. Enter the relay's HTTPS address and phone sync
+code. The dashboard keeps imported activities and the relay address on the
+phone. The code stays in memory while the page is open. Use **Forget
+connection** to clear the saved connection and activity cache on that phone.
+
 ## Publish and update the app
 
-`main` is the production source. Feature branches do not update the production app.
-For a release, verify the changes, merge them into `main`, and confirm the production
-deployment uses that commit. A push to a feature branch alone is not a release.
-Do not delete unmerged branches or force-push history as part of a routine release.
+Develop on `main` by default. For an authorized release, run the relevant checks before pushing and let the existing Vercel Git integration deploy. Confirm `my-split-five.vercel.app` serves the intended commit from the `my-split` project before closing the related GitHub issues. Preserve unmerged work and use Git revert for code recovery.
 
 `npm run build` creates `dist` from the service worker's runtime asset list.
 Vercel publishes only `dist`, never the repository root. Source, tests and useful

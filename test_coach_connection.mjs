@@ -91,6 +91,23 @@ connection.connected = false;
 await assert.rejects(connection.request('chat', { method: 'POST', body: { message: 'private workout' } }), /Connect your coach/);
 await assert.rejects(connection.request('coach', { method: 'POST', body: { readiness_score: 44 } }), /Connect your coach/);
 assert.equal(privateRequests, 0);
+
+coach.engine.protocolData[0].id = 'A';
+coach.engine.exerciseHistory = () => [
+    {day_id:'B', sets:[{weight_kg:99,reps:15}]},
+    {day_id:'A', sets:[{weight_kg:10,reps:8,set_type:'warmup'}]},
+    {day_id:'A', sets:[{weight_kg:20,reps:12}]}
+];
+const localCue = () => coach.generateCoachingCue('fly','Cable Fly',{localOnly:true,targetRir:'0-1',repRange:'10-15'});
+coach.currentReadiness = 80;
+assert.match(await localCue(), /20 kg × 12.*one rep/);
+coach.currentReadiness = 25;
+assert.match(await localCue(), /match or reduce/);
+coach.engine.exerciseHistory = () => [{day_id:'B',sets:[{weight_kg:99,reps:15}]}];
+assert.match(await localCue(), /No comparable/);
+assert.doesNotMatch(await localCue(), /99|prior load/);
+coach.engine.exerciseHistory = () => [];
+assert.match(await localCue(), /No comparable/);
 connection.connected = true;
 await assert.rejects(connection.status());
 assert.equal(connection.connected, false, 'A failed session check cannot leave a stale connected state');

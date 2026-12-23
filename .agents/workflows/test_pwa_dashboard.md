@@ -6,7 +6,7 @@ description: Test the PWA dashboard against PRODUCT_SPEC.md
 
 Read `../../PRODUCT_SPEC.md` before testing. Product-spec requirements below override any legacy check that still mentions a readiness card or `LOCAL` status.
 
-When instructed to test the progressive web app dashboard, follow these standardized steps to ensure thorough validation and minimal token usage.
+Select scenarios that cover the change. Use isolated synthetic data for persistence and sync checks.
 
 ## 1. Setup & Launch
 - Navigate to `http://localhost:3000`.
@@ -14,7 +14,7 @@ When instructed to test the progressive web app dashboard, follow these standard
 - Check the Network tab to ensure `manifest.json` and `service-worker.js` load without errors.
 
 ## 2. Core Render Checks
-- Workout is the first/default page (PRODUCT_SPEC §12); Calendar is the second navigation destination and preserves the selected split. Check recent days, Today, upcoming dates and per-date Add. Recurring rest days remain accessible; Undo appears when available. Coach opens from its separate circular action on either page and returns focus on close. Calendar exposes recorded 14/28-day weekly averages.
+- Check [Product goals](../../PRODUCT_SPEC.md#product-goals) and [Agenda](../../PRODUCT_SPEC.md#agenda). Verify the default destination and navigation order against Product goals. Check independent scroll positions, selected split, Calendar range/selection, Today and per-date Add. Check recurring Rest settings, card/date Undo when available and recorded 14/28-day weekly averages. Coach opens separately and returns focus on close.
 - Inspect `.cards`. If it's missing or empty, explicitly check the `WorkoutEngine` variables or report the exact DOM structure under `<main id="cards">` to the main agent.
 - Verify the navigation dock (`.nav-dock`) exists and the active day matches the header.
 - Ensure the workout has no redundant Last → Today Hero/weekly strip. Check the icon-only network indicator retains explicit accessible `LIVE`, `CACHED`, or `SYNCING` descriptions; History retains its accessible name.
@@ -27,23 +27,22 @@ When instructed to test the progressive web app dashboard, follow these standard
 4. Check Developer Tools Console to confirm event listeners like `workout:sync_queued` or `workoutLogged` emit without errors.
 
 ### Scenario B: Garmin Sync Flow
+On HTTPS, check that Preferences shows Garmin Sync on first visit without a saved connection. Use a mock relay for request and error checks. For the local bridge follow these steps.
+
 1. Open the Settings Panel via the gear icon (`#settings-btn`).
 2. Verify the Settings Panel opens smoothly to the right overlay.
 3. Click 'Connect' when the bridge is unauthenticated or 'Disconnect' when LIVE.
 4. Verify the `AuthUI` overlay (login/MFA) functions correctly.
 5. Watch the network indicator update dynamically through the allowed states.
 
-## Product-spec completion gate (§3.1 and §4)
+## [Completion and progression](../../PRODUCT_SPEC.md#completion-and-progression)
 
 1. Check fewer than 50% of planned exercises: the day remains unfinished. Reach 50%: its navigation highlight appears, while same-day exercise checks remain editable. Verify a new calendar day advances qualified workouts once and retains unqualified workouts.
-2. Tap Finish and verify every exercise becomes checked, the displayed nav day is marked complete, and Hero changes to `finished split → next split`.
-3. The completed day must show only its labeled Undo action; Undo returns it to an empty checklist and restores the named Finish action.
-4. Navigate away, return, and reload; active day, Hero, completion marker, and actions must persist.
-5. Undo only in isolated test data when local deletion is authorized; otherwise cite the automated undo transaction test as `NOT RUN`.
-6. After four finished days, the next cycle must open clean on D1.
+2. Tap Finish and verify all exercises are checked, the selected split is marked complete, and the action is acknowledged. A sealed session offers Continue to the unfinished split.
+3. In isolated test data, use the named completion Undo. Verify the reopened checklist is empty, saved sets and later progress remain, and the named Finish action returns.
+4. Navigate away, return, and reload. Verify the active day, completion marks and available actions reflect the saved state.
+5. Complete the cycle, including a sequence finished out of order. Verify the next cycle starts at the successor of the last split completed and retains substitutions and History.
 
-## 4. Reporting Guidelines
-- **Errors First**: Immediately return the stack trace of any console `ERROR` or unhandled promise rejection.
-- **Fail Fast**: If `.cards` is empty or the UI is blank, do not proceed with Scenario A or B; immediately return the outer HTML of the `<main>` tag and any console logs.
-- **Succinct Summary**: If all scenarios pass, respond with a short confirmation (e.g., "All test cases passed. No console errors. Network state syncs correctly"). Do not write a long narrative.
-- Report each product-spec section as `PASS`, `FAIL`, `NOT RUN`, or `SPEC CONFLICT`; do not infer browser, offline, or Garmin-auth coverage from unit tests.
+## Reporting
+
+Summarize what you observed and any material coverage gaps. For a blank screen or failed flow, include the relevant error and reproduction action. Browser, offline, credential and physical-device observations require their respective environments.

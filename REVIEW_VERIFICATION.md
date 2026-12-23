@@ -1,5 +1,7 @@
 # Workout reliability review and verification
 
+For current requirements, see [PRODUCT_SPEC.md](PRODUCT_SPEC.md). Numbered sections cited in dated entries refer to the spec revision reviewed at the time.
+
 Implemented locally on 10 September 2026. Existing unrelated workspace changes were preserved. No deployment or publication was performed.
 
 ## Fixed defects
@@ -494,4 +496,119 @@ Plan completed: shared controls/type → workout proportions/logging → Calenda
 - Target: origin/main and existing my-split production integration; source: 4722baf plus the visual refinement changes described above.
 - PASS: final npm.cmd run verify, npm.cmd run build (30 runtime files), git diff --check. Reused the isolated browser review recorded above; no visual source changes since that review.
 - NOT RUN: physical-device and virtual-keyboard checks; no service-worker behavior changed. Previous offline-browser waiver applied to the earlier adaptive-calendar release only.
-- Publication and live verification: pending.
+- PASS: origin/main commit db4ecc643b35649c6cf1f75ada353eefa977d0ac; production deployment dpl_3Vdku395mAoAFpDqNsYqgF1WR37Q READY. Canonical TrainingAgenda.js returned HTTP 200 and matched the committed asset after line-ending normalization. Post-release evidence stays local.
+
+
+## 2026-11-04 — Shared design and interaction refinement (local)
+
+Implemented five areas: shared Workout/Calendar card family, destination continuity, save/completion feedback, shorter optional haptics, and consistent overlay presentation. Ten supporting improvements: shared spacing/materials, state styling, press response, independent scroll positions, common timings, cancelable navigation motion, stable feedback space, saved-row confirmation, completion response and reduced-motion behavior. PRODUCT_SPEC section 16 and the visual/motion harness briefs describe the final contract.
+
+- PASS: final npm.cmd run verify, exit 0, including new navigation regression tests (scroll restoration, explicit reset, same destination, rapid cancellation, reduced motion), haptic unsupported/throwing fallback, existing recording/modal/agenda tests and service-worker/build-cache checks.
+- PASS: npm.cmd run build, 31 runtime assets; git diff --check. New navigation module is included in offline assets and production fingerprint.
+- PASS: pre-final browser review at isolated http://127.0.0.1:3039, 390×844 dark theme: related Workout/Calendar card geometry, Calendar → planned workout details → Open workout → expand exercise → save synthetic 20kg pair × 8 → next-set label → check exercise → Calendar. Inset Preferences opened correctly. Test data was confined to this new origin.
+- FINDING/CORRECTED: browser return-position check exposed global smooth scrolling interfering with restoration. Final CSS disables implicit smooth scrolling; explicit Today behavior remains controlled by the agenda. The final candidate also clears the completion animation marker on render.
+- NOT RUN: final built-candidate browser pass, light/desktop overlay recheck, physical haptic tuning, reduced-motion browser rendering and real-device keyboard check. Automatic browser approval review rejected opening http://127.0.0.1:3040 because a usage limit prevented completing approval review. No browser workaround was attempted. Automated checks cover the final correction, but visual confirmation remains pending.
+- No deployment, push, commit or provider calls performed. Local preview servers stopped after verification.
+
+
+## Interaction refinement production release checklist (4 November 2026)
+
+- Target: existing Vercel my-split project prj_ngzTTtlxEUkIzMyapm0Pb4JTApaF, team_ynwFVHWIwXblU70zdOSTSiWg, production. Current production remains dpl_3Vdku395mAoAFpDqNsYqgF1WR37Q (db4ecc643b35649c6cf1f75ada353eefa977d0ac); no duplicate/in-progress deployment found.
+- Candidate: base db4ecc643b35649c6cf1f75ada353eefa977d0ac plus current uncommitted interaction refinement. Curated source manifest: 35 runtime/build files, 490540 bytes; SHA256 c955b184849a715a7a1bdc779cf733b85c3ec284bc07d49a9159d19300bc065e. No backend data, credentials, harness documents or repository internals included. Credential-pattern scan of selected files passed.
+- PASS: reuse final npm.cmd run verify and build from implementation; source/dependencies/config unchanged. Runtime build/source hashes match for navigation/CSS. Existing deterministic service-worker tests pass.
+- PASS: final built-candidate phone review on isolated 127.0.0.1:3043 at 390×844: Workout/Calendar render, return scroll position exactly 796 before/after navigation, light Preferences appearance/dismissal, no captured console errors on online reload. Port 3000 contained an older cached app with existing records; records were not modified. A relative-directory preview resolved incorrectly; it was stopped and the final build was served from its verified absolute path.
+- NOT VERIFIED: offline browser reload. After stopping the final server, reload reached a connection-error page rather than demonstrating cached navigation. The in-app browser does not expose network emulation; this result does not establish whether the failure is in the app or browser navigation handling. Do not report offline PASS. Requested explicit release-gate waiver under AGENTS.md and the PWA verification skill; waiver pending.
+- Optional device-only checks remain NOT RUN: physical haptic sensation and real-device keyboard behavior.
+- Publication: HOLD pending offline-browser gate waiver; no source uploaded or deployment created in this attempt. Live verification pending publication. All temporary local preview servers stopped.
+
+- Release gate waiver: user explicitly selected “Waive the browser offline check and deploy.” Applies to this interaction-refinement release only. Production deployment authorized; existing provider/project/protection retained. Rechecked remote production before starting: still dpl_3Vdku395mAoAFpDqNsYqgF1WR37Q. Candidate manifest unchanged at c955b184849a715a7a1bdc779cf733b85c3ec284bc07d49a9159d19300bc065e; passing build/test evidence reused.
+
+- Publication PASS: Vercel production deployment dpl_CKy9KbA5w3gmR67dCwnUyeMwBdqd reached READY and was assigned https://my-split-five.vercel.app. Deployment URL: https://my-split-fkvnbxp0r-mlnvrabel-specs-projects.vercel.app. Direct source upload of the verified 35-file manifest; Git was not modified or pushed.
+- Remote build PASS: existing npm run build / scripts/build_static.mjs produced 31 runtime files; Vercel logs report build and deployment completed. Framework remains static (null); existing configuration/protection retained. Non-blocking npm cache-dir environment warning appeared in build logs.
+- Live verification PASS: canonical production index.html, src/ui/ViewNavigation.js, src/ui/TrainingAgenda.css and service-worker.js each returned HTTP 200 and exactly matched the corresponding local dist artifact. This verifies the intended navigation module, final scroll CSS and generated worker fingerprint at the production URL. Browser offline gate remains explicitly WAIVED for this release; no physical haptic/device pass claimed.
+
+## Bug Hub #20 — exercise completion badges and preview cache (13 November 2026)
+
+- The active workout's completed number button had a green square background at 44 × 44px and a computed radius of 0px. The sealed number and the right-hand checkmark were already circular. The completed number now uses a circular radius. Unchecked numbers retain their transparent background.
+- The old service worker returned the cached app shell for test-page navigations and listed TrainingAgenda.css twice in its precache. The final worker caches the two app entry paths, lets the server handle other navigation paths, and precaches each asset once. The local worker version is v108. The build still fingerprints the production worker.
+- PASS: npm.cmd run verify, npm.cmd run build (31 runtime files), and git diff --check. Service-worker regressions cover app entry navigation, fixture and missing-path pass-through, and unique precache requests.
+- PASS: the built candidate activated its service worker on the isolated localhost:3045 origin. The synthetic fixture still loaded through the active worker, and all six theme/width combinations passed at 320, 390 and 1280px. At 320px a pointer click completed an exercise and Space unchecked it, preserving focus, pressed state and target size. Sealed checks remained disabled. A compact screenshot confirmed round badges. The app reopened with six cards after the preview server stopped.
+- Browser availability recovered. The sandboxed server announced that it was listening, but the browser timed out. The approved loopback-only server serving the generated build was reachable. Another app had previously used the 127.0.0.1:3045 origin, so the active worker and offline checks used localhost:3045. Browser logs also showed an unattributed MutationObserver error. The fixture and app checks completed, and the error string did not match an observer call in the project source.
+- NOT RUN: reporter-device comparison. The original Bug Inbox message contains an image placeholder, with no screenshot delivered for this report. The local reproduction used synthetic data. Test tabs and servers were closed. Local changes only.
+
+## Bug Hub #21 — saved calendar conflict recovery (8 December 2026)
+
+- Scope: local working tree based on `db4ecc6`, including preserved pre-existing edits. Source report `bbb210a6-998c-4936-823e-fd1efd498190`, revision 1. No merge, deployment, publication, real workout data changes or central ledger write.
+- Reproduction: synthetic history with four finished workouts and a saved set; on 17 November, explicitly fix Pull A to 20 November and delete four consecutive later gym appointments. Advance the test clock to 19 November without completing the earlier Push A. Thursday Rest pushes Push A to the fixed Pull A date. Before the fix, `setDay` returns false and reopening fails to adopt the saved cycle with `This change conflicts with Pull A fixed on 2026-11-20. Move that workout first.` Consecutive deletions alone pass; the reproduced blocker requires the fixed date and missed earlier training. The reporter's exact error and app version remain unconfirmed because the three images were omitted; clarification was requested in this task.
+- Recovery: automatic reconciliation catches only the identified fixed-workout conflict. It retains saved calendar dates and current actual records instead of committing partially moved dates, exposes the conflict in Calendar, and allows Workout startup and split selection. Explicit calendar edits remain validated. Moving the fixed workout to an eligible date resumes planning and clears the notice. This does not clear storage, restore intentionally cleared dates, skip unfinished splits or rewrite history.
+- PASS: new `test_scheduler_engine.mjs` regression first failed on split selection before the source fix, then passed. It covers four consecutive deletions, all four split selections, durable reload, unchanged summaries/sets/cleared dates, rejection of a new conflicting edit, and successful recovery/reload after moving the fixed workout. Existing scheduler, pure schedule and adaptive-calendar tests passed.
+- PASS: `npm.cmd run verify` completed all 20 frontend test scripts and agent-setup validation. After adding focused notice assertions, `node test_training_agenda.mjs` also passed (accessible conflict text, escaping, retained entry actions and removal of the resolved notice). `git diff --check` passed; Git reported existing LF/CRLF notices only.
+- NOT RUN: rendered browser preview, actual browser IndexedDB reload, pointer/keyboard visual checks and physical-device comparison. The in-app browser was unavailable. The single desktop-browser fallback was stopped by Computer Use because it could not determine the current Windows browser URL with enough confidence to enforce policy; no further browser workaround was attempted. Unit tests are not browser or device evidence.
+- Prepared `test_calendar_recovery.html` for a repeatable local preview at 390px/1280px. It uses actual Workout/Calendar components, a separate `BugHub21Synthetic-*` IndexedDB database, isolated lightweight storage and no Garmin/Coach connections or service-worker registration. JavaScript syntax check PASS; browser execution NOT RUN. Serve the repository with `python -m http.server 3000 --bind 127.0.0.1` and open `/test_calendar_recovery.html`; use the split selectors, Calendar entry date editor and Reload preview. The fixture asserts preservation of its synthetic history, saved set and cleared dates and reports captured errors. Its runtime behavior still requires browser verification.
+- Coverage maps to PRODUCT_SPEC.md: Calendar / Plan and edit dates, Completion and progression, Saving and connection. The existing coverage matrix already points to the scheduler and agenda tests. Backend, Garmin authentication, service-worker activation and offline mode were outside the changed boundary and were not exercised in a browser.
+
+## Phase 1 workout flow — 19 December 2026
+
+Local build `91fbf25e3fc3` on main based on `6274de7`. All training data used for verification was synthetic.
+
+- PASS · Log and correct sets, completion and progression, review and export. `npm.cmd test` passed all 20 scripts. New `test_render.mjs` regressions cover phase numbering, failed saves, corrections, Resume selection and reload, a same-day run, substitutions, Finish, Undo and restart. `npm.cmd run build` produced 34 runtime files.
+- PASS · Isolated Chrome at 360 × 740, 390 × 844 and 1280 × 840. Verified the production build with a controlling service worker and offline reload. The checklist highlight and Home Resume both selected the second lift after out-of-order logging. Navigating away and back kept the draft. The last working set exposed completion without scrolling at 360 px. A double click saved once and left the exercise unchecked. Extra sets, check-only completion, correction, a regular run and post-swap History through Finish, reload and Undo passed.
+- PASS · `test_exercise_indicators.html` at 320, 390 and 1280 px in both themes. Pointer and Space toggles retained focus and the expected highlight, circular checks and 44 px controls.
+- NOT RUN · Physical phone keyboard, haptics, screen reader and live integrations. The browser checks blocked external requests. No deployment.
+
+## Phase 2 interaction refinement — 19 December 2026
+
+Local build `414780ac73b6` on main based on `6274de7`. All workout records were disposable fixtures.
+
+- PASS · All 20 scripts in `npm.cmd test` and the production build with `npm.cmd run build` (34 runtime files). Regression coverage includes previous set matching, pair weights, completion feedback and temporary substitutions through reload, backup restore, rollover, Undo and restart.
+- PASS · Isolated Chrome with a controlling service worker and external requests blocked. Verified offline reload, both substitution choices, load adjustment, editing, check-only completion, skip, Finish, Undo and matching prior warm-up and working sets. Reviewed layouts at 320, 360, 390 and 1280 px.
+- PASS · Exercise indicator checks in both themes at 320, 390 and 1280 px with keyboard and pointer input.
+- NOT RUN · Physical phone keyboard, haptics, screen reader and live integrations. No deployment.
+
+## Phase 3 calendar and training history — 19 December 2026
+
+Local build `39d40519a18d` on main based on `6274de7`. Disposable workout records only.
+
+- PASS · Agenda, Plan and edit dates, Review, averages and export. All 20 scripts in `npm.cmd test` and `npm.cmd run build` (34 runtime files). Regressions cover drag feedback, Recovery overlapping Rest, move dates, stable recorded identities, date windows and logged versus estimated contributions.
+- PASS · Isolated Chrome with service worker control and offline reload. Previewed the Wednesday change to 4×4, expanded later changes, cancelled, saved, verified Friday Pull A and used Undo. Checked recurring Rest preview and unchanged Save. Verified one run over 14 days and two over 28, navigation to the earlier date, both activities on one day, the completed workout and a chest breakdown with one logged set and two estimated. Dark at 360 px and light at 320, 390 and 1280 px.
+- NOT RUN · Physical touch drag, screen reader, live integrations and deployment.
+
+## Phase 4 and production release — 19 December 2026
+
+- PASS · Workout logging, Home, Coach and Preferences. The isolated release candidate passed all 20 test scripts and the production build. Coach focus regression passed after being added. Backend Coach, API and security checks passed with simulated services.
+- PASS · Isolated Chrome with synthetic data and offline reload. Checked first-use links, note pin, swap, clear and backup exclusion, logged set comparisons before and after correction, rest disabled, warm-up exclusion, elapsed time after reload and dismissal. Exercised 320, 360, 390 and 1280 px in dark or light mode. Verified an aborted IndexedDB transaction starts no clock and a retry succeeds. A simulated connected Coach received the selected exercise only on Send, without the setup note. Escape after Send retained dialog keyboard control.
+- PASS · Production alias my-split-five.vercel.app resolved to Vercel deployment dpl_9fdhspaE3Zk817L9XycUqf2XaPxq, main ad0a5d22f56529cbce94a8c8c870b5f99fae35bf. HTTP 200 on Home and changed modules. Service worker build bce303d48574 matched the isolated candidate.
+- NOT RUN · Physical phone keyboard, background suspension, haptics, screen reader, live provider and Garmin calls.
+
+## Workout scrolling and shared press feedback — 20 December 2026
+
+Local build `e80b5e83fb6d` based on `ad0a5d2`. All 20 test scripts and the production build passed. No deployment.
+
+- Isolated Chrome with synthetic records at 360, 390 and 1280 px in dark or light mode. Checked native scrolling from the exercise title and number, wheel input, pull and release after a pause at both ends, stationary header and dock, saved tab positions, keyboard focus and reduced motion.
+- Verified shared press feedback, repeated rep adjustments, exercise check, swipe to skip and restore, cancellation after reorder pickup, and offline reload with the service worker controlling the page.
+- Physical phone feel, haptics and native iOS overscroll remain unverified.
+
+## Mobile UI review after Phase 4 — 20 December 2026
+
+- PASS · Compared production `ad0a5d2` with local build `5a8dc88fd439` using isolated Chrome and synthetic training records. The live comparison allowed only same-origin reads outside the API. At 390 × 844 the Reverse Hack Squat menu added 48 px instead of 399 px. The row stayed on one line with targets at least 44 × 44 px at 320, 360, 390, 430 and 1280 px.
+- PASS · Workout, Home, Calendar, History, Coach and Preferences. Checked light and dark themes, keyboard focus, touch emulation, reduced height, scrolled sheets and bottom navigation clearance. Verified move, Machine busy, Undo, skip, restore, both swap scopes, completed and started exercise restrictions, an aborted IndexedDB replacement and retry, and offline reload. Phase 1–4 browser checks passed with the updated swap flow.
+- PASS · All 20 test scripts and the production build with 35 runtime files, including existing local press feedback changes.
+- SPEC CONFLICT · Review, averages and export requires a Calendar table. `test_training_agenda.mjs` explicitly excludes it. Preserved the existing 14- and 28-day rates and filtered records on Home.
+- NOT RUN · Physical phone keyboard, haptics, screen reader, live Garmin or AI calls, deployment.
+
+## In-app notifications — 20 December 2026
+
+- PASS · All 20 test scripts and production build `3c89cc8b6209` with 36 runtime files. Workout and Calendar share a single dismissible status notice. App update prompts require an explicit action.
+- PASS · Isolated Chrome with disposable records. Verified notice timing, keyboard focus and dismissal, cancelled drags, changed dates, failed local saves, reduced motion and clearance above Finish, Undo and navigation. Checked the update card at 320, 360, 390, 430 and 1280 px. Used two local worker versions to verify first install, dismissal, activation on request and saved sets after offline reload.
+- NOT RUN · Physical phone and screen reader checks, deployment.
+
+## Workout Split and Her Workout comparison — 23 December 2026
+
+The [two-way design reference](WORKOUT_APP_COMPARISON.md) documents the product boundaries and tests for a future Her Workout review. Only Workout Split changed. The roadmap covers phases 1–3, items 1–14. Deleting a saved set remains deferred until the queue can reconcile a reversal.
+
+- PASS · All 21 npm test scripts and the production build `63cc708fc7b1` with 37 runtime files. The backend API, Coach and security suites passed with synthetic fixtures and mocked providers. The bridge queue retained the added-weight marker on zero-kg pull-ups.
+- PASS · **Workout and set logging.** Isolated Chromium on loopback with synthetic training. A four-split run produced 61 working sets in History and 20 intentional next-exercise transitions. Rapid second taps stayed on the current exercise. Checked skipped lifts, rest clock, failed save and retry, extra sets, explicit review, optional RIR including zero and clear, per-hand and machine steps, pull-up replacement, partial exit, same-day edits and reload. Automated date checks covered both directions across the qualification threshold.
+- PASS · **Calendar and planning.** Compared Friday, Saturday and Sunday over 24–30 December and tested regular running with gym optional. After a Friday 4×4 edit the offline reload matched the preview, including Saturday recovery, Sunday Pull A and Push A deferred to 1 January.
+- PASS · **History and offline use.** A warm-up-only visit on 16 December retained the matching working result from 9 December. Cross-split results stayed reference-only. Tested separate logged and estimated counts, backup restore, pending corrections, tab-scoped draft recovery and stale draft invalidation after a second browser tab saved.
+- PASS · **Mobile layout.** Reviewed light and dark themes with reduced motion. Edit targets measured 44 × 44 CSS pixels at widths of 320, 360, 390 and 430 pixels. At 320 × 480 the compact editor fit both actions. A larger-text check retained aligned edit controls.
+- NOT RUN · Physical phone keyboards, screen readers, haptics, live Garmin or paid AI requests, deployment and changes to Her Workout.

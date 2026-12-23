@@ -1,7 +1,7 @@
 import { StorageManager } from './StorageManager.js';
 import { Modal } from '../ui/Modal.js';
 import { CoachConnection } from './CoachConnection.js';
-import { describeSet, isWorking } from './SetRecord.js';
+import { describeSet, isWorking, setReference, setResult } from './SetRecord.js';
 
 export class ChatAssistant {
     constructor(engine) {
@@ -120,11 +120,11 @@ export class ChatAssistant {
         const workout = this.engine.protocolData[this.engine.state.day];
         const exercise = workout.exercises.find(ex => ex._exerciseId === this.focusedExerciseId)
             || workout.exercises.find(ex => message.toLowerCase().includes(ex.name.toLowerCase()));
-        const previous = exercise && this.engine.getPreviousLog(exercise._exerciseId, true)?.sets.findLast(isWorking);
+        const previous = exercise && setReference(this.engine,exercise._exerciseId,[],'work').progression.at(-1);
         const next = this.engine.protocolData[this.engine._nextDay(this.engine.state, this.engine.state.activeDay)];
         const payload = {
             readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise?.name || 'Whole workout',
-            last_session_log: !exercise ? 'No specific exercise selected.' : previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'First time performing this logged locally.',
+            last_session_log: !exercise ? 'No specific exercise selected.' : previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'No comparable working session on this split.',
             target_rir: exercise ? String(exercise.rir) : '', rep_range: exercise?.reps || '',
             message: message.slice(0, 2000), workout_title: workout.title, next_workout: next.title,
             exercise_names: workout.exercises.map(ex => ex.name), history: this.history.slice(-8)
@@ -154,14 +154,14 @@ export class ChatAssistant {
         // Keep exercise cues independent of the draft in Coach.
         let previous;
         try {
-            const archiveLog = this.engine?.getPreviousLog(exerciseId, true) || await this.storage.getLastArchiveLog(exerciseId);
-            const working = archiveLog?.sets?.filter(isWorking) || [];
+            const working = this.engine ? setReference(this.engine,exerciseId,[],'work').progression :
+                (await this.storage.getLastArchiveLog(exerciseId))?.sets?.filter(isWorking) || [];
             previous = working.at(-1);
-            let lastSessionStr = 'First time performing this logged locally.';
+            let lastSessionStr = 'No comparable working session on this split.';
 
             if (working.length) {
                 const bestSet = working.reduce((max, set) => set.weight_kg > max.weight_kg ? set : max, working[0]);
-                lastSessionStr = describeSet(bestSet);
+                lastSessionStr = describeSet(bestSet,this.engine?.exerciseLibrary?.[exerciseId]?.paired);
             }
 
             const payload = {
@@ -187,11 +187,11 @@ export class ChatAssistant {
         const repRange = prescription.repRange || 'the prescribed range';
         const targetRir = prescription.targetRir || '1-2';
         const target = this.currentReadiness > 75
-            ? `Readiness is high: add one rep within ${repRange} at ${targetRir} RIR before increasing load.`
+            ? `With high readiness, add one rep only if you can stay within ${repRange} at ${targetRir} RIR.`
             : this.currentReadiness !== null && this.currentReadiness < 40
-                ? `Readiness is low: match or reduce the prior load and stay within ${repRange} at ${targetRir} RIR.`
+                ? `With low readiness, match or reduce ${previous ? 'the prior load' : 'your chosen load'} within ${repRange} at ${targetRir} RIR.`
                 : `Use a repeatable load within ${repRange} and finish around ${targetRir} RIR.`;
-        const history = previous ? `You previously logged ${previous.weight_kg}kg for ${previous.reps} reps.` : 'No prior session is available, so establish a clean baseline today.';
+        const history = previous ? `You previously logged ${setResult(previous)}.` : 'No comparable working set is available for this split yet.';
         return `${history} ${target} Use a controlled eccentric and full pain-free range on ${exerciseName}.`;
     }
 }

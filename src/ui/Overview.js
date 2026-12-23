@@ -2,7 +2,7 @@ import { recoveryHint } from './PhoneGarmin.js';
 import { icon } from './Icons.js';
 import { addDays } from '../core/TrainingSchedule.js';
 import { muscleSummary } from '../core/TrainingStats.js';
-import { nextSet, setProgress } from '../core/SetRecord.js';
+import { setReference, setProgress } from '../core/SetRecord.js';
 
 const key = 'hv3_overview_v1';
 const names = ['Today','Frequency','Training days','Muscle volume','Norwegian 4×4'];
@@ -11,25 +11,40 @@ const dateLabel = date => new Date(date+'T12:00:00').toLocaleDateString(undefine
 const label = (title, hint) => `<span><b>${escape(title)}</b><small>${escape(hint)}</small></span>`;
 const tile = (action,html,style='') => `<button class="ov-tile ${style}" data-action="${action}">${html}</button>`;
 
+export function runContext(view, run) {
+    const {lastRunDate,dueDate,latestDate,conflict} = view.planning || {};
+    const short = date => new Date(date+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
+    const lines = [run ? dateLabel(run.date) : 'View schedule'];
+    if (lastRunDate) {
+        lines.push(`Last 4×4 · ${short(lastRunDate)}`,`Target ${short(dueDate)} · priority by ${short(latestDate)}`);
+        if (conflict) lines.push('Plan falls outside this window');
+    } else lines.push((run?.source === 'planner' ? 'Suggested' : 'Planned') + ' · no recorded 4×4 yet');
+    const recovery = run && view.entries.find(e => e.recovery && e.runId === run.id);
+    if (recovery) {
+        const weekday = new Date(recovery.date+'T12:00:00').toLocaleDateString(undefined,{weekday:'long'});
+        lines.push(recovery.recurring ? `Recovery overlaps ${weekday} Rest` : `Recovery · ${weekday}`);
+    }
+    return lines.join('\n');
+}
+
 export function workoutTile(engine, day) {
     const workout = engine.protocolData[day];
-    const order = engine.getExerciseOrder(day).filter(slot => !engine.isSkipped(day,slot));
-    const remaining = order.filter(slot => !engine.state.done[day]?.[`ex-${day}-${slot}`]);
-    const completed = order.length - remaining.length;
+    const {completed,total,label:status,hint,skipped,isFinished} = engine.getCompletionSummary(day);
     const logs = engine.logs.filter(log => log.session_id === `${engine.cycleId}:${day}` && log.sets.length);
     const started = completed > 0 || logs.length > 0;
     const next = workout.exercises[engine.resumeSlot(day)];
     const resume = started && Boolean(next);
     const action = !next ? 'Review' : resume ? 'Resume' : 'Open';
-    const progress = completed ? `<svg class="ov-progress" aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${100*completed/order.length} 100"/></svg>` : '';
-    let hint = order.length ? `${completed} of ${order.length} completed` : 'All exercises skipped';
+    const progress = completed ? `<svg class="ov-progress" aria-hidden="true" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="${100*completed/total} 100"/></svg>` : '';
+    const count = isFinished ? 'Counted · editable today' : started || skipped ? hint : '';
+    let upNext = '';
     if (resume) {
         const sets = logs.find(log => log.exercise_id === next._exerciseId)?.sets || [];
-        const previous = engine.getPreviousLog(next._exerciseId, true, day)?.sets || [];
-        const { type } = nextSet(previous, sets);
-        hint += ` · ${next.name} · ${setProgress(sets, next.sets, type).next}`;
+        const { type } = setReference(engine,next._exerciseId,sets,undefined,day);
+        upNext = `${next.name} · ${setProgress(sets, next.sets, type).next}`;
     }
-    return tile(`${resume ? 'resume' : 'open'}:${day}`, progress + label(workout.title,hint)
+    const lines = [status,count,upNext].filter(Boolean).map(line => `<small>${escape(line)}</small>`).join('');
+    return tile(`${resume ? 'resume' : 'open'}:${day}`, progress + `<span><b>${escape(workout.title)}</b>${lines}</span>`
         + `<b>${action}${icon('next')}</b>`, 'ov-next');
 }
 
@@ -154,9 +169,9 @@ export class Overview {
         const slides=muscles.map(m=>{
             const row=sets.find(r=>r.muscle===m);
             const name=m.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
-            const detail=row?.current ? `${row.frequency.toFixed(1)}× / week · 28 days` : 'No sets in 28 days';
+            const detail=row?.current ? `${row.current-row.estimated} logged · ${row.estimated} estimated\n${row.frequency.toFixed(1)}× / week · 28 days` : 'No sets in 28 days';
             const unit = row?.current === 1 ? 'set' : 'sets';
-            return tile('volume:'+m,label(name,detail)+`<strong aria-label="${row?.current || 0} ${unit}, ${row?.estimated || 0} estimated">${row?.estimated?'≈':''}${row?.current || '–'}${row?.current ? `<span class="ov-unit"> ${unit}</span>`:''}</strong>`);
+            return tile('volume:'+m,label(name,detail)+`<strong>${row?.estimated?'≈':''}${row?.current || '–'}${row?.current ? `<span class="ov-unit"> ${unit}</span>`:''}</strong>`);
         });
         const nextRun=view.entries.filter(e=>e.kind==='run'&&e.date>=today&&e.status==='planned').sort((a,b)=>a.date.localeCompare(b.date))[0];
         const metric=(kind,title)=>tile('records:'+kind,`<span class="ov-count"><strong>${recent[kind].count}</strong>${icon(kind)}</span>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
@@ -184,7 +199,7 @@ export class Overview {
                 </small>
                 <div class="ov-dots">${dots.slice(0,7).map((_,i)=>`<small aria-hidden="true">${new Date(addDays(today,i-27)+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'})}</small>`).join('')}${dots.join('')}</div><small class="ov-date">Today · ${dateLabel(today)}</small></section>`,
             `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">${icon('next','back')}</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">${icon('next')}</button><span class="ov-pages" aria-hidden="true">${'<i></i>'.repeat(slides.length)}</span></section>`,
-            tile(nextRun?'agenda:'+nextRun.date:'agenda',label('Norwegian 4×4',nextRun?dateLabel(nextRun.date):'View schedule')+icon('run')+icon('next'),'ov-run')
+            tile(nextRun?'agenda:'+nextRun.date:'agenda',label('Norwegian 4×4',runContext(view,nextRun))+icon('run')+icon('next'),'ov-run')
         ];
         if (fresh) {
             const next = view.entries.find(e => e.date>today && e.status==='planned' && ['gym','run'].includes(e.kind));

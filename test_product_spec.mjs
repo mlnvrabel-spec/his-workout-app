@@ -22,13 +22,13 @@ const backendCoachSource = fs.readFileSync('backend/routers/ai.py', 'utf8');
 const serviceWorkerSource = fs.readFileSync('service-worker.js', 'utf8');
 const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8'));
 
-// PRODUCT_SPEC §2 and §4: protocol data and documented durable stores remain authoritative.
+// Product goals and the data schema: protocol data and durable stores remain authoritative.
 assert.deepEqual(protocol.workouts.map(workout => workout.id), ['PUSH_A', 'PULL_A', 'PUSH_B', 'PULL_B']);
 for (const storeName of ['hv3_active_workout', 'hv3_completed_workouts', 'hv3_logs', 'hv3_archive']) {
     assert.ok(storageSource.includes(`createObjectStore('${storeName}'`), `missing IndexedDB store ${storeName}`);
 }
 assert.doesNotMatch(heroSource, /flow-next|flow-week-count|completion fraction/i);
-// PRODUCT_SPEC §5: the compact header follows the selected protocol session.
+// Shared interaction and accessibility: the compact header follows the selected session.
 const { HeroHeader } = await import('./src/ui/HeroHeader.js');
 const header = { dayTitle: { textContent: '', setAttribute(name, value) { this[name] = value; } } };
 for (const workout of protocol.workouts) {
@@ -40,7 +40,7 @@ HeroHeader.prototype.renderDay.call(header, {});
 assert.equal(header.dayTitle.textContent, 'Workout');
 assert.doesNotMatch(stylesSource, /\.nav-item\.completed \.nav-label::after/, 'completed days must not add a bottom-nav checkmark');
 
-// PRODUCT_SPEC §3.1: 50% checks auto-complete; Finish completes the checklist and resets after four days.
+// Completion and progression: 50% counts automatically. Finish checks all exercises and closes the cycle after its last split.
 const completionEngine = await engine();
 for (let exerciseIndex = 0; exerciseIndex < 5; exerciseIndex++) await completionEngine.toggleComplete(`ex-0-${exerciseIndex}`, 0);
 assert.equal(completionEngine.summaries.length, 1, '50% checks automatically save completion');
@@ -56,7 +56,7 @@ assert.equal(completionEngine.state.day, 0);
 assert.deepEqual(completionEngine.state.completedDays, {});
 assert.equal(completionEngine.summaries.length, 4);
 
-// PRODUCT_SPEC §3.1 and §4: weekly rhythm is Monday–Sunday and duplicate local dates count once.
+// Legacy weekly completion projection: Monday–Sunday with one count per local date.
 const weeklyStorage = new StorageManager();
 weeklyStorage.recordCompletedSession('2026-08-24');
 weeklyStorage.recordCompletedSession('2026-08-24');
@@ -70,7 +70,7 @@ assert.deepEqual(weekly.days.map(day => day.date), [
     '2026-08-28', '2026-08-29', '2026-08-30'
 ]);
 
-// PRODUCT_SPEC §3.2: durable local write happens before the public logged event.
+// Saving and connection: durable local write happens before the logged event.
 const localFirstOrder = [];
 window.addEventListener('set:logged', () => localFirstOrder.push('event'));
 const localFirstEngine = await engine();
@@ -79,7 +79,7 @@ localFirstEngine.storage.mutateWorkout = async (...args) => { const result = awa
 await localFirstEngine.logSet(localFirstEngine.protocolData[0].exercises[0]._exerciseId, 80, 10, 8);
 assert.deepEqual(localFirstOrder, ['indexeddb', 'event']);
 
-// PRODUCT_SPEC §3.2: sync state is explicit and failure does not mutate pending data.
+// Saving and connection: sync state is explicit and failure preserves pending data.
 const networkStates = [];
 window.addEventListener('network:state_change', event => networkStates.push(event.detail.state));
 const pendingLogs = [{
@@ -104,12 +104,12 @@ globalThis.fetch = async () => ({ ok: true, status: 202 });
 await garmin.syncOfflineLogs(pendingLogs);
 assert.deepEqual(networkStates.slice(-2), ['SYNCING', 'LIVE']);
 
-// PRODUCT_SPEC §3.2 security: Garmin secrets stay transient in the browser and tokens live under backend .garth.
+// Garmin security: secrets stay transient in the browser and tokens live under backend .garth.
 assert.doesNotMatch(`${garminSource}\n${authSource}`, /(?:localStorage|sessionStorage)\.(?:setItem|getItem)/);
 assert.match(backendAuthSource, /\.garth/);
 assert.doesNotMatch(`${garminSource}\n${authSource}`, /oauth[12]?_token\s*=/i);
 
-// PRODUCT_SPEC §3.3: deterministic fallback is readiness-aware and exactly three sentences.
+// Coach: the deterministic exercise fallback is readiness-aware and uses three sentences.
 const coach = Object.create(ChatAssistant.prototype);
 coach.currentReadiness = 80;
 const highReadinessCue = coach._fallbackCoachingCue('Cable Fly', { repRange: '10-15', targetRir: '0-1' });
@@ -122,7 +122,7 @@ assert.equal(lowReadinessCue.split(/(?<=[.!?])\s+/).length, 3);
 assert.match(lowReadinessCue, /match or reduce/i);
 assert.match(backendCoachSource, /Maximum 3 sentences/);
 
-// PRODUCT_SPEC §5: long-press reset and installable PWA shell remain wired.
+// Workout and offline behavior: long-press reset and the installable app shell remain wired.
 assert.match(kaiSource, /addEventListener\('pointerdown', startPress\)/);
 assert.match(kaiSource, /resetDayLogs/);
 assert.match(indexHtml, /<link rel="manifest" href="\/public\/manifest\.json">/);

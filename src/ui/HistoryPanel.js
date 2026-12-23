@@ -1,7 +1,7 @@
 import { addDays } from '../core/TrainingSchedule.js';
-import { muscleSummary, checkedByMuscle } from '../core/TrainingStats.js';
+import { muscleSummary, checkedByMuscle, loggingCoverage } from '../core/TrainingStats.js';
 import { Modal } from './Modal.js';
-import { describeSet } from '../core/SetRecord.js';
+import { actualRir, phaseLabel, setResult } from '../core/SetRecord.js';
 
 export class HistoryPanel {
     constructor(engine) {
@@ -103,14 +103,19 @@ export class HistoryPanel {
                     target.textContent = checks ? 'No exercise checks in either period.' : 'No working sets in either period.';
                     return;
                 }
-                target.innerHTML = '<table><thead><tr><th>Muscle</th><th>Latest</th><th>Prior</th><th>Change</th></tr></thead><tbody></tbody></table>';
+                target.innerHTML = `<table><thead><tr><th>Muscle</th><th>${checks ? 'Latest' : 'Logged'}</th><th>Prior</th><th>Change</th></tr></thead><tbody></tbody></table>`;
                 const recorded = data.workouts.filter(w => w.sessionId >= start && w.sessionId <= today);
                 const logged = new Set(data.logs.filter(l => l.sets.length).map(l => l.workout_id || l.session_id));
-                if (!checks && recorded.length) {
+                if (!checks) {
                     const coverage = document.createElement('p');
                     coverage.className = 'history-intro';
                     const count = recorded.filter(w => logged.has(w.id || `${w.cycleId}:${w.day}`)).length;
-                    coverage.textContent = `${count} of ${recorded.length} recorded ${recorded.length === 1 ? 'workout has' : 'workouts have'} set logs in the latest period.`;
+                    const actual = loggingCoverage(snapshot,start,today);
+                    coverage.textContent = [
+                        actual.checked && `Working sets logged for ${actual.logged} of ${actual.checked} checked exercises.`,
+                        recorded.length && `Set logs in ${count} of ${recorded.length} recorded ${recorded.length === 1 ? 'workout' : 'workouts'}.`,
+                        'Change compares logged sets only. Logging can vary between periods.'
+                    ].filter(Boolean).join(' ');
                     target.prepend(coverage);
                 }
                 const body = target.querySelector('tbody');
@@ -118,7 +123,8 @@ export class HistoryPanel {
                     const row = body.insertRow();
                     if (muscle === selectedMuscle) row.className = 'selected-muscle';
                     const label = muscle.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
-                    for (const value of [label, (estimated ? '≈' : '') + current, (priorEstimated ? '≈' : '') + prior, (current > prior ? '+' : '') + (current - prior)]) {
+                    const now = current - (estimated || 0), then = prior - (priorEstimated || 0);
+                    for (const value of [label, now, then, (now > then ? '+' : '') + (now - then)]) {
                         row.insertCell().textContent = value;
                     }
                     if (!checks && sources.length) {
@@ -126,7 +132,7 @@ export class HistoryPanel {
                         details.className = 'volume-sources';
                         details.open = muscle === selectedMuscle;
                         const heading = document.createElement('summary');
-                        heading.textContent = `${current-estimated} logged + ${estimated} estimated`;
+                        heading.textContent = `Estimates · ${estimated} latest · ${priorEstimated} prior`;
                         heading.setAttribute('aria-label', label + ' · ' + heading.textContent);
                         details.append(heading);
                         for (const source of sources) {
@@ -146,7 +152,7 @@ export class HistoryPanel {
                         note.className = 'history-intro';
                         note.textContent = [last && frequency.toFixed(1) + '× / week', last && 'Last ' +
                             new Date(last+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}),
-                            priorEstimated && priorEstimated + ' estimated prior'
+                            !sources.length && priorEstimated && priorEstimated + ' estimated prior'
                         ].filter(Boolean).join(' · ');
                     }
                 }
@@ -171,12 +177,25 @@ export class HistoryPanel {
             if (!grouped.has(id)) grouped.set(id, []);
             grouped.get(id).push(log);
         }
-        const results = log => log.sets.map(set => describeSet(set, this.engine.exerciseLibrary?.[log.exercise_id]?.paired)).join(' / ');
         const appendLog = (details, log, prefix = '') => {
             const row = document.createElement('p');
-            const name = this.engine.exerciseLibrary?.[log.exercise_id]?.name || log.exercise_id;
-            row.textContent = `${prefix}${name} · ${results(log)}`;
-            details.append(row);
+            const entry = this.engine.exerciseLibrary?.[log.exercise_id];
+            row.textContent = prefix + (entry?.name || log.exercise_id);
+            const sets = document.createElement('ol');
+            sets.className = 'logged-sets';
+            log.sets.forEach((set,index) => {
+                const line = document.createElement('li');
+                const label = document.createElement('span');
+                label.textContent = phaseLabel(log.sets,index);
+                const rir = document.createElement('small');
+                rir.textContent = actualRir(set) || 'RIR unreported';
+                label.append(rir);
+                const result = document.createElement('strong');
+                result.textContent = setResult(set,entry?.paired,entry?.addedLoad);
+                line.append(label,result);
+                sets.append(line);
+            });
+            details.append(row,sets);
         };
 
         // A saved set can precede qualification, survive Undo or belong to a retired cycle.
@@ -221,8 +240,11 @@ export class HistoryPanel {
                 const checked = workout.done?.[workout.day]?.[`ex-${workout.day}-${index}`];
                 const match = session.findIndex(l => l.exercise_id === exercise._exerciseId);
                 const log = match < 0 || workout.skippedSlots?.includes(index) ? null : session.splice(match,1)[0];
-                row.textContent = workout.skippedSlots?.includes(index) ? `${exercise.name} · Skipped` : `${checked ? '✓ ' : ''}${exercise.name} · ${log ? results(log) : 'No sets logged'}`;
-                details.append(row);
+                if (log) appendLog(details,log,checked ? '✓ ' : '');
+                else {
+                    row.textContent = workout.skippedSlots?.includes(index) ? `${exercise.name} · Skipped` : `${checked ? '✓ ' : ''}${exercise.name} · No sets logged`;
+                    details.append(row);
+                }
             }
             for (const log of session) appendLog(details, log, 'Also performed · ');
             list.append(details);

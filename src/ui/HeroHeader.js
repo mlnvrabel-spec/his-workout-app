@@ -6,7 +6,7 @@ export class HeroHeader {
 
     renderDay(day, summary, counted = false) {
         if (this.progress) {
-            const label = summary?.total ? `${day.title} · ${summary.completed} of ${summary.total} checked${counted ? ' · Counted, still editable today' : ''}` : '';
+            const label = summary?.total ? `${day.title} · ${summary.label}${counted ? ' · Counted, still editable today' : ''}` : '';
             if (this.progress.textContent !== label) this.progress.textContent = label;
         }
         if (this.dayTitle) {

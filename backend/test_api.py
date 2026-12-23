@@ -39,9 +39,17 @@ def test_workout_queue():
                         assert saved["sets"][0]["rpe_source"] == effort.get("rpe_source", "unknown")
                 invalid = {**payload[0], "sets": [{**payload[0]["sets"][0], "rpe_source": "guessed"}]}
                 assert client.post("/sync/workout", json=[invalid]).status_code == 422
+                pullup = {**payload[0], "exercise_id": "NEUTRAL_PULLUP",
+                          "sets": [{**payload[0]["sets"][0], "weight_kg": 0, "load_kind": "added"}]}
+                assert client.post("/sync/workout", json=[pullup]).status_code == 202
+                pullup["sets"][0]["load_kind"] = "guessed"
+                assert client.post("/sync/workout", json=[pullup]).status_code == 422
             with sqlite3.connect(sync.QUEUE_DB_PATH) as connection:
-                saved = json.loads(connection.execute("SELECT payload FROM workout_logs").fetchone()[0])
+                saved = json.loads(connection.execute("SELECT payload FROM workout_logs WHERE exercise_id='ex_001'").fetchone()[0])
                 assert saved["sets"][0]["rpe_source"] == "reported"
+                saved = json.loads(connection.execute("SELECT payload FROM workout_logs WHERE exercise_id='NEUTRAL_PULLUP'").fetchone()[0])
+                assert saved["sets"][0]["load_kind"] == "added"
+                assert saved["sets"][0]["weight_kg"] == 0
         finally:
             sync.QUEUE_DB_PATH = original_path
 

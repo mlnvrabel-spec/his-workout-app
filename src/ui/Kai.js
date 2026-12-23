@@ -1,10 +1,11 @@
-import { nextSet, typeOfSet, isWorking, setProgress, phaseLabel, pairHint } from '../core/SetRecord.js';
+import { setReference, typeOfSet, isWorking, setProgress, phaseLabel, pairHint, knownLoad } from '../core/SetRecord.js';
 /**
  * Kai.js (Motion & Interaction Module)
  * Responsible for UI rendering, motion physics, haptics, and event delegation.
  */
 import { HeroHeader } from './HeroHeader.js';
-import { ExerciseCards, setGuidance, savingOrJustSaved, matchText } from './ExerciseCards.js';
+import { ExerciseCards, guidanceFor, savingOrJustSaved, matchText, nextLiftText } from './ExerciseCards.js';
+import { SetDrafts } from './SetDrafts.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
@@ -12,23 +13,31 @@ import { animateSelection } from './ViewNavigation.js';
 import { showNotice, dismissNotice } from './Notices.js';
 
 function updatePair(form) {
-    const hint = form.querySelector('.pair-hint');
+    const hint = form.querySelector('.pair-hint:not(.added-hint)');
     if (hint) hint.textContent = pairHint(form.elements.weight.value);
 }
 
-function updatePhase(form, engine, refill = true) {
-    const id = form.dataset.exercise;
-    const previous = engine.getPreviousLog(id, true);
-    const history = previous?.sets || [];
-    const today = engine.getExerciseLogs(id);
-    const { type, draft, match } = nextSet(history, today, form.elements.phase.value);
-    if (refill) {
-        form.elements.weight.value = draft?.weight_kg ?? '';
-        form.elements.reps.value = draft?.reps ?? '';
+function updateEffort(form) {
+    const value = form.elements.rir.value;
+    for (const button of form.querySelectorAll?.('[data-rir]') || []) {
+        if (button.dataset.rir === '') button.disabled = !value;
+        else button.setAttribute('aria-pressed',String(value === button.dataset.rir));
     }
+}
+
+function updatePhase(form, engine, keep = []) {
+    const id = form.dataset.exercise;
+    const today = engine.getExerciseLogs(id);
+    const reference = setReference(engine,id,today,form.elements.phase.value);
+    const { type, draft, match, previous, source } = reference;
+    const history = previous?.sets || [];
+    if (!keep.includes('weight')) form.elements.weight.value = draft?.weight_kg ?? '';
+    if (!keep.includes('reps')) form.elements.reps.value = draft?.reps ?? '';
     const section = form.closest('.set-logging');
     updatePair(form);
-    section.querySelector('.match-result').textContent = matchText(engine,previous,match,engine.exerciseLibrary[id]?.paired);
+    updateEffort(form);
+    section.querySelector('.match-result').textContent = matchText(engine,source,match,engine.exerciseLibrary[id]?.paired);
+    section.querySelector('[data-use-match]').hidden = !match || source === previous;
     for (const button of section.querySelectorAll('[data-copy-set]')) {
         if (history[Number(button.dataset.copySet)] === match) button.setAttribute('aria-current', 'step');
         else button.removeAttribute('aria-current');
@@ -40,9 +49,7 @@ function updatePhase(form, engine, refill = true) {
     target.hidden = !progress.reached;
     target.querySelector('p').textContent = progress.summary;
     form.closest('.card-wrapper').querySelector('.lift-progress').textContent = today.length ? progress.summary : '';
-    section.querySelector('.progression-cue').textContent = type === 'work'
-        ? setGuidance(exercise, history.filter(isWorking), today.filter(isWorking))
-        : 'Preparation set · excluded from working volume.';
+    section.querySelector('.progression-cue').textContent = guidanceFor(exercise,reference,today);
 }
 
 export function renderNetworkStatus(element, requested = 'CACHED', personalGarmin = false) {
@@ -81,7 +88,7 @@ export class Kai {
         this.heroHeader = new HeroHeader();
         this.exerciseCards = new ExerciseCards(this.els.cards, this.engine);
 
-        this.drafts = new Map();
+        this.drafts = new SetDrafts(engine);
         this.setEditor = new SetEditor(engine, showNotice);
         const networkButton = document.getElementById('network-status');
         renderNetworkStatus(networkButton);
@@ -212,12 +219,14 @@ export class Kai {
         const historyPanel = form.closest('.set-logging').querySelector('.working-history');
         if (historyPanel) historyPanel.innerHTML = this.exerciseCards.workingHistory(exercise);
         form.dataset.next = String(sets.length);
-        const history = this.engine.getPreviousLog(id, true)?.sets || [];
+        this.drafts?.drop(form);
         if (!form.dataset.editedWhileSaving) {
-            form.elements.phase.value = nextSet(history, sets).type;
+            form.elements.phase.value = setReference(this.engine,id,sets).type;
         }
         if (!form.dataset.editedEffort) form.elements.rir.value = '';
-        updatePhase(form, this.engine, !form.dataset.editedWhileSaving);
+        const keep = form.dataset.editedWhileSaving ? ['weight','reps'] : [];
+        updatePhase(form, this.engine, keep);
+        if (keep.length || form.dataset.editedEffort) this.drafts?.track(form,...keep,'rir');
         this.renderedKey = this.cardKey();
         return true;
     }
@@ -263,9 +272,7 @@ export class Kai {
                 });
             }
         }
-        for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
-            this.drafts.set(`${this.renderedCycle}:${this.renderedDay}:${form.dataset.exercise}:${form.dataset.next}`, { weight: form.elements.weight.value, reps: form.elements.reps.value, phase: form.elements.phase.value, rir: form.elements.rir.value });
-        }
+        this.drafts.prune();
         const workout = this.engine.protocolData?.[state.day];
         if (!workout) return;
 
@@ -293,8 +300,7 @@ export class Kai {
             if (previous.cue) card.querySelector('.technique-content').append(previous.cue);
         }
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
-            const draft = this.drafts.get(`${this.engine.cycleId}:${this.engine.state.day}:${form.dataset.exercise}:${form.dataset.next}`);
-            if (draft) { form.elements.weight.value = draft.weight; form.elements.reps.value = draft.reps; form.elements.rir.value = draft.rir; form.elements.phase.value = draft.phase; updatePhase(form, this.engine, false); }
+            if (this.drafts.restore(form)) updatePhase(form, this.engine, ['weight','reps']);
         }
         if (previousSheet && this.expandedCardId) {
             document.getElementById(this.expandedCardId)?.querySelector('.exercise-sheet')?.classList.add('restored');
@@ -406,10 +412,13 @@ export class Kai {
 
         const movable = this.engine.busySlots?.(state.day) || [];
         const next = this.engine.resumeSlot(state.day);
+        const nextAction = nextLiftText(this.engine,next);
         // 1. Update Exercise Cards
         const cards = document.querySelectorAll('.card-wrapper');
         cards.forEach(card => {
             const done = Boolean(checks[card.id]);
+            const advance = card.querySelector('[data-next-lift]');
+            if (advance && advance.textContent !== nextAction) advance.textContent = nextAction;
             card.classList.toggle('is-next', Number(card.dataset.idx) === next);
             card.querySelector('.check-wrap')?.setAttribute('aria-pressed', String(done));
             this.exerciseCards.updateActions?.(card, state.day, movable, done);
@@ -434,11 +443,18 @@ export class Kai {
         if (!this.els.cards) return;
         this.els.cards.addEventListener('input', event => {
             if (event.target.matches('.set-form [name="weight"]')) updatePair(event.target.form);
-            const form = event.target.closest('.set-form[data-saving]');
-            if (form) form.dataset[event.target.name === 'rir' ? 'editedEffort' : 'editedWhileSaving'] = 'true';
+            const form = event.target.closest('.set-form');
+            if (!form) return;
+            if (event.target.name === 'rir') updateEffort(form);
+            if (event.target.name !== 'phase') this.drafts.track(form,event.target.name);
+            if (form.dataset.saving) form.dataset[event.target.name === 'rir' ? 'editedEffort' : 'editedWhileSaving'] = 'true';
         });
         this.els.cards.addEventListener('change', event => {
-            if (event.target.matches('.set-form [name="phase"]')) updatePhase(event.target.form, this.engine);
+            if (event.target.matches('.set-form [name="phase"]')) {
+                const form = event.target.form;
+                updatePhase(form, this.engine, this.drafts.track(form,'phase'));
+                this.drafts.track(form);
+            }
         });
         this.els.cards.addEventListener('keydown', event => {
             if (event.key === 'Enter' && event.target.matches('.set-form input[name="weight"]')) {
@@ -449,6 +465,26 @@ export class Kai {
 
         // 1. Click Handling
         this.els.cards.addEventListener('click', async (e) => {
+            const advance = e.target.closest('[data-next-lift]');
+            if (advance) {
+                if (savingOrJustSaved(advance.form) || this.engine.pending) return;
+                this.toggleCard(advance.closest('.card-wrapper'));
+                if (!this.resumeExercise()) {
+                    const finish = document.getElementById('finish-workout-btn');
+                    finish?.scrollIntoView({block:'center'});
+                    finish?.focus({preventScroll:true});
+                }
+                return;
+            }
+            const restore = e.target.closest('[data-restore-draft], [data-drop-draft]');
+            if (restore) {
+                const form = restore.form;
+                if (form.dataset.saving) return;
+                if (restore.hasAttribute('data-drop-draft')) this.drafts.drop(form);
+                else if (this.drafts.restore(form,true)) updatePhase(form,this.engine,['weight','reps']);
+                form.elements.phase.focus({preventScroll:true});
+                return;
+            }
             const edit = e.target.closest('[data-edit-set]');
             if (edit) {
                 const card = edit.closest('.card-wrapper');
@@ -479,6 +515,14 @@ export class Kai {
                 return;
             }
             // Explicit completion is always available as a manual override.
+            if (e.target.closest('[data-leave-session]')) {
+                if (this.engine.pending || this.els.cards.querySelector('.set-form[data-saving]')) return;
+                const {isFinished,label} = this.engine.getCompletionSummary();
+                const title = this.engine.protocolData[this.engine.state.day].title;
+                document.getElementById('overview-btn').click();
+                showNotice(isFinished ? `${title} counts · ${label}. Still editable today.` : `${title} paused · ${label}. Resume this split from Home.`);
+                return;
+            }
             if (e.target.closest('#continue-workout-btn, [data-continue]')) {
                 if (await this.engine.continueWorkout()) this.els.navDock.querySelector('.nav-item.active')?.focus({preventScroll:true});
                 return;
@@ -521,23 +565,35 @@ export class Kai {
         });
 
         this.els.cards.addEventListener('click', event => {
-            const button = event.target.closest('[data-copy-set], [data-rep], [data-load]');
+            const effort = event.target.closest('[data-rir]');
+            if (effort) {
+                const rir = effort.form.elements.rir;
+                rir.value = effort.dataset.rir;
+                rir.dispatchEvent(new Event('input',{bubbles:true}));
+                return;
+            }
+            const button = event.target.closest('[data-copy-set], [data-use-match], [data-rep], [data-load]');
             if (!button) return;
             const form = button.closest('.set-logging').querySelector('.set-form');
             if (form.dataset.saving) return;
             if (button.dataset.load) {
                 form.elements.weight.stepUp(Number(button.dataset.load) * 4);
                 updatePair(form);
+                this.drafts.track(form,'weight');
             } else if (button.dataset.rep) {
                 form.elements.reps.stepUp(Number(button.dataset.rep));
+                this.drafts.track(form,'reps');
             } else {
-                const set = this.engine.getPreviousLog(form.dataset.exercise, true)?.sets[Number(button.dataset.copySet)];
-                if (!set) return;
+                const id = form.dataset.exercise;
+                const reference = setReference(this.engine,id,this.engine.getExerciseLogs(id),form.elements.phase.value);
+                const set = button.hasAttribute('data-use-match') ? reference.match : reference.previous?.sets[Number(button.dataset.copySet)];
+                if (!set || !knownLoad(set,this.engine.exerciseLibrary[id])) return;
                 form.elements.phase.value = typeOfSet(set);
-                updatePhase(form, this.engine, false);
+                updatePhase(form, this.engine, ['weight','reps']);
                 form.elements.weight.value = set.weight_kg;
                 updatePair(form);
                 form.elements.reps.value = set.reps;
+                this.drafts.track(form,'weight','reps','phase');
             }
         });
         this.els.cards.addEventListener('submit', async event => {
