@@ -5,6 +5,14 @@ import { setTypes } from '../core/SetRecord.js';
 const storageKey = 'hv3_set_drafts';
 const fields = ['weight','reps','phase','rir'];
 
+// Chrome ignores an empty string assigned to RadioNodeList.value. Explicitly
+// check the unreported option so a previous set's effort cannot carry over.
+export function setDraftValue(control, value) {
+    if (value === '' && control.length) {
+        for (const option of control) if (option.value === '') option.checked = true;
+    } else control.value = value;
+}
+
 export class SetDrafts {
     constructor(engine) {
         this.engine = engine;
@@ -70,7 +78,7 @@ export class SetDrafts {
             notice.hidden = false;
             return false;
         }
-        for (const key of fields) form.elements[key].value = draft[key];
+        for (const key of fields) setDraftValue(form.elements[key],draft[key]);
         notice.hidden = true;
         draft.offer = false;
         return true;

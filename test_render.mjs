@@ -161,7 +161,7 @@ assert.doesNotMatch(compare.workingHistory(movement),/up |down |same reps/);
 compareEngine.exerciseHistory=()=>[{day_id:'pull',sets:previous}];
 assert.equal(compare.workingHistory(movement),'');
 today=[previous[0]];
-assert.match(repeatCards.renderLogForm(movement,false), /class="match-result">Last time · 60 kg pair × 9 · 30 kg each/);
+assert.match(repeatCards.renderLogForm(movement,false), /class="match-result">Last time\n60 kg pair × 9 · 30 kg each/);
 assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="9"/);
 assert.match(setGuidance(movement,previous,today), /Try 10 reps/);
 today=[{...previous[0],weight_kg:54}];
@@ -181,8 +181,8 @@ assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);
     assert.equal(setReference(fixture,'press',[]).match,warm.sets[0]);
     const cards = new ExerciseCards(null,fixture);
     const date = new Date(old.sets[0].timestamp).toLocaleDateString(undefined,{month:'short',day:'numeric'});
-    assert.ok(cards.renderLogForm(movement,false).includes('Push A · '+date+' · 60 kg pair'));
-    assert.match(cards.renderLogForm(movement,false),/data-use-match\s*>Use matching set/);
+    assert.ok(cards.renderLogForm(movement,false).includes('Push A · '+date+'\n60 kg pair'));
+    assert.match(cards.renderLogForm(movement,false),/data-use-match\s*>Reuse<\/button>/,'An older matching session is available directly');
     fixture.exerciseHistory = ()=>[{...old,sets:old.sets.slice(0,1)},old];
     const shorter = setReference(fixture,'press',[previous[0]],'work');
     assert.equal(shorter.match,old.sets[1]);
@@ -261,7 +261,7 @@ const section = {querySelector:s=>s==='.logged-sets'?list:{},querySelectorAll:()
 const fields = {weight:{value:'40'}, reps:{value:'8'}, phase:{value:'work'}, rir:{value:'2'}};
 const saveButton = {};
 const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},elements:fields,closest:()=>section,
-    querySelector:s=>s==='.set-target'?section:saveButton};
+    querySelector:s=>s==='.set-target'?section:s.includes('aria-invalid')?null:saveButton};
 document.addEventListener=()=>{};
 document.activeElement=fields.reps;
 let rebuilds=0, updates=0;

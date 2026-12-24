@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mobile set logging regression</title>
+<link rel="stylesheet" href="./src/ui/Elena.css">
+<link rel="stylesheet" href="./src/ui/TrainingAgenda.css">
+<body data-view="workout" data-theme="light">
+<main id="cards" class="cards"></main>
+<script type="module">
+import { ExerciseCards } from './src/ui/ExerciseCards.js';
+import { Kai } from './src/ui/Kai.js';
+import { TrainingAgenda } from './src/ui/TrainingAgenda.js';
+
+// Real form controls and delegated events. No persistence, sync or user history.
+Object.defineProperty(navigator, 'vibrate', {value:()=>false});
+const check = (ok, message) => { if (!ok) throw Error(document.title = 'FAIL ' + message); };
+const cards = document.getElementById('cards');
+const sets = [];
+const previous = {day_id:'a', sets:[{weight_kg:40, reps:8, timestamp:'2026-01-08T12:00:00Z'}]};
+const lift = {_exerciseId:'press', name:'Sample press', sets:3, reps:'6-10', rir:'1-2', rest:'3m'};
+const day = {id:'a', title:'Example', exercises:[lift]};
+let reads = 0;
+const engine = {
+    protocolData:[day], state:{day:0,done:{}}, storage:{getLightState(){}}, exerciseLibrary:{press:{paired:true}},
+    currentSession:{day_id:'a',session_id:'sample:0'}, cycleId:'sample',
+    getExerciseOrder:()=>[0], isSkipped:()=>false, isDaySealed:()=>false, resumeSlot:()=>0,
+    getExerciseLogs:()=>sets, getPreviousLog:()=>previous, getScheduleView(){reads++;return {};},
+    async logExercise(name, weight, reps, rpe, phase) {
+        await Promise.resolve();
+        sets.push({set_number:sets.length+1, weight_kg:Number(weight), reps:Number(reps), rpe, set_type:phase});
+        check(ui.appendSavedSet(), 'Save must keep the mounted form');
+        window.dispatchEvent(new CustomEvent('engine:state_updated',{detail:{type:'set_saved'}}));
+        return true;
+    }
+};
+new TrainingAgenda(document.createElement('section'),engine);
+const renderer = new ExerciseCards(cards,engine);
+cards.append(renderer.createCard(0,day,lift,0,'ex-0-0',false,true));
+const ui = Object.assign(Object.create(Kai.prototype), {
+    engine, exerciseCards:renderer, els:{cards}, drafts:{track:()=>['weight','reps'],drop(){}}
+});
+ui.renderedKey = ui.cardKey();
+ui.setupEventDelegation();
+const sheet = cards.querySelector('.card-details');
+sheet.classList.add('restored');
+sheet.showModal();
+const form = sheet.querySelector('.set-form');
+const {weight,reps,phase,rir} = form.elements;
+const save = form.querySelector('.save-set-btn');
+for (const input of form.querySelectorAll('input,button:not(:disabled)')) {
+    const box = input.getBoundingClientRect();
+    if (!input.closest('[hidden]')) check(box.width >= 44 && box.height >= 44, 'Small target ' + input.outerHTML);
+}
+check(sheet.scrollWidth <= sheet.clientWidth, 'Horizontal overflow');
+check(save.getBoundingClientRect().bottom <= innerHeight, 'Save needs scrolling');
+form.querySelector('[data-rep="1"]').click();
+form.querySelector('[name=phase][value=ramp]').click();
+check(phase.value === 'ramp' && reps.value === '9', 'Phase discarded the adjustment');
+form.querySelector('[name=phase][value=work]').click();
+form.querySelector('[data-use-match]').click();
+check(weight.value === '40' && reps.value === '8' && !sets.length, 'Reuse must only change the draft');
+reps.value = '2.5';
+save.click();
+check(!sets.length && document.activeElement === reps && document.getElementById(reps.getAttribute('aria-describedby'))?.textContent, 'Missing field error');
+reps.value = '8';
+reps.dispatchEvent(new Event('input',{bubbles:true}));
+check(!reps.hasAttribute('aria-invalid') && !reps.hasAttribute('aria-describedby'), 'Stale validation');
+form.querySelector('[name=rir][value="0"]').click();
+save.focus();
+const before = reads;
+save.click();
+save.click();
+await new Promise(resolve => setTimeout(resolve,0));
+check(document.activeElement === save, 'Keyboard focus lost on Save');
+check(sets.length === 1 && sets[0].rpe === 10 && rir.value === '', 'Zero RIR lost or carried into the next set');
+check(reads === before, 'Saving rebuilt the hidden Calendar');
+document.body.dataset.view = 'agenda';
+window.dispatchEvent(new CustomEvent('engine:state_updated',{detail:{type:'set_saved'}}));
+check(reads === before + 1, 'Visible Calendar missed a save');
+document.body.dataset.view = 'workout';
+document.title = 'PASS mobile logging, focus, effort and Calendar';
+</script>
+</body>
+</html>

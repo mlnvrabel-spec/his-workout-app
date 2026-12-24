@@ -10,8 +10,8 @@ import { SetEditor } from './src/ui/SetEditor.js';
 
 const editor = new SetEditor({
     getExerciseLogs: () => [{set_number: 1, weight_kg: 20, reps: 8}],
-    isDaySealed: () => false, currentSession: {}, state: {day: 0},
-    protocolData: [{exercises: []}], exerciseLibrary: {}
+    isDaySealed: () => false, currentSession: {}, state: {day: 0, done: {}},
+    protocolData: [{exercises: [{_exerciseId: 'sample', name: 'Sample press'}]}], exerciseLibrary: {}
 });
 editor.open('sample', 1);
 const root = document.documentElement;

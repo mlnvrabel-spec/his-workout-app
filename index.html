@@ -247,8 +247,8 @@
                 if (event.detail.type === 'cycle_restarted') setView('workout', { reset: true });
             });
             document.getElementById('agenda-home-btn').addEventListener('click', () => {
-                setView('agenda');
                 agenda.render();
+                setView('agenda');
             });
             document.getElementById('workout-nav-btn').addEventListener('click', () => setView('workout'));
             agendaElement.addEventListener('agenda:open-workout', async event => {

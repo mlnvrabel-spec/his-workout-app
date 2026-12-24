@@ -62,7 +62,12 @@ export class TrainingAgenda {
         this.attachDrag();
         window.addEventListener('engine:ready', () => this.render());
         window.addEventListener('garmin:activities_updated', () => this.render());
-        window.addEventListener('engine:state_updated', () => { this.cancelDrag(); this.render(); });
+        window.addEventListener('engine:state_updated', ({detail}) => {
+            this.cancelDrag();
+            // The Calendar entry point renders the latest schedule before restoring its scroll.
+            if (document.body.dataset.view === 'workout' && ['set_saved','set_corrected','exercise_complete'].includes(detail.type)) return;
+            this.render();
+        });
         this.render();
     }
 

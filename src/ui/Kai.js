@@ -5,7 +5,7 @@ import { setReference, typeOfSet, isWorking, setProgress, phaseLabel, pairHint, 
  */
 import { HeroHeader } from './HeroHeader.js';
 import { ExerciseCards, guidanceFor, savingOrJustSaved, matchText, nextLiftText } from './ExerciseCards.js';
-import { SetDrafts } from './SetDrafts.js';
+import { SetDrafts, setDraftValue } from './SetDrafts.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
 import { SetEditor } from './SetEditor.js';
@@ -17,12 +17,12 @@ function updatePair(form) {
     if (hint) hint.textContent = pairHint(form.elements.weight.value);
 }
 
-function updateEffort(form) {
-    const value = form.elements.rir.value;
-    for (const button of form.querySelectorAll?.('[data-rir]') || []) {
-        if (button.dataset.rir === '') button.disabled = !value;
-        else button.setAttribute('aria-pressed',String(value === button.dataset.rir));
-    }
+function clearCorrectedError(form) {
+    const field = form.querySelector('input[aria-invalid="true"]');
+    if (!field?.validity.valid) return;
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+    form.querySelector('.set-field-error').textContent = '';
 }
 
 function updatePhase(form, engine, keep = []) {
@@ -35,9 +35,11 @@ function updatePhase(form, engine, keep = []) {
     if (!keep.includes('reps')) form.elements.reps.value = draft?.reps ?? '';
     const section = form.closest('.set-logging');
     updatePair(form);
-    updateEffort(form);
+    clearCorrectedError(form);
     section.querySelector('.match-result').textContent = matchText(engine,source,match,engine.exerciseLibrary[id]?.paired);
-    section.querySelector('[data-use-match]').hidden = !match || source === previous;
+    const reuse = section.querySelector('[data-use-match]');
+    reuse.hidden = !match;
+    reuse.disabled = !keep.length && match === draft && source === previous;
     for (const button of section.querySelectorAll('[data-copy-set]')) {
         if (history[Number(button.dataset.copySet)] === match) button.setAttribute('aria-current', 'step');
         else button.removeAttribute('aria-current');
@@ -223,7 +225,7 @@ export class Kai {
         if (!form.dataset.editedWhileSaving) {
             form.elements.phase.value = setReference(this.engine,id,sets).type;
         }
-        if (!form.dataset.editedEffort) form.elements.rir.value = '';
+        if (!form.dataset.editedEffort) setDraftValue(form.elements.rir, '');
         const keep = form.dataset.editedWhileSaving ? ['weight','reps'] : [];
         updatePhase(form, this.engine, keep);
         if (keep.length || form.dataset.editedEffort) this.drafts?.track(form,...keep,'rir');
@@ -311,7 +313,8 @@ export class Kai {
         this.updateNavState(state.day);
         if (focusName) {
             const form = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === focusName.exercise);
-            (focusName.name === 'submit' ? form?.querySelector('button[type="submit"]') : form?.elements[focusName.name])?.focus({ preventScroll: true });
+            const field = focusName.name === 'submit' ? form?.querySelector('button[type="submit"]') : form?.elements[focusName.name];
+            (field instanceof RadioNodeList ? [...field].find(input => input.checked) : field)?.focus({ preventScroll: true });
         }
     }
 
@@ -354,21 +357,15 @@ export class Kai {
     toggleCard(card) {
         const wasActive = this.expandedCardId === card.id;
         this.expandedCardId = wasActive ? null : card.id;
-        document.querySelectorAll('.card-wrapper').forEach(item => item.classList.remove('active'));
         this.syncExpandedCards();
-        if (!wasActive) {
-            card.classList.add('active');
-            this.syncExpandedCards();
-
-            if (!this.engine.isDaySealed() && this.chat && !card.querySelector('.coach-cue')) {
-                const exercise = this.engine.protocolData[this.engine.state.day].exercises[Number(card.dataset.idx)];
-                const cue = document.createElement('p');
-                cue.className = 'progression-cue coach-cue';
-                cue.textContent = 'Loading coaching cue…';
-                card.querySelector('.technique-content').append(cue);
-                this.chat.generateCoachingCue(exercise._exerciseId, exercise.name, { localOnly:true, targetRir: exercise.rir, repRange: exercise.reps })
-                    .then(text => { cue.textContent = 'Local guidance · ' + text; });
-            }
+        if (!wasActive && !this.engine.isDaySealed() && this.chat && !card.querySelector('.coach-cue')) {
+            const exercise = this.engine.protocolData[this.engine.state.day].exercises[Number(card.dataset.idx)];
+            const cue = document.createElement('p');
+            cue.className = 'progression-cue coach-cue';
+            cue.textContent = 'Loading coaching cue…';
+            card.querySelector('.technique-content').append(cue);
+            this.chat.generateCoachingCue(exercise._exerciseId, exercise.name, { localOnly:true, targetRir: exercise.rir, repRange: exercise.reps })
+                .then(text => { cue.textContent = 'Local guidance · ' + text; });
         }
     }
 
@@ -442,10 +439,13 @@ export class Kai {
     setupEventDelegation() {
         if (!this.els.cards) return;
         this.els.cards.addEventListener('input', event => {
-            if (event.target.matches('.set-form [name="weight"]')) updatePair(event.target.form);
             const form = event.target.closest('.set-form');
             if (!form) return;
-            if (event.target.name === 'rir') updateEffort(form);
+            if (event.target.name === 'weight') updatePair(form);
+            if (event.target.type === 'number') {
+                form.querySelector('[data-use-match]').disabled = false;
+                clearCorrectedError(form);
+            }
             if (event.target.name !== 'phase') this.drafts.track(form,event.target.name);
             if (form.dataset.saving) form.dataset[event.target.name === 'rir' ? 'editedEffort' : 'editedWhileSaving'] = 'true';
         });
@@ -482,7 +482,7 @@ export class Kai {
                 if (form.dataset.saving) return;
                 if (restore.hasAttribute('data-drop-draft')) this.drafts.drop(form);
                 else if (this.drafts.restore(form,true)) updatePhase(form,this.engine,['weight','reps']);
-                form.elements.phase.focus({preventScroll:true});
+                form.querySelector('[name=phase]:checked').focus({preventScroll:true});
                 return;
             }
             const edit = e.target.closest('[data-edit-set]');
@@ -565,13 +565,6 @@ export class Kai {
         });
 
         this.els.cards.addEventListener('click', event => {
-            const effort = event.target.closest('[data-rir]');
-            if (effort) {
-                const rir = effort.form.elements.rir;
-                rir.value = effort.dataset.rir;
-                rir.dispatchEvent(new Event('input',{bubbles:true}));
-                return;
-            }
             const button = event.target.closest('[data-copy-set], [data-use-match], [data-rep], [data-load]');
             if (!button) return;
             const form = button.closest('.set-logging').querySelector('.set-form');
@@ -595,6 +588,8 @@ export class Kai {
                 form.elements.reps.value = set.reps;
                 this.drafts.track(form,'weight','reps','phase');
             }
+            form.querySelector('[data-use-match]').disabled = false;
+            clearCorrectedError(form);
         });
         this.els.cards.addEventListener('submit', async event => {
             const form = event.target.closest('.set-form');
@@ -604,23 +599,23 @@ export class Kai {
             const inputs = [form.elements.weight, form.elements.reps];
             inputs.forEach(input => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
             const invalid = inputs.find(input => !input.checkValidity());
-            const feedback = form.querySelector('.set-feedback');
+            const error = form.querySelector('.set-field-error');
+            form.querySelector('.set-feedback').textContent = '';
             if (invalid) {
-                const message = invalid.name === 'weight' ? 'Enter a load from 0 to 2000 kg, in steps of 0.25 kg.' : 'Enter a whole number of reps from 1 to 1000.';
                 invalid.setAttribute('aria-invalid', 'true');
-                feedback.id = `set-feedback-${form.dataset.exercise}`;
-                invalid.setAttribute('aria-describedby', feedback.id);
-                feedback.hidden = false;
-                feedback.textContent = message;
-                feedback.classList.add('is-error');
+                error.id = `set-error-${form.dataset.exercise}`;
+                invalid.setAttribute('aria-describedby', error.id);
+                error.textContent = invalid.name === 'weight' ? 'Enter 0–2000 kg in 0.25 kg steps.' : 'Enter 1–1000 whole reps.';
                 invalid.focus();
                 return;
             }
+            error.textContent = '';
             form.dataset.saving = 'true';
             const session = this.engine.currentSession.session_id;
             const button = form.querySelector('button[type="submit"]');
             const previousAction = button.textContent;
-            button.disabled = true;
+            // The submission guard blocks repeats while the keyboard stays on Save.
+            button.setAttribute('aria-disabled', 'true');
             button.textContent = 'Saving…';
             form.setAttribute('aria-busy', 'true');
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
@@ -653,12 +648,12 @@ export class Kai {
                 currentForm.removeAttribute('aria-busy');
                 delete currentForm.dataset.saving;
                 const currentButton = currentForm.querySelector('button[type="submit"]');
-                currentButton.disabled = false;
+                currentButton.removeAttribute('aria-disabled');
                 if (!saved && currentForm === form) currentButton.textContent = previousAction;
                 if (saved) currentForm.dataset.savedAt = String(performance.now());
             }
             form.removeAttribute('aria-busy');
-            button.disabled = false;
+            button.removeAttribute('aria-disabled');
             delete form.dataset.saving;
             delete form.dataset.editedWhileSaving;
             delete form.dataset.editedEffort;

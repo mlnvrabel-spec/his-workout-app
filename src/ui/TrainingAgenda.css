@@ -337,9 +337,12 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
 @media(forced-colors:active) {.notice,.notice button {outline:1px solid CanvasText}}
 .set-form .set-feedback { min-height: 24px; }
 .set-form .set-feedback:not(:empty) {
-    justify-self:start;padding:3px 10px;background:var(--teal-dim);border-radius:12px;font-weight:500;
+    padding:3px 6px;background:var(--teal-dim);border-radius:12px;font-weight:500;
 }
-.set-form .set-feedback.is-error:not(:empty) {background:var(--red-dim)}
+[data-theme="light"] .set-feedback:not(.is-error){color:color-mix(in srgb,var(--teal) 75%,var(--text1))}
+.set-form .set-feedback.is-error:not(:empty) {color:var(--text1);background:var(--red-dim)}
+.set-field-error{grid-column:1/-1;color:var(--red);font:500 13px/1.45 var(--font)}
+.set-field-error:empty{display:none}
 .set-form[aria-busy="true"] .save-set-btn { opacity: .65; }
 .save-set-btn { min-width: 94px; font-variant-numeric: tabular-nums; }
 .logged-sets .just-saved { animation: saved-row var(--ui-panel) var(--ui-ease), saved-tint var(--ui-panel) ease-out; }
@@ -398,6 +401,8 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
 }
 @media (prefers-reduced-motion: reduce) {
     .session-lens, .check-box svg, :where(button) { transition: none !important; }
+    /* Even a tiny transition defers the keyboard inset and scroll limit by a frame. */
+    .set-editor, .set-editor-form, .exercise-sheet, .exercise-sheet * { transition-property: none; }
     .logged-sets .just-saved, .card-wrapper.active .details-inner,
     .agenda-dialog:not([hidden]) .agenda-dialog-panel, .set-editor:not([hidden]) .set-editor-form,
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
@@ -574,27 +579,68 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .sheet-complete{width:100%;margin-top:16px;color:var(--split-ink);background:var(--accent-dim)}
 .cards .exercise-sheet .details-inner{opacity:1;transform:none;padding:6px 0;transition:none}
 .exercise-sheet .set-logging{display:flex;flex-direction:column}
-.exercise-sheet .set-form{order:-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
-.exercise-sheet .set-form :is(.set-phase,.save-set-btn,.set-adjust,.set-feedback){grid-column:1/-1}
-.exercise-sheet .save-set-btn{min-height:48px}
-.exercise-sheet .set-form{align-items:start}
-.exercise-sheet .set-adjust{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.exercise-sheet .set-adjust button{font-size:12px;padding:0 2px}
-.exercise-sheet .set-adjust select{margin:0;padding:0 2px}
-.effort-choices,.restore-draft:not([hidden]){grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.effort-choices{color:var(--text2);font:500 13px var(--font);justify-content:space-between}
-.effort-choices :is(select,button),.restore-draft button,.draft-context [data-use-match]{
+.exercise-sheet .set-form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px 12px;margin-bottom:20px}
+.exercise-sheet .save-set-btn{grid-column:1/-1;min-height:48px;font:550 15px var(--font)}
+.set-form input[type=number]{
+    font:550 21px var(--font);font-variant-numeric:tabular-nums;padding:6px 10px;margin-top:5px;
+}
+.set-form input[type=number]:not([aria-invalid]):not(:focus){border-color:color-mix(in srgb,var(--check-border) 72%,var(--text1))}
+.load-label{display:flex;align-items:baseline;justify-content:space-between;gap:0 4px;flex-wrap:wrap}
+.load-label .pair-hint:not(:empty){margin-top:0;line-height:inherit}
+.exercise-sheet .set-adjust{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.exercise-sheet .set-adjust button{font-size:13px;font-weight:500;padding:0 2px}
+.set-adjust button:nth-child(2){margin-right:3px}
+.set-adjust button:nth-child(3){margin-left:3px}
+.effort-caption{
+    grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:2px;flex-wrap:wrap;
+    color:var(--text2);font:500 12px var(--font)
+}
+.effort-caption:has(.is-error){flex-direction:column-reverse;align-items:start}
+.exercise-sheet .set-logging .detail-label{margin:0}
+.exercise-sheet .logged-sets{margin:4px 0}
+/* Keep native radio semantics, arrow keys and a full-size hit area on each label. */
+.set-options{
+    grid-column:1/-1;min-width:0;border:0;display:grid;grid-auto-flow:column;
+    grid-auto-columns:minmax(44px,1fr);gap:2px
+}
+.set-form .set-options label{
+    display:grid;place-items:center;position:relative;min-height:44px;
+    color:var(--text1);font:500 14px var(--font);border-radius:10px;font-variant-numeric:tabular-nums
+}
+.set-options input[type=radio]{position:absolute;inset:0;height:100%;margin:0;min-height:0;opacity:0;cursor:pointer}
+.set-options label:has(:focus-visible){outline:2px solid var(--text1);outline-offset:-3px}
+.phase-choices{background:var(--split-track);border-radius:14px;padding:3px}
+.phase-choices label:has(:checked){background:var(--split-fill);color:var(--split-ink);box-shadow:inset 0 0 0 1px var(--split-ink);font-weight:650}
+.effort-choices label{background:var(--surface2)}
+.effort-choices label:has(:checked){background:var(--accent-dim);color:var(--split-ink);box-shadow:inset 0 0 0 1px var(--split-ink)}
+.set-form .effort-choices label:last-child{font-size:12px;color:var(--text2);background:none;box-shadow:none}
+@media(forced-colors:active){
+    .set-options label:has(:checked){text-decoration:underline double}
+}
+@media(max-width:355px){
+    .effort-choices{margin-inline:-12px;gap:0}
+    .set-form .effort-choices label{border-radius:8px}
+    .set-form .effort-choices label:not(:has(:checked)){box-shadow:inset 0 0 0 1px var(--bg)}
+}
+@media(max-width:319px){
+    .effort-choices{grid-auto-flow:row;grid-template-columns:repeat(4,1fr);margin:0}
+}
+.restore-draft:not([hidden]){grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.restore-draft button,.draft-context [data-use-match]{
     border:0;background:var(--surface2);color:var(--text1);min-height:44px;min-width:44px;padding:4px;
     cursor:pointer;font:500 14px var(--font);border-radius:10px;font-variant-numeric:tabular-nums
 }
-.effort-choices select{font-size:16px;max-width:76px}
-.effort-choices [aria-pressed=true]{background:var(--accent-dim);color:var(--split-ink);box-shadow:inset 0 0 0 1px var(--split-ink)}
-.effort-choices button:disabled{background:transparent;color:var(--text2);cursor:default}
 .restore-draft [data-restore-draft]{flex:1;background:var(--accent-dim);color:var(--split-ink)}
-.draft-context [data-use-match]{padding-inline:12px;margin:6px 0}
-.draft-context{grid-column:1/-1;color:var(--text2);font:400 13px/1.45 var(--font)}
-.draft-context .match-result{color:var(--split-ink);font-weight:550;font-variant-numeric:tabular-nums;text-wrap:balance}
-.draft-context .progression-cue{margin:0}
+.draft-context [data-use-match]{padding-inline:12px;color:var(--split-ink);background:var(--accent-dim);font-size:13px}
+.draft-context [data-use-match]:disabled{visibility:hidden}
+.draft-context{
+    grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 6px;
+    color:var(--text2);font:400 13px/1.45 var(--font)
+}
+.draft-context .match-result:empty{display:none}
+.draft-context .match-result{color:var(--split-ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:pre-line}
+.draft-context .match-result::first-line{color:var(--text2);font-size:12px;font-weight:450}
+.draft-context .progression-cue{grid-column:1/-1;margin:0}
 .pair-hint:not(:empty){display:block;font:500 12px/1.4 var(--font);color:var(--split-ink);margin-top:4px}
 .set-editor-fields{align-items:start}
 .logged-sets li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:8px;line-height:1.45;min-height:44px}
@@ -631,6 +677,12 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 #overview .ov-period{color:var(--text2);font-size:13px}
 /* Keep the input position stable as feedback and saved rows appear below it. */
 .cards .card-wrapper dialog.exercise-sheet[open]:has(.set-form){height:88dvh}
+@media(max-height:650px){
+    .exercise-sheet .set-form{margin-top:8px;gap:6px 10px}
+    .cards .card-wrapper dialog.exercise-sheet[open]:has(.set-form){
+        height:96dvh;max-height:calc(96dvh - env(safe-area-inset-top))
+    }
+}
 .exercise-sheet .set-logging { overflow-anchor:none }
 
 .card-wrapper.done .sheet-complete{display:none}

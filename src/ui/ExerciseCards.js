@@ -14,7 +14,7 @@ export function matchText(engine, previous, match, paired) {
     const split = engine.protocolData?.find(day => day.id === previous.day_id)?.title;
     const date = new Date(match.timestamp);
     const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
-    return ['Last time', split, when, setResult(match,paired)].filter(Boolean).join(' · ');
+    return ['Last time', split, when].filter(Boolean).join(' · ') + '\n' + setResult(match,paired);
 }
 
 export function guidanceFor(exercise, reference, today) {
@@ -294,7 +294,7 @@ export class ExerciseCards {
             event.stopPropagation();
             // Keep the numeric field focused while a tap submits its form.
             const save = event.target.closest('.save-set-btn');
-            if (save && document.activeElement?.matches('input') && document.activeElement.form === save.form) {
+            if (save && document.activeElement?.matches('input[type="number"]') && document.activeElement.form === save.form) {
                 event.preventDefault();
             }
         });
@@ -380,14 +380,24 @@ export class ExerciseCards {
         return `<section class="set-logging" aria-label="${escapeHTML(exercise.name)} set log">
             ${finished ? '' : `<form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" novalidate>
                 <div class="restore-draft" hidden><button type="button" data-restore-draft></button><button type="button" data-drop-draft>Discard</button></div>
-                <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}" ${key === type ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+                <fieldset class="set-options phase-choices">
+                    <legend class="sr-only">Set type</legend>
+                    ${Object.entries(setTypes).map(([key,label]) => `<label><input type="radio" name="phase" value="${key}" aria-label="${label}" ${key === type ? 'checked' : ''}>${key === 'work' ? 'Working' : label}</label>`).join('')}
+                </fieldset>
                 <div class="draft-context">
                     <p class="match-result">${escapeHTML(matchText(this.engine,source,match,dumbbells))}</p>
-                    <button type="button" data-use-match ${match && source !== previous ? '' : 'hidden'}>Use matching set</button>
+                    <button type="button" aria-label="Reuse matching load and reps" data-use-match
+                        ${!match ? 'hidden' : match === last && source === previous ? 'disabled' : ''}>Reuse</button>
                     <p class="progression-cue">${escapeHTML(guidanceFor(exercise,reference,sets))}</p>
                 </div>
-                <label>${added ? 'Added kg' : dumbbells ? 'Pair · kg' : 'Load · kg'}<input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">${added ? '<small class="pair-hint added-hint">0 = bodyweight</small>' : dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}</label>
-                <label>Reps<input name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} repetitions"></label>
+                <label>
+                    <span class="load-label">${added ? 'Added kg' : dumbbells ? 'Pair · kg' : 'Load · kg'}
+                        ${added ? '<small class="pair-hint added-hint">0 = bodyweight</small>' : dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}
+                    </span>
+                    <input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">
+                </label>
+                <label>Reps<input name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} reps"></label>
+                <p class="set-field-error" role="alert"></p>
                 <div class="set-target" ${progress.reached ? '' : 'hidden'}>
                     <p>${progress.summary}</p>
                     <button class="next-lift" type="button" data-next-lift>${escapeHTML(nextAction)}</button>
@@ -398,20 +408,20 @@ export class ExerciseCards {
                     ${loadButtons(dumbbells,stepSetting(this.engine,exercise._exerciseId))}
                     <button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
                 </div>
-                <div class="effort-choices" role="group" aria-label="Actual reps in reserve, optional">
-                    <span>RIR</span>
-                    ${[0,1,2].map(n => `<button type="button" data-rir="${n}" aria-label="${n} RIR" aria-pressed="false">${n}</button>`).join('')}
-                    <select name="rir" aria-label="More RIR values, 3 to 5"><option value="">More</option>${[0,1,2].map(n => `<option hidden value="${n}">More</option>`).join('')}${[3,4,5].map(n => `<option>${n}</option>`).join('')}</select>
-                    <button type="button" data-rir="" aria-label="Clear actual RIR" disabled>Clear</button>
-                </div>
-                <p class="set-feedback" role="status" aria-live="polite"></p>
+                <div class="effort-caption"><span>Actual RIR · optional</span><p class="set-feedback" role="status" aria-live="polite"></p></div>
+                <fieldset class="set-options effort-choices">
+                    <legend class="sr-only">Actual reps in reserve, optional</legend>
+                    ${[0,1,2,3,4,5].map(n => `<label><input type="radio" name="rir" value="${n}" aria-label="${n} RIR">${n}</label>`).join('')}
+                    <label><input type="radio" name="rir" value="" aria-label="Clear actual RIR, unreported" checked>Clear</label>
+                </fieldset>
             </form>`}
+            <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
+            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
             ${prior && !finished ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
             <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${knownLoad(set,entry) ? '' : 'disabled'} ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells,added))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells,added))}</button></li>`).join('')}</ol></details>` : ''}
             <div class="working-history">${trends}</div>
-            <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
-            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
             ${finished ? '' : `<div class="logging-guidance">
+            <p class="exercise-hint">Choose Working for lighter ramp-up sets that count toward your target.</p>
             ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${alternatives.length ? '<p class="exercise-hint">Tap the number to reorder or swap. Swipe left to skip or restore, right for Machine busy.</p>' : ''}</div>`}
         </section>`;
     }
