@@ -201,18 +201,14 @@ export class Overview {
             `<section class="ov-tile ov-volume"><button data-action="step:-1" aria-label="Previous muscle">${icon('next','back')}</button><div class="ov-track">${slides.join('')}</div><button data-action="step:1" aria-label="Next muscle">${icon('next')}</button><span class="ov-pages" aria-hidden="true">${'<i></i>'.repeat(slides.length)}</span></section>`,
             tile(nextRun?'agenda:'+nextRun.date:'agenda',label('Norwegian 4×4',runContext(view,nextRun))+icon('run')+icon('next'),'ov-run')
         ];
+        let setup = '';
         if (fresh) {
             const next = view.entries.find(e => e.date>today && e.status==='planned' && ['gym','run'].includes(e.kind));
-            cards[1]=cards[2]=cards[3]='';
-            const slot = this.order.find(i=>[1,2,3].includes(i) && !this.hidden.has(i));
-            if (slot !== undefined) {
-                cards[slot] = (next && !(next===nextRun && !this.hidden.has(4)) ?
+            setup = (next && !(next===nextRun && !this.hidden.has(4)) ?
                     tile('agenda:'+next.date,label(next.title,'Next · '+dateLabel(next.date))+icon('next'),'ov-next') : '') +
                     '<div class="ov-start"><button data-action="backfill">Record a past activity</button><button data-action="restore">Restore backup</button></div>';
-            }
-            if (!nextRun) cards[4]='';
         }
-        root.innerHTML=this.order.filter(i=>!this.hidden.has(i)).map(i=>cards[i]).join('')+'<button data-action="edit">Customize Home</button>';
+        root.innerHTML=this.order.filter(i=>!this.hidden.has(i)).map(i=>cards[i]).join('')+setup+'<button data-action="edit">Customize Home</button>';
         this.track=root.querySelector('.ov-track');
         if(this.track){
             this.pages=root.querySelector('.ov-pages');
