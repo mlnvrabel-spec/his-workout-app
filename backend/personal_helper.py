@@ -18,6 +18,14 @@ BASE = "https://personal.connectapi.garmin.com"
 DIST = Path(__file__).resolve().parents[1] / "dist"
 
 
+class GarminRequestError(HTTPException):
+    def __init__(self, status, detail):
+        super().__init__(503, detail)
+        self.reason = {401: "garmin_access", 403: "garmin_access", 429: "garmin_rate_limited"}.get(
+            status, "garmin_unavailable"
+        )
+
+
 def personal_token(client, key):
     response = client.post("/personalapitoken-service/personal-api/personal-api-key/token",
                            headers={"Authorization": f"ApiKey {key}"})
@@ -29,6 +37,15 @@ def personal_token(client, key):
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
         raise HTTPException(502, "Garmin's token exchange returned an unreadable access token.")
     return token
+
+
+def norwegian_workout(item):
+    # Workout names, when present, are stronger evidence than the activity title.
+    workout = item.get("workoutName")
+    interval = r"4\s*[x×]\s*4"
+    name = str(workout or item.get("activityName") or "").strip().casefold()
+    return bool((workout and re.fullmatch(interval, name))
+                or re.search(rf"\bnorwegian[\s:–-]+{interval}\b", name))
 
 
 def fetch_activities(key, *, strength=False, phone=False):
@@ -57,14 +74,18 @@ def fetch_activities(key, *, strength=False, phone=False):
                 if phone:
                     # Only the match hint leaves the relay. The title may contain a location.
                     name = str(item.get("activityName") or "").strip().casefold()
-                    record += (not strength and name == "puchov - vo2max norwegian 4x4",)
+                    if strength:
+                        match = re.fullmatch(r"((?:push|pull) [ab])(?: v[23])?(?: kg)?", name)
+                        record += (match[1].title() if match else None,)
+                    else:
+                        record += (norwegian_workout(item),)
                 records.append(record)
             return records
     except httpx.HTTPStatusError as error:
         status = error.response.status_code
         detail = {401: "Garmin rejected the key or token.", 403: "Garmin denied access.",
                   429: "Garmin rate limit reached. Try later."}.get(status, "Garmin request failed.")
-        raise HTTPException(503, f"Garmin {stage} returned HTTP {status}. {detail}") from None
+        raise GarminRequestError(status, f"Garmin {stage} returned HTTP {status}. {detail}") from None
     except httpx.RequestError:
         raise HTTPException(502, f"The laptop could not reach Garmin during the {stage}.") from None
     except (KeyError, ValueError, TypeError, AttributeError):

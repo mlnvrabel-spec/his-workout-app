@@ -177,41 +177,55 @@ try {
         { id: '1234', kind: 'strength', started: '2026-11-03T18:30:00+01:00' }
     ];
     calendar.engine.garminWorkoutLinks = {};
+    calendar.engine.summaries = [];
     calendar.engine.getGarminWorkoutMatches = WorkoutEngine.prototype.getGarminWorkoutMatches;
-    calendar.render();
-    calendar.render();
+    const renderImports = () => {
+        const getView = calendar.engine.getScheduleView;
+        calendar.engine.getScheduleView = () => {
+            const view = getView();
+            return { ...view, garmin: WorkoutEngine.prototype.garminActivityView.call(calendar.engine, view.entries, view.today) };
+        };
+        try { calendar.render(); } finally { calendar.engine.getScheduleView = getView; }
+    };
+    renderImports();
     const recordedDay = calendar.element.innerHTML.split('<section class="agenda-day ').slice(1)
         .find(section => section.includes('data-date="2026-11-03"'));
     assert.match(recordedDay, /Garmin run.*23:45<\/time>/s, 'Use the watch-local day and time');
     assert.match(recordedDay, /Push A/, 'Keep the existing session on the same day');
-    assert.match(recordedDay, /Push A.*Garmin matched to plan at 18:30/s);
-    assert.doesNotMatch(recordedDay, />Garmin strength</, 'A single same-day plan and its recording use one card');
+    assert.match(recordedDay, /Garmin strength.*Review match/s, 'Date alone cannot identify the split');
     assert.equal(calendar.element.innerHTML.match(/>Garmin run</g).length, 1);
     calendar.engine.garminWorkoutLinks = { '1234': entry.id };
-    calendar.render();
+    calendar.engine.getScheduleView = () => ({ today: '2026-11-03', entries: [{ ...entry, status: 'completed' }] });
+    renderImports();
     assert.match(calendar.element.innerHTML, /Push A.*Garmin recorded at 18:30/s);
     assert.doesNotMatch(calendar.element.innerHTML, />Garmin strength</);
-    calendar.engine.getScheduleView = () => ({ today: '2026-11-03', entries: [{ ...entry, status: 'completed' }] });
+    calendar.engine.protocolData = [{title:'Push A'}];
+    calendar.engine.garminActivities[1].split = 'Push A';
     calendar.engine.garminWorkoutLinks = {};
-    calendar.render();
+    renderImports();
     assert.match(calendar.element.innerHTML, /Push A.*Garmin recorded at 18:30/s);
     assert.doesNotMatch(calendar.element.innerHTML, />Garmin strength</, 'One completed workout auto-matches');
     calendar.engine.garminActivities.push({ id: '5678', kind: 'strength', started: '2026-11-03T19:30:00+01:00' });
-    calendar.render();
+    renderImports();
     assert.equal(calendar.element.innerHTML.match(/<strong>Review match<\/strong>/g).length, 2, 'Multiple recordings need confirmation');
     calendar.engine.garminActivities.pop();
     calendar.engine.garminWorkoutLinks = { '1234': null };
-    calendar.render();
+    renderImports();
     assert.match(calendar.element.innerHTML, /Garmin strength.*Kept separate/s, 'Unlinking suppresses the automatic match');
+    delete calendar.engine.garminActivities[1].split;
     const splits = ['Push A', 'Pull A', 'Push B', 'Pull B'].map((title, day) => ({ title, day }));
     calendar.engine.protocolData = splits;
     calendar.engine.getScheduleView = () => ({ today: '2026-11-03', workouts: splits,
         entries: [{ ...entry, title: 'Pull A', day: 1, date: '2026-11-02', status: 'completed' }] });
     calendar.engine.garminWorkoutLinks = {};
-    calendar.render();
-    assert.match(calendar.element.innerHTML, /data-agenda-action="garmin-link" data-entry-id="1234"[^>]*>.*Push B.*Inferred from split/s);
+    renderImports();
+    assert.match(calendar.element.innerHTML, /Garmin strength.*Review match/s, 'Earlier training alone cannot identify the split');
+    calendar.engine.garminActivities[1].split = 'Push B';
+    calendar.engine.getScheduleView = () => ({ today: '2026-11-03', workouts: splits, entries: [entry] });
+    renderImports();
+    assert.match(calendar.element.innerHTML, /Push B.*Name matched/s, 'A named lift stays visible beside a different plan');
     calendar.engine.garminWorkoutLinks = { '1234': 'split:3' };
-    calendar.render();
+    renderImports();
     assert.match(calendar.element.innerHTML, /Pull B.*Split selected/s, 'A manually chosen split takes precedence');
     // Agenda: earlier dates can expand repeatedly and return to the recent range.
     const range = Object.create(TrainingAgenda.prototype);

@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from personal_helper import BASE, fetch_activities, personal_token
+from personal_helper import BASE, GarminRequestError, fetch_activities, personal_token
 
 
 def phone_activities(key, *, strength):
@@ -52,7 +52,7 @@ def create_app(origin, key, access_code, fetch=phone_activities):
     if origin.startswith("https://") and "*" not in origin:
         app.add_middleware(
             CORSMiddleware, allow_origins=[origin], allow_methods=["POST"],
-            allow_headers=["Authorization"], max_age=600,
+            allow_headers=["Authorization", "Content-Type"], max_age=600,
         )
 
     @app.middleware("http")
@@ -67,7 +67,7 @@ def create_app(origin, key, access_code, fetch=phone_activities):
 
     def denied(request):
         if not origin.startswith("https://") or "*" in origin or len(access_code) < 32 or not key or access_code == key:
-            return JSONResponse({"detail": "Garmin phone sync is unavailable."}, status_code=503)
+            return JSONResponse({"reason": "relay_unconfigured"}, status_code=503)
         if request.headers.get("origin") != origin:
             return JSONResponse({"detail": "This dashboard cannot use the Garmin relay."}, status_code=403)
         authorization = request.headers.get("authorization", "")
@@ -89,12 +89,14 @@ def create_app(origin, key, access_code, fetch=phone_activities):
             return error
         items = []
         failed = []
+        reason = None
         for kind in ("run", "strength"):
             try:
                 records = fetch(key, strength=kind == "strength")
             except HTTPException as error:
                 if error.status_code != 404:
                     failed.append(kind)
+                    reason = error.reason if isinstance(error, GarminRequestError) else "garmin_unavailable"
                 if error.status_code == 503:
                     # The upstream service rejected or rate-limited the request.
                     failed = ["run", "strength"] if kind == "run" else failed
@@ -102,13 +104,15 @@ def create_app(origin, key, access_code, fetch=phone_activities):
                 continue
             for identifier, started, *hint in records:
                 item = {"id": identifier, "started": started, "kind": kind}
-                if hint and hint[0]:
+                if kind == "run" and hint and hint[0] is True:
                     item["norwegian"] = True
+                if kind == "strength" and hint and hint[0]:
+                    item["split"] = hint[0]
                 items.append(item)
 
         if len(failed) == 2:
-            return JSONResponse({"detail": "Garmin is unavailable. Try again later."}, status_code=503)
-        return {"activities": items, "failed": failed}
+            return JSONResponse({"reason": reason}, status_code=503)
+        return {"activities": items, "failed": failed, **({"reason": reason} if failed else {})}
 
     return app
 

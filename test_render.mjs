@@ -502,4 +502,127 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.equal(relayRequest.options.body, '{}', 'Cloud Run needs a body so clients send a content length');
     assert.equal(form.elements.code.value, '');
     assert.equal(syncStatus.textContent, 'Check your private sync access code.');
+    let cache;
+    settings.engine.StorageManager.setLightState = (_, value) => (cache = value);
+    settings.engine.setGarminActivities = items => { settings.engine.garminActivities = items; };
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    for (const [status, reason, message] of [
+        [403, null, /relay denied access/],
+        [503, 'relay_unconfigured', /missing its configuration/],
+        [503, 'garmin_access', /Garmin rejected/],
+        [503, 'garmin_rate_limited', /limiting requests/],
+        [503, 'garmin_unavailable', /Garmin is unavailable/]
+    ]) {
+        globalThis.fetch = async (_, options) => {
+            assert.equal(options.headers.Authorization, 'Bearer synthetic-valid-code-for-testing-only');
+            return { status, ok:false, json:async () => ({ reason }) };
+        };
+        await form.submit({ preventDefault() {} });
+        assert.match(syncStatus.textContent, message);
+        assert.equal(cache, undefined);
+        assert.equal(form.elements.code.value, '', 'The retry uses the in-memory code');
+    }
+    const sync = async (activities, failed = []) => {
+        globalThis.fetch = async url => url.pathname === '/activities'
+            ? { ok:true, json:async () => ({ activities, failed }) } : { ok:false };
+        await form.submit({ preventDefault() {} });
+        return syncStatus.textContent;
+    };
+    const run = { id:'1', kind:'run', started:'2026-12-23T09:00:00' };
+    settings.engine.protocolData = [{ title:'Push B' }];
+    const lift = { id:'2', kind:'strength', started:'2026-12-22T18:00:00', split:'Push B' };
+    assert.match(await sync([run, lift]), /Imported 2 new/);
+    assert.match(await sync([lift, run]), /No new activities.*Run 2026-12-23.*Strength 2026-12-22/);
+    assert.match(await sync([]), /No runs or strength activities returned/);
+    assert.equal(cache.activities.length, 2);
+    assert.equal(cache.activities.find(item => item.id === '2').split, 'Push B');
+    assert.match(await sync([run], ['strength']), /Strength unavailable/);
+    assert.equal(settings.engine.garminActivities.length, 2);
+
+    // Exercise the Preferences submission through real workout transactions and
+    // the same activity view used by Home and Calendar.
+    for (const localFirst of [true, false]) {
+        const storage = environment();
+        const dashboard = await engine();
+        const date = dashboard.storage.getDateKey();
+        for (const offset of [2, 1]) {
+            const day = 2 - offset;
+            assert.ok(await dashboard.applySchedule(dashboard.previewSchedule({ type:'recordGym',
+                id:`${dashboard.cycleId}:${day}`, date:`2026-12-${15 - offset}` })));
+        }
+        const push = `${dashboard.cycleId}:2`;
+        const exercise = dashboard.protocolData[2].exercises[0]._exerciseId;
+        if (localFirst) assert.ok(await dashboard.logSet(exercise, 35, 8));
+        const savedLogs = structuredClone(dashboard.logs);
+        const stale = await engine();
+        new SettingsPanel(null, null, dashboard);
+        form.elements.endpoint.value = 'https://relay.example';
+        form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+        const states = [];
+        window.addEventListener('network:state_change', event => states.push(event.detail.state));
+        const importRows = [
+            { id:'71', kind:'strength', started:date + 'T18:00:00', split:'Push B' },
+            { id:'72', kind:'run', started:date + 'T07:30:00' },
+            { id:'73', kind:'run', started:'2026-12-10T09:00:00', norwegian:true }
+        ];
+        globalThis.fetch = async () => ({ status:503, ok:false, json:async () => ({ reason:'garmin_rate_limited' }) });
+        await form.submit({ preventDefault() {} });
+        assert.match(syncStatus.textContent, /limiting requests/);
+        assert.deepEqual(states, ['SYNCING', 'CACHED']);
+        assert.deepEqual(dashboard.logs, savedLogs);
+        if (localFirst) {
+            const applySchedule = dashboard.applySchedule;
+            dashboard.applySchedule = async () => false;
+            assert.match(await sync(importRows), /Imported 3 new.*Sync again to retry saving/s);
+            assert.deepEqual(JSON.parse(storage.get('hv3_phone_garmin')).pendingRuns, ['73']);
+            dashboard.applySchedule = applySchedule;
+            assert.match(await sync(importRows), /No new activities.*Auto-recorded 4x4 sessions: 1/s);
+        } else {
+            assert.match(await sync(importRows), /Imported 3 new.*Auto-recorded 4x4 sessions: 1/s);
+        }
+        assert.deepEqual(states.slice(-2), ['SYNCING', 'LIVE']);
+        let view = dashboard.getScheduleView();
+        assert.equal(view.currentDay, 3, 'Garmin completion advances Push B to Pull B');
+        assert.equal(view.planning.lastRunDate, '2026-12-10', 'Only the confirmed 4×4 moves the cadence');
+        assert.equal(view.entries.find(e => e.id === push).status, 'completed');
+        assert.equal(view.garmin.linkedWorkouts.get(push).id, '71');
+        assert.deepEqual(view.completedActivities.filter(e => e.date === date).map(e => e.kind).sort(), ['gym','run']);
+        assert.equal(view.averages[0].gym.count, 3);
+        assert.equal(view.averages[0].run.count, 2);
+        assert.deepEqual(dashboard.logs, savedLogs);
+        assert.equal(await stale.logSet(exercise, 40, 8), false, 'A stale partial write cannot reopen Garmin completion');
+        const cacheBeforeFailure = storage.get('hv3_phone_garmin');
+        globalThis.fetch = async () => ({ status:503, ok:false, json:async () => ({ reason:'garmin_unavailable' }) });
+        await form.submit({ preventDefault() {} });
+        assert.equal(storage.get('hv3_phone_garmin'), cacheBeforeFailure);
+        assert.match(await sync(importRows), /No new activities/);
+        const { protocol } = await import('./test_helpers.mjs');
+        globalThis.fetch = async () => ({ ok:true, json:async () => structuredClone(protocol) });
+        const reloaded = await engine();
+        new SettingsPanel(null, null, reloaded);
+        view = reloaded.getScheduleView();
+        assert.equal(view.currentDay, 3);
+        assert.equal(view.averages[0].gym.count, 3);
+        assert.equal(view.averages[0].run.count, 2);
+        assert.equal(view.garmin.linkedWorkouts.get(push).id, '71');
+        assert.deepEqual(reloaded.logs, savedLogs);
+        assert.ok(!storage.get('hv3_phone_garmin').includes('synthetic-valid-code'));
+    }
+
+    environment();
+    const ambiguous = await engine();
+    const date = ambiguous.storage.getDateKey();
+    const first = `${ambiguous.cycleId}:0`;
+    assert.ok(await ambiguous.logSet(ambiguous.protocolData[0].exercises[0]._exerciseId, 20, 8));
+    ambiguous.setGarminActivities(['81', '82'].map(id => ({ id, kind:'strength', split:'Push A', started:date + 'T09:00:00' })));
+    await ambiguous.reconcileGarminStrength();
+    assert.equal(ambiguous.getScheduleView().entries.find(e => e.id === first).status, 'started');
+    assert.equal(ambiguous.getScheduleView().averages[0].gym.count, 0, 'Possible duplicates wait for review');
+    await ambiguous.linkGarminWorkout('81', first);
+    assert.equal(ambiguous.getScheduleView().entries.find(e => e.id === first).status, 'completed');
+    assert.equal(ambiguous.getScheduleView().averages[0].gym.count, 1);
+    await ambiguous.linkGarminWorkout('82', null);
+    assert.equal(ambiguous.getScheduleView().averages[0].gym.count, 2, 'An explicitly separate lift keeps its identity');
+    assert.equal(ambiguous.logs[0].sets[0].weight_kg, 20);
+    console.log('Garmin failure, retry, progression, same-day totals and reload verified with synthetic activities.');
 }

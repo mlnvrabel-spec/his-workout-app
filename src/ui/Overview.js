@@ -51,9 +51,11 @@ export function workoutTile(engine, day) {
 export class Overview {
     constructor(root,engine,agenda) {
         Object.assign(this,{root,engine,agenda,index:0});
-        window.addEventListener('garmin:recovery', () => {
+        const refreshGarmin = () => {
             if (!this.editing && document.body.dataset.view === 'home') this.render();
-        });
+        };
+        window.addEventListener('garmin:recovery', refreshGarmin);
+        window.addEventListener('garmin:activities_updated', refreshGarmin);
         const prefs = engine.storage.getLightState(key);
         const ids = names.map((_,i)=>i);
         this.order = Array.isArray(prefs?.order) && prefs.order.length===ids.length && ids.every(i=>prefs.order.includes(i)) ? prefs.order : ids;
@@ -149,6 +151,7 @@ export class Overview {
         }
         const today=engine.storage.getDateKey();
         const view=engine.getScheduleView(addDays(today,-27));
+        const completedActivities = view.completedActivities || view.entries.filter(e => e.status === 'completed');
         const entries=view.entries.filter(e=>e.date===today);
         const todayGym = entries.find(e => e.kind === 'gym' && e.cycleId === engine.cycleId &&
             !e.archivedByRestart && !engine.isDaySealed(e.day));
@@ -162,7 +165,7 @@ export class Overview {
         this.period=recent;
         this.completedId=current?.kind==='gym' && current.status==='completed' ? current.id : null;
         const stats=engine.trainingStatsSnapshot();
-        const fresh = !stats.workouts.length && !stats.logs.length && !view.entries.some(e=>e.status==='completed');
+        const fresh = !stats.workouts.length && !stats.logs.length && !completedActivities.length;
         const sets=muscleSummary(stats,engine.exerciseLibrary,today,28);
         const muscles=[...new Set(['chest',...sets.map(r=>r.muscle),
             ...Object.values(engine.exerciseLibrary).map(e=>e.sequencing?.primary).filter(Boolean)])];
@@ -177,7 +180,7 @@ export class Overview {
         const metric=(kind,title)=>tile('records:'+kind,`<span class="ov-count"><strong>${recent[kind].count}</strong>${icon(kind)}</span>`+label(title,recent[kind].perWeek.toFixed(1)+' per week'),'ov-metric');
         const dots=Array.from({length:28},(_,i)=>{
             const date=addDays(today,i-27);
-            const entries=view.entries.filter(e=>e.date===date&&e.status==='completed'&&(e.kind==='gym'||e.kind==='run'||e.extraRun));
+            const entries=completedActivities.filter(e=>e.date===date&&(e.kind==='gym'||e.kind==='run'||e.extraRun));
             const gym=entries.some(e=>e.kind==='gym'),run=entries.some(e=>e.kind==='run'||e.extraRun);
             const desc=dateLabel(date)+' · '+(entries.map(e=>e.title||e.kind).join(', ')||'No recorded session');
             return `<button data-action="date:${date}" ${date===today?'aria-current="date"':''} aria-label="${escape(desc).replaceAll('"','&quot;')}"><i aria-hidden="true" class="ov-dot ${gym?'gym':''} ${run?'run':''}"></i></button>`;
