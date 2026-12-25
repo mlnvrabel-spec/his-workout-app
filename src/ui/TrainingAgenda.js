@@ -213,6 +213,9 @@ export class TrainingAgenda {
             case 'details':
                 if (entry) {
                     this.entryDialog(entry);
+                    if (entry.kind === 'gym' && entry.status === 'started') {
+                        this.offerChecklistMatch(entry);
+                    }
                     const recording = this.linkedWorkouts?.get(entry.id);
                     if (entry.watchRun) {
                         this.dialog.querySelector('.agenda-dialog-footer').insertAdjacentHTML('beforeend', '<button type="button" data-unlink-run>Unlink Garmin and keep run</button>');
@@ -534,6 +537,41 @@ export class TrainingAgenda {
         }
     }
 
+    offerChecklistMatch(entry, recording = null) {
+        const matches = this.engine.garminChecklistMatches(entry)
+            .filter(activity => !recording || activity.id === recording.id);
+        if (!matches.length) return;
+        const label = recording ? `Review checklist from ${dateLabel(entry.date)}` : 'Review Garmin match';
+        this.dialog.querySelector('.agenda-dialog-footer').insertAdjacentHTML('beforeend',
+            `<button type="button" data-review-checklist>${escape(label)}</button>`);
+        this.dialog.querySelector('[data-review-checklist]').onclick = () => {
+            const options = matches.map(activity =>
+                `<option value="${escape(activity.id)}">${escape(dateLabel(activity.started.slice(0, 10)))} · ${escape(activity.started.slice(11, 16))}</option>`).join('');
+            this.dialogHTML(`Link ${entry.title}?`, `
+                <form class="agenda-form" id="agenda-checklist-form">
+                    <label>Garmin workout<select name="recording" required>${matches.length > 1 ? '<option value="">Choose a recording</option>' : ''}${options}</select></label>
+                    <p class="agenda-form-help">Only link these if they were the same workout. Your ${escape(dateLabel(entry.date))} checklist and saved sets will count once on the Garmin date. This removes the separate Resume card.</p>
+                </form>`, '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="agenda-checklist-form">Link workout</button>');
+            this.dialog.querySelector('form').onsubmit = async event => {
+                event.preventDefault();
+                const activity = matches.find(item => item.id === event.currentTarget.elements.recording.value);
+                const save = this.dialog.querySelector('[form="agenda-checklist-form"]');
+                if (!activity || save.disabled) return;
+                save.disabled = true;
+                const linked = await this.engine.confirmGarminChecklist(entry, activity);
+                if (!save.isConnected) return;
+                if (!linked) {
+                    save.disabled = false;
+                    this.dialog.querySelector('.agenda-dialog-error').textContent = 'Could not link this workout. Reopen Calendar and check both dates.';
+                    return;
+                }
+                this.closeDialog();
+                this.showDate(activity.started.slice(0, 10));
+                this.announce('Workout linked. Checklist and sets kept.');
+            };
+        };
+    }
+
     garminLinkDialog(recording) {
         const date = recording.started.slice(0, 10);
         const links = this.engine.garminWorkoutLinks;
@@ -570,6 +608,11 @@ export class TrainingAgenda {
             save(event.currentTarget.elements.workout.value);
         });
         this.dialog.querySelector('[data-garmin-unlink]')?.addEventListener('click', () => save(null));
+        if (current?.startsWith('split:')) {
+            const draft = this.view.entries.find(e => e.kind === 'gym' && e.cycleId === this.view.currentCycleId
+                && e.status === 'started' && `split:${e.day}` === current);
+            if (draft) this.offerChecklistMatch(draft, recording);
+        }
     }
 
     recordDialog(entry) {

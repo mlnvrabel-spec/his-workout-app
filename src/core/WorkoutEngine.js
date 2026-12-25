@@ -150,6 +150,34 @@ export class WorkoutEngine {
         window.dispatchEvent(new Event('garmin:activities_updated'));
     }
 
+    // A check-only draft may have inherited the date it was restored.
+    // Earlier recordings are choices for review, never automatic matches.
+    garminChecklistMatches(draft, workout = this.state, summaries = this.summaries) {
+        const entries = workout.schedule.entries;
+        const entry = entries.find(e => e.id === draft.id && e.date === draft.date);
+        if (!entry || entry.kind !== 'gym' || entry.cycleId !== workout.cycleId ||
+            entry.status !== 'started' || entry.archivedByRestart || Object.values(this.garminWorkoutLinks).includes(entry.id)) return [];
+        const matches = this.getGarminWorkoutMatches(entries, summaries);
+        if ([...matches.values()].includes(entry.id)) return [];
+        return this.garminActivities.filter(activity => {
+            if (activity.kind !== 'strength' || matches.get(activity.id) !== `split:${entry.day}`) return false;
+            const date = activity.started.slice(0, 10);
+            return date < entry.date && date <= this.storage.getDateKey() &&
+                !summaries.some(s => s.watchStrength === activity.id || (s.day === entry.day && s.sessionId >= date));
+        });
+    }
+
+    confirmGarminChecklist(draft, recording) {
+        return this._commit('garmin_strength_reconciled', (workout, summaries) => {
+            const activity = this.garminChecklistMatches(draft, workout, summaries)
+                .find(a => a.id === recording.id && a.started === recording.started);
+            if (!activity) throw new Error('The workout or recording changed. Review the dates again.');
+            const entry = workout.schedule.entries.find(e => e.id === draft.id);
+            if (entry.missedDate >= activity.started.slice(0, 10)) delete entry.missedDate;
+            return this._recordGarminStrength(workout, summaries, entry, activity);
+        });
+    }
+
     _sealGarminDay(workout, day) {
         workout.completedDays[day] = true;
         delete workout.autoCompletedDays[day];
@@ -203,19 +231,23 @@ export class WorkoutEngine {
                 } else if (entry.cycleId !== workout.cycleId || entry.archivedByRestart) {
                     return false;
                 }
-                const { id, day, cycleId, title } = entry;
-                const checks = cycleId === workout.cycleId ? workout.done[day] : null;
-                const exercises = this._snapshotExercises(day, workout);
-                const summary = { id, cycleId, day, title, sessionId: date, completedAt: activity.started,
-                    source: 'garmin', watchStrength: activity.id, completionType: 'recorded', exercises,
-                    totalExercises: exercises.length, completedExercises: Object.values(checks || {}).filter(Boolean).length,
-                    ...(checks && { done: { [day]: structuredClone(checks) } }) };
-                summaries.push(summary);
-                if (restart) this._restartAfterHistoryEdit(workout, restart);
-                else this._sealGarminDay(workout, day);
-                return { summary, automatic: true };
+                return this._recordGarminStrength(workout, summaries, entry, activity, restart);
             });
         }
+    }
+
+    _recordGarminStrength(workout, summaries, entry, activity, restart) {
+        const { id, day, cycleId, title } = entry;
+        const checks = cycleId === workout.cycleId ? workout.done[day] : null;
+        const exercises = this._snapshotExercises(day, workout);
+        const summary = { id, cycleId, day, title, sessionId: activity.started.slice(0, 10), completedAt: activity.started,
+            source: 'garmin', watchStrength: activity.id, completionType: 'recorded', exercises,
+            totalExercises: exercises.length, completedExercises: Object.values(checks || {}).filter(Boolean).length,
+            ...(checks && { done: { [day]: structuredClone(checks) } }) };
+        summaries.push(summary);
+        if (restart) this._restartAfterHistoryEdit(workout, restart);
+        else this._sealGarminDay(workout, day);
+        return { summary, automatic: true };
     }
 
     garminActivityView(entries, today) {

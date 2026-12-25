@@ -750,6 +750,82 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
         assert.deepEqual(later.logs, original.logs);
     }
 
+    // A check-only draft without a persisted start date can take the date
+    // of a later restore. A shared split name is not consent to combine it.
+    for (const withSet of [false, true]) {
+        mock.timers.setTime(new Date(2026, 11, 22, 12).getTime());
+        const original = await seedPartial(false);
+        const push = original.cycleId + ':2';
+        const lift = { ...watch, started:'2026-12-22T10:00:00', split:'Push B' };
+        const pull = { ...watch, id:'713', started:'2026-12-25T10:37:00', split:'Pull B' };
+        await original.storage.mutateWorkout(workout => {
+            const entry = workout.schedule.entries.find(e => e.id === push);
+            entry.status = 'planned';
+            entry.missedDate = '2026-12-01';
+            return { workout };
+        });
+        mock.timers.tick(2 * 86400000);
+        const restored = await bootPhone();
+        const draft = restored.state.schedule.entries.find(e => e.id === push);
+        assert.equal(draft.date, '2026-12-24');
+        if (withSet) {
+            await restored.setDay(2);
+            assert.ok(await restored.logSet(restored.protocolData[2].exercises[1]._exerciseId, 42, 7));
+            restored.storage.setLightState('hv3_garmin_workout_links', { [lift.id]:'split:2' });
+        }
+        mock.timers.tick(86400000);
+        await restored.setDay(3);
+        assert.ok(await restored.finishSession());
+        restored.storage.setLightState('hv3_phone_garmin', {origin:'https://relay.example', activities:[lift, pull]});
+        const phone = await bootPhone();
+        form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+        assert.match(await sync([lift, pull]), /No new activities/);
+        new Overview(root, phone, null).render();
+        assert.match(root.innerHTML, /data-action="resume:2"/);
+        assert.match(root.innerHTML, /Pull B.*Completed today/s);
+        const sets = structuredClone(phone.logs);
+        const finished = structuredClone(phone.getDaySummary(3));
+        const count = phone.getScheduleView().averages[1].gym.count;
+        const [candidate] = phone.garminChecklistMatches(draft);
+        assert.equal(candidate.id, lift.id);
+        assert.equal(await phone.confirmGarminChecklist(draft, pull), false);
+        const links = phone.garminWorkoutLinks;
+        phone.storage.setLightState('hv3_garmin_workout_links', { [lift.id]:null });
+        assert.equal(await phone.confirmGarminChecklist(draft, candidate), false, 'Respect Unlink during review');
+        phone.storage.setLightState('hv3_garmin_workout_links', links);
+        const mutate = phone.storage.mutateWorkout;
+        phone.storage.mutateWorkout = reducer => mutate.call(phone.storage, (...args) => {
+            reducer(...args);
+            throw new Error('Interrupted save');
+        });
+        assert.equal(await phone.confirmGarminChecklist(draft, candidate), false);
+        phone.storage.mutateWorkout = mutate;
+        const unchanged = await phone.exportHistory();
+        assert.ok(!unchanged.workouts.some(s => s.id === push));
+        assert.equal(unchanged.active.schedule.entries.find(e => e.id === push).status, 'started');
+        assert.ok(await phone.confirmGarminChecklist(draft, candidate));
+        assert.equal(await phone.confirmGarminChecklist(draft, candidate), false);
+        assert.match(await sync([lift, pull]), /No new activities/);
+        const fixed = await bootPhone();
+        const view = fixed.getScheduleView();
+        assert.doesNotMatch(root.innerHTML, /data-action="resume:2"/);
+        assert.match(root.innerHTML, /Pull B.*Completed today/s);
+        assert.equal(view.garmin.linkedWorkouts.get(push).id, lift.id);
+        assert.deepEqual(view.completedActivities.filter(e => e.title === 'Push B').map(e => e.date), ['2026-12-22']);
+        assert.ok(!view.entries.some(e => e.kind === 'gym' && e.date === '2026-12-24'));
+        assert.equal(view.averages[1].gym.count, count);
+        assert.equal(fixed.summaries.find(s => s.id === push).completedExercises, 1);
+        assert.deepEqual(fixed.summaries.find(s => s.id === finished.id), finished);
+        assert.deepEqual(fixed.logs, sets);
+        assert.equal(fixed.state.activeDay, 0);
+        const backup = await fixed.exportHistory();
+        environment();
+        const recovered = await engine();
+        await recovered.restoreHistory(JSON.stringify(backup));
+        assert.deepEqual((await recovered.exportHistory()).workouts, backup.workouts);
+        assert.deepEqual((await recovered.exportHistory()).logs, backup.logs);
+    }
+
     environment();
     const ambiguous = await engine();
     const date = ambiguous.storage.getDateKey();
