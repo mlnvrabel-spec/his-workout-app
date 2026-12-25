@@ -480,7 +480,7 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     });
     document.createElement = element;
     document.getElementById = id => id === 'garmin-action-btn' ? null : element();
-    document.body = { appendChild() {} };
+    document.body = { dataset:{ view:'home' }, appendChild() {} };
     globalThis.location = new URL('https://dashboard.example/');
     const settings = new SettingsPanel(null, null, { StorageManager: { getLightState: () => null } });
     assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HTTPS dashboard shows Garmin Sync');
@@ -607,6 +607,147 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
         assert.equal(view.garmin.linkedWorkouts.get(push).id, '71');
         assert.deepEqual(reloaded.logs, savedLogs);
         assert.ok(!storage.get('hv3_phone_garmin').includes('synthetic-valid-code'));
+    }
+
+    // Before the relay supplied split names, Calendar could save an exact link
+    // while the dashboard still had only a partial checklist in IndexedDB.
+    const { WorkoutEngine } = await import('./src/core/WorkoutEngine.js');
+    const { protocol } = await import('./test_helpers.mjs');
+    const bootPhone = async () => {
+        globalThis.fetch = async () => ({ ok:true, json:async () => structuredClone(protocol) });
+        const phone = new WorkoutEngine();
+        new SettingsPanel(null, null, phone);
+        await phone.init();
+        new Overview(root, phone, null).render();
+        return phone;
+    };
+    const seedPartial = async (withSet = true) => {
+        environment();
+        const original = await engine();
+        for (const day of [0, 1]) {
+            assert.ok(await original.applySchedule(original.previewSchedule({ type:'recordGym',
+                id:original.cycleId + ':' + day, date:'2026-12-' + (12 + day) })));
+        }
+        assert.ok(await original.toggleComplete('ex-2-0', 2));
+        if (withSet) assert.ok(await original.logSet(original.protocolData[2].exercises[1]._exerciseId, 42, 7));
+        return original;
+    };
+    const watch = { id:'712', kind:'strength', started:'2026-12-15T10:00:00', norwegian:false };
+    const cacheWatch = (phone, link) => {
+        phone.storage.setLightState('hv3_phone_garmin', { origin:'https://relay.example', activities:[watch] });
+        phone.storage.setLightState('hv3_garmin_workout_links', { [watch.id]:link });
+    };
+    {
+        const phone = await seedPartial();
+        const push = phone.cycleId + ':2';
+        const sets = structuredClone(phone.logs);
+        await phone.setDay(3);
+        assert.ok(await phone.finishSession());
+        cacheWatch(phone, push);
+        phone.setGarminActivities([watch]);
+        await phone.reconcileGarminStrength();
+        const successor = phone.cycleId;
+        // The Pull B undo snapshot predates the watch completion of Push B.
+        assert.ok(await phone.reopenLastDay());
+        assert.ok(phone.isDaySealed(2));
+        assert.equal(phone.isDaySealed(3), false, 'Undo must reopen the selected Pull B');
+        assert.ok(await phone.finishSession());
+        const reloaded = await bootPhone();
+        const view = reloaded.getScheduleView();
+        assert.equal(view.garmin.linkedWorkouts.get(push).id, watch.id);
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false,
+            'Undo and Finish must keep the linked Push B off the Resume card');
+        assert.equal(reloaded.cycleId, successor);
+        assert.deepEqual(reloaded.logs, sets);
+    }
+    {
+        // A previous release could already have persisted the stale state.
+        const original = await seedPartial();
+        const push = original.cycleId + ':2';
+        cacheWatch(original, push);
+        await original.setDay(3);
+        assert.ok(await original.finishSession());
+        const stale = structuredClone(original.state);
+        original.setGarminActivities([watch]);
+        await original.reconcileGarminStrength();
+        const nextCycle = original.cycleId;
+        const history = await original.exportHistory();
+        await original.storage.mutateWorkout(() => ({workout:stale}));
+        const repaired = await bootPhone();
+        assert.equal(repaired.cycleId, nextCycle, 'Repair all four completed splits on first read');
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false);
+        assert.deepEqual((await repaired.exportHistory()).workouts, history.workouts);
+        assert.deepEqual(repaired.logs, original.logs);
+        // Another Push B in the next cycle, even on the same date, is independent.
+        assert.ok(await repaired.setDay(2));
+        assert.ok(await repaired.toggleComplete('ex-2-1', 2));
+        assert.ok(await repaired.logSet(repaired.protocolData[2].exercises[0]._exerciseId, 25, 9));
+        const other = await bootPhone();
+        assert.equal(other.cycleId, nextCycle);
+        assert.match(root.innerHTML, /data-action="resume:2"/);
+        assert.equal(other.isDaySealed(2), false);
+        assert.deepEqual(other.logs, repaired.logs);
+        assert.equal(other.getScheduleView().averages[1].gym.count, 4);
+    }
+    {
+        const original = await seedPartial();
+        const push = original.cycleId + ':2';
+        cacheWatch(original, push);
+        const sets = structuredClone(original.logs);
+        await original.setDay(3);
+        assert.ok(await original.finishSession());
+        const pull = structuredClone(original.getDaySummary(3));
+        const phone = await bootPhone();
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false,
+            'A cached exact link must settle the partial Push B before Home opens');
+        assert.notEqual(phone.cycleId, original.cycleId);
+        assert.equal(phone.state.activeDay, 0);
+        assert.deepEqual(phone.summaries.find(s => s.id === pull.id), pull);
+        assert.equal(phone.summaries.find(s => s.id === push).completedExercises, 1);
+        assert.deepEqual(phone.logs, sets);
+        form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+        assert.match(await sync([{...watch, split:'Push B'}]), /No new activities/);
+        const restored = await bootPhone();
+        assert.equal(restored.cycleId, phone.cycleId);
+        assert.equal(restored.getScheduleView().averages[1].gym.count, 4);
+        assert.equal(restored.getScheduleView().garmin.linkedWorkouts.get(push).id, watch.id);
+        assert.deepEqual(restored.logs, sets);
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false);
+    }
+    {
+        const original = await seedPartial(false);
+        cacheWatch(original, null);
+        const separate = await bootPhone();
+        assert.match(root.innerHTML, /data-action="resume:2"/, 'Keep a deliberately unlinked session resumable');
+        assert.equal(separate.getDaySummary(2), null);
+        await separate.linkGarminWorkout(watch.id, separate.cycleId + ':2');
+        const linked = await bootPhone();
+        assert.equal(linked.getDaySummary(2).completedExercises, 1);
+        assert.equal(linked.logs.length, 0, 'A partial checklist does not imply any saved sets');
+        assert.equal(linked.state.activeDay, 3);
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false);
+    }
+    {
+        const original = await seedPartial();
+        const push = original.cycleId + ':2';
+        const older = { ...watch, started:'2026-12-11T10:00:00', split:'Push B' };
+        original.storage.setLightState('hv3_phone_garmin', {origin:'https://relay.example', activities:[older]});
+        const differentDate = await bootPhone();
+        assert.match(root.innerHTML, /data-action="resume:2"/, 'An older same-name recording is a separate workout');
+        assert.deepEqual(differentDate.logs, original.logs);
+        assert.equal(differentDate.getDaySummary(2), null);
+
+        cacheWatch(original, push);
+        mock.timers.tick(86400000);
+        await original.setDay(3);
+        assert.ok(await original.finishSession());
+        mock.timers.tick(86400000);
+        const later = await bootPhone();
+        assert.equal(later.getScheduleView().garmin.linkedWorkouts.get(push).id, watch.id);
+        assert.equal(root.innerHTML.includes('data-action="resume:2"'), false, 'A stale workout must not carry over to Rest');
+        assert.match(root.innerHTML, />Rest</);
+        assert.equal(later.state.activeDay, 0);
+        assert.deepEqual(later.logs, original.logs);
     }
 
     environment();

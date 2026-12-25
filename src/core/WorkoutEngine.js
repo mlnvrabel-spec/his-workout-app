@@ -150,12 +150,23 @@ export class WorkoutEngine {
         window.dispatchEvent(new Event('garmin:activities_updated'));
     }
 
-    async reconcileGarminStrength(activities = this.garminActivities) {
+    _sealGarminDay(workout, day) {
+        workout.completedDays[day] = true;
+        delete workout.autoCompletedDays[day];
+        if (this._cycleComplete(workout)) this._advanceCycle(workout);
+        else if (workout.activeDay === day) workout.activeDay = workout.day = this._nextDay(workout, day);
+    }
+
+    async reconcileGarminStrength(activities = this.garminActivities, { startedOnly = false } = {}) {
         if (!this.state.schedule) return;
+        const started = entry => entry?.status === 'started' && !entry.archivedByRestart;
+        const cachedMatches = startedOnly && this.getGarminWorkoutMatches(this.state.schedule.entries);
         const strength = activities.filter(a => a.kind === 'strength').sort((a, b) => a.started.localeCompare(b.started));
         for (const activity of strength) {
-            if (this.summaries.some(s => s.watchStrength === activity.id)
-                || !this.getGarminWorkoutMatches(this.state.schedule.entries).has(activity.id)) continue;
+            if (this.summaries.some(s => s.watchStrength === activity.id)) continue;
+            const entries = this.state.schedule.entries;
+            const target = (cachedMatches || this.getGarminWorkoutMatches(entries)).get(activity.id);
+            if (!target || (startedOnly && !entries.some(e => e.id === target && started(e)))) continue;
             await this._commit('garmin_strength_reconciled', (workout, summaries, logs) => {
                 const date = activity.started.slice(0, 10);
                 if (date > this.storage.getDateKey() || summaries.some(s => s.watchStrength === activity.id)) return false;
@@ -163,6 +174,7 @@ export class WorkoutEngine {
                 const match = this.getGarminWorkoutMatches(entries, summaries).get(activity.id);
                 if (!match) return false;
                 let entry = entries.find(e => e.id === match);
+                if (startedOnly && (match !== target || !started(entry))) return false;
                 let restart;
                 if (match.startsWith('split:')) {
                     // Reuse the guarded history flow when no same-date occurrence exists.
@@ -183,10 +195,8 @@ export class WorkoutEngine {
                     if (!summary || summary.watchStrength) return false;
                     summary.watchStrength = activity.id;
                     if (entry.cycleId === workout.cycleId && workout.autoCompletedDays[entry.day]) {
-                        delete workout.autoCompletedDays[entry.day];
                         summary.completionType = 'recorded';
-                        if (this._cycleComplete(workout)) this._advanceCycle(workout);
-                        else if (workout.activeDay === entry.day) workout.activeDay = workout.day = this._nextDay(workout, entry.day);
+                        this._sealGarminDay(workout, entry.day);
                         if (workout.lastCompletedSummaryId === summary.id) workout.lastCompletedSummaryId = null;
                     }
                     return { summary, automatic: true };
@@ -202,11 +212,7 @@ export class WorkoutEngine {
                     ...(checks && { done: { [day]: structuredClone(checks) } }) };
                 summaries.push(summary);
                 if (restart) this._restartAfterHistoryEdit(workout, restart);
-                else {
-                    workout.completedDays[day] = true;
-                    if (this._cycleComplete(workout)) this._advanceCycle(workout);
-                    else if (workout.activeDay === day) workout.activeDay = workout.day = this._nextDay(workout, day);
-                }
+                else this._sealGarminDay(workout, day);
                 return { summary, automatic: true };
             });
         }
@@ -365,6 +371,9 @@ export class WorkoutEngine {
 
             this.defaultProtocol = structuredClone(this.protocolData);
             await this._restoreWorkoutCycle();
+            // Older phone versions saved links without completing the local workout.
+            // Settle only existing partial sessions before Home first renders.
+            if (this.garminActivities.length) await this.reconcileGarminStrength(this.garminActivities, { startedOnly: true });
 
             window.dispatchEvent(new CustomEvent('engine:ready', { detail: { state: this.state, session: this.currentSession } }));
         } catch (e) {
@@ -694,6 +703,15 @@ export class WorkoutEngine {
     }
 
     _reconcileCompletion(workout, summaries) {
+        // A cycle-boundary Undo can restore a checklist snapshot taken before a
+        // Garmin completion. The durable summary belongs to one exact occurrence.
+        const cycle = workout.cycleId;
+        for (const summary of summaries) {
+            if (!summary.watchStrength || summary.cycleId !== cycle ||
+                summary.id !== `${cycle}:${summary.day}` || this.isDaySealed(summary.day, workout)) continue;
+            this._sealGarminDay(workout, summary.day);
+            if (workout.cycleId !== cycle) break;
+        }
         const today = this.storage.getDateKey();
         const day = workout.activeDay;
         const total = this.protocolData[day].exercises.length;
