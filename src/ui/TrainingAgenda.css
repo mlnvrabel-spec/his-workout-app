@@ -318,8 +318,17 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
 #session-notice:has(.notice-detail:not(:empty)) .notice-close {margin-top:-2px}
 #session-notice[data-kind=drag] {pointer-events:none;padding-right:16px}
 #session-notice[data-kind=drag] .notice-close {display:none}
-#app-update-notice {width:min(696px,100% - 40px);margin-block:6px 16px;box-shadow:var(--shadow1);border-radius:18px}
-#app-update-btn {padding:0 16px;font:550 14px var(--font);background:var(--text1);color:var(--bg)}
+#app-update-notice {
+    --notice-ink:#efb476; --notice-fill:#503b29; --update-label:#2d1d0f;
+    background:#372d24; width:min(696px,100% - 40px); margin-block:6px 16px; border-radius:18px;
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--notice-ink) 22%,transparent),var(--shadow1);
+}
+[data-theme="light"] #app-update-notice {
+    --notice-ink:#a5501f; --notice-fill:#f9dfc2; --update-label:#fff;
+    background:#fff0dd;
+}
+#app-update-btn {padding:0 16px;font:550 14px var(--font);background:var(--notice-ink);color:var(--update-label)}
+#app-update-btn:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
 #app-update-notice .notice-close {margin-left:-8px}
 @media(max-width:390px) {
     #app-update-notice {padding-left:10px;gap:8px}
@@ -330,6 +339,7 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
     #app-update-notice .notice-title {font-size:14px}
 }
 @media(prefers-reduced-motion:no-preference) {
+    #app-update-notice:not([hidden]) {animation:content-arrive 250ms var(--ui-ease)}
     #session-notice {transition:opacity var(--ui-state),transform var(--ui-state) var(--ui-ease),display var(--ui-state) allow-discrete}
     #session-notice[hidden] {opacity:0;transform:translateY(8px);pointer-events:none}
     @starting-style {#session-notice:not([hidden]) {opacity:0;transform:translateY(8px)}}
