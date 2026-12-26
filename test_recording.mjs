@@ -285,3 +285,99 @@ assert.equal(allSkipped.isSkipped(0,0),false);
     await assert.rejects(busy.restoreHistory(JSON.stringify(backup)),/empty training history/);
     assert.equal(busy.state.done[0]['ex-0-0'],true);
 }
+
+// Local corrections must survive reload without changing a different session.
+{
+    environment();
+    const app = await engine();
+    const lift = app.protocolData[0].exercises[0];
+    const id = app.cycleId + ':0';
+    const log = n => app.logSet(lift._exerciseId, n, 8);
+    await app.toggleComplete('ex-1-0',1);
+    for(let i=0;i<lift.sets;i++) assert.ok(await log(30+i));
+    const old = structuredClone(app.logs[0].sets[0]);
+    assert.ok(app.state.done[0]['ex-0-0']);
+    assert.ok(await app.deleteSet(lift._exerciseId, old, id));
+    assert.equal(app.state.done[0]['ex-0-0'],false);
+    assert.equal(await app.deleteSet(lift._exerciseId, old, id),false);
+    assert.equal(app.logs[0].sets[0].weight_kg,31);
+    assert.equal(app.logs[0].sets[0].set_number,1);
+    const stale = app.previewDiscard(id);
+    await log(45);
+    assert.equal(await app.discardWorkout(stale),false);
+    const logs = structuredClone(app.logs);
+    const mutate = app.storage.mutateWorkout;
+    app.storage.mutateWorkout = reducer => mutate.call(app.storage, (...args) => {
+        reducer(...args);
+        throw new Error('Interrupted discard');
+    });
+    assert.equal(await app.discardWorkout(app.previewDiscard(id)),false);
+    app.storage.mutateWorkout = mutate;
+    assert.deepEqual((await engine()).logs, logs);
+    assert.ok(await app.discardWorkout(app.previewDiscard(id)));
+    const empty = await engine();
+    assert.equal(empty.logs.length,0);
+    assert.ok(!(await empty.exportHistory()).active.scheduleUndo);
+    assert.ok(empty.state.done[1]['ex-1-0']);
+    assert.equal(empty.previewDiscard(id),null);
+    assert.ok(await empty.undoSchedule());
+    const back = await engine();
+    assert.deepEqual(back.logs,logs);
+    while(back.logs.length) assert.ok(await back.deleteSet(lift._exerciseId,back.logs[0].sets[0],id));
+    assert.equal((await engine()).logs.length,0);
+    await back.setDay(1);
+    await back.finishSession();
+    assert.equal(back.previewDiscard(back.cycleId+':1'),null);
+}
+{
+    environment();
+    const app = await engine();
+    const {addDays} = await import('./src/core/TrainingSchedule.js');
+    const date = addDays(app.storage.getDateKey(),-3);
+    const apply = intent => app.applySchedule(app.previewSchedule(intent));
+    assert.ok(await apply({type:'add',kind:'activity',extraRun:true,performed:true,date}));
+    const run = app.state.schedule.entries.find(e=>e.extraRun);
+    assert.ok(await apply({type:'correctRun',id:run.id,kind:'run'}));
+    assert.equal((await engine()).getScheduleView().planning.lastRunDate,date);
+    assert.ok(await apply({type:'correctRun',id:run.id,kind:'regular'}));
+    assert.ok(await apply({type:'watchRun',date,extra:true,entryId:run.id,recordingId:'891'}));
+    assert.throws(()=>app.previewSchedule({type:'correctRun',id:run.id,kind:'run'}),/manual runs/);
+}
+{
+    environment();
+    const app = await engine();
+    const {addDays} = await import('./src/core/TrainingSchedule.js');
+    const date = app.storage.getDateKey();
+    const push = app.cycleId+':0';
+    await app.logSet(app.protocolData[0].exercises[0]._exerciseId,35,7);
+    await app.storage.mutateWorkout(workout=>{
+        workout.schedule.entries.find(e=>e.id===push).date=addDays(date,-2);
+        return {workout};
+    });
+    const phone = await engine();
+    const watch = {kind:'strength',split:'Push A',id:'901',started:date+'T12:00:00'};
+    phone.setGarminActivities([watch,{...watch,id:'902'}]);
+    await phone.reconcileGarminStrength();
+    assert.equal(phone.summaries.length,0);
+    phone.setGarminActivities([watch]);
+    await phone.reconcileGarminStrength();
+    const fixed = await engine();
+    assert.equal(fixed.summaries.find(s=>s.id===push)?.watchStrength,watch.id);
+    assert.deepEqual(fixed.logs,app.logs);
+}
+{
+    environment();
+    const app = await engine();
+    const {addDays} = await import('./src/core/TrainingSchedule.js');
+    const date = addDays(app.storage.getDateKey(),-2);
+    const id = app.cycleId+':0';
+    await app.toggleComplete('ex-0-0',0);
+    const watch = {kind:'strength', id:'903', started:date+'T12:00:00'};
+    app.setGarminActivities([watch]);
+    app.storage.setLightState('hv3_garmin_workout_links', {903:id});
+    await app.reconcileGarminStrength([watch],{startedOnly:true});
+    const fixed = await engine();
+    assert.equal(fixed.summaries.find(s=>s.id===id)?.sessionId,date);
+    assert.equal(fixed.getDaySummary(0).completedExercises,1);
+    assert.equal(fixed.logs.length,0);
+}

@@ -185,6 +185,34 @@ export class WorkoutEngine {
         else if (workout.activeDay === day) workout.activeDay = workout.day = this._nextDay(workout, day);
     }
 
+    // A carried checklist can have a different date from its actual sets.
+    // Never infer identity from split order or a later completion alone.
+    _strengthTarget(activity, matches, workout, summaries, logs) {
+        const target = matches.get(activity.id);
+        const links = this.garminWorkoutLinks;
+        const linked = links[activity.id];
+        const date = activity.started.slice(0, 10);
+        const onDate = s => Number.isFinite(Date.parse(s.timestamp)) && this.storage.getDateKey(new Date(s.timestamp)) === date;
+        // A saved occurrence link survives a shifted checklist date. A split
+        // selection alone cannot identify which cycle the user meant.
+        if (!target && linked && !linked.startsWith('split:') && /^\d+$/.test(activity.id)
+            && workout.schedule.entries.some(e => e.id === linked && e.kind === 'gym' &&
+                e.cycleId === workout.cycleId && e.status === 'started' && !e.archivedByRestart)
+            && !logs.some(l => l.session_id === linked && !l.sets.every(onDate))
+            && !summaries.some(s => s.sessionId === date)
+            && Object.values(links).filter(id => id === linked).length === 1
+            && ![...matches.values()].includes(linked)) return linked;
+        if (!target?.startsWith('split:')) return target;
+        const entry = workout.schedule.entries.find(e => e.kind === 'gym' && e.cycleId === workout.cycleId
+            && e.status === 'started' && !e.archivedByRestart && target === `split:${e.day}`);
+        if (!entry || [...matches.values()].includes(entry.id) || Object.values(links).includes(entry.id)) return target;
+        const sets = logs.filter(l => l.session_id === entry.id).flatMap(l => l.sets);
+        if (!sets.length || !sets.every(onDate)
+            || summaries.some(s => s.day === entry.day && s.sessionId >= date)
+            || this.garminActivities.filter(a => a.kind === 'strength' && a.started.slice(0, 10) === date).length !== 1) return target;
+        return entry.id;
+    }
+
     async reconcileGarminStrength(activities = this.garminActivities, { startedOnly = false } = {}) {
         if (!this.state.schedule) return;
         const started = entry => entry?.status === 'started' && !entry.archivedByRestart;
@@ -193,13 +221,13 @@ export class WorkoutEngine {
         for (const activity of strength) {
             if (this.summaries.some(s => s.watchStrength === activity.id)) continue;
             const entries = this.state.schedule.entries;
-            const target = (cachedMatches || this.getGarminWorkoutMatches(entries)).get(activity.id);
+            const target = this._strengthTarget(activity, cachedMatches || this.getGarminWorkoutMatches(entries), this.state, this.summaries, this.logs);
             if (!target || (startedOnly && !entries.some(e => e.id === target && started(e)))) continue;
             await this._commit('garmin_strength_reconciled', (workout, summaries, logs) => {
                 const date = activity.started.slice(0, 10);
                 if (date > this.storage.getDateKey() || summaries.some(s => s.watchStrength === activity.id)) return false;
                 const entries = workout.schedule.entries;
-                const match = this.getGarminWorkoutMatches(entries, summaries).get(activity.id);
+                const match = this._strengthTarget(activity, this.getGarminWorkoutMatches(entries, summaries), workout, summaries, logs);
                 if (!match) return false;
                 let entry = entries.find(e => e.id === match);
                 if (startedOnly && (match !== target || !started(entry))) return false;
@@ -664,7 +692,7 @@ export class WorkoutEngine {
             workout.scheduleUndo = {
                 before,
                 date: preview.intent.date || before.entries.find(entry => entry.id === preview.intent.id)?.date,
-                record: Boolean(preview.intent.performed || ['complete', 'watchRun', 'recordGym', 'correctGym', 'removeGymRecord'].includes(preview.intent.type)),
+                record: Boolean(preview.intent.performed || ['complete', 'watchRun', 'correctRun', 'recordGym', 'correctGym', 'removeGymRecord'].includes(preview.intent.type)),
                 token: this._scheduleToken(workout, summaries, logs)
             };
             if (!historyChanged) return true;
@@ -690,6 +718,20 @@ export class WorkoutEngine {
             const undo = workout.scheduleUndo;
             if (!undo || undo.token !== this._scheduleToken(workout, summaries, logs)) {
                 throw new Error('Training or calendar changes prevent Undo. Move the remaining planned session instead.');
+            }
+            if (undo.discardedLogs) {
+                logs.push(...undo.discardedLogs);
+                const { day, id } = undo.discardedEntry;
+                for (const key of ['done','checkSources','orders','orderUndo']) {
+                    if (undo.beforeWorkout[key]?.[day]) (workout[key] ||= {})[day] = undo.beforeWorkout[key][day];
+                }
+                if (undo.beforeWorkout.skipped?.[id]) (workout.skipped ||= {})[id] = undo.beforeWorkout.skipped[id];
+                for (const [key,value] of Object.entries(undo.beforeWorkout.sessionSwaps || {})) {
+                    if (key.startsWith(day + '_')) (workout.sessionSwaps ||= {})[key] = value;
+                }
+                workout.schedule = undo.beforeWorkout.schedule;
+                delete workout.scheduleUndo;
+                return { restoredLogs: undo.discardedLogs };
             }
             if (undo.addedSummaryId || undo.restoreWorkout) {
                 if (undo.addedSummaryId) {
@@ -944,6 +986,34 @@ export class WorkoutEngine {
         });
     }
 
+    previewDiscard(id) {
+        const entry = this.state.schedule.entries.find(e => e.id === id && e.kind === 'gym' &&
+            e.status === 'started' && e.cycleId === this.cycleId && !e.archivedByRestart);
+        if (!entry || this.isDayCompleted(entry.day) || this.summaries.some(s => s.id === id)) return null;
+        const count = this.logs.filter(l => l.session_id === id).reduce((n,l) => n + l.sets.length, 0);
+        return { id, count, token: this._scheduleToken() };
+    }
+
+    discardWorkout(preview) {
+        return this._commit('workout_discarded', (workout, summaries, logs) => {
+            const entry = workout.schedule.entries.find(e => e.id === preview.id && e.kind === 'gym' &&
+                e.cycleId === workout.cycleId && e.status === 'started' && !e.archivedByRestart);
+            if (!entry || workout.completedDays[entry.day] || summaries.some(s => s.id === entry.id)
+                || preview.token !== this._scheduleToken(workout, summaries, logs)) throw new Error('Workout changed. Review it again.');
+            const { day, id, date } = entry;
+            delete workout.scheduleUndo;
+            const beforeWorkout = structuredClone(workout);
+            const discardedLogs = logs.filter(l => l.session_id === id);
+            for (const log of discardedLogs) logs.splice(logs.indexOf(log), 1);
+            for (const field of ['done','checkSources','orders','orderUndo']) delete workout[field]?.[day];
+            delete workout.skipped?.[id];
+            for (const key of Object.keys(workout.sessionSwaps || {})) if (key.startsWith(day + '_')) delete workout.sessionSwaps[key];
+            this._reconcileSchedule(workout, summaries, logs);
+            workout.scheduleUndo = { beforeWorkout, discardedLogs, discardedEntry:{day,id}, date, record:true, token:this._scheduleToken(workout, summaries, logs) };
+            return { deletedLogs:discardedLogs };
+        });
+    }
+
     async resetDayLogs(day) {
         if (this.pending) return false;
         const cycle = this.cycleId;
@@ -1170,6 +1240,30 @@ export class WorkoutEngine {
         return next;
     }
 
+    async deleteSet(exerciseId, expected, sessionId) {
+        const day = this.state.day;
+        let updated;
+        const saved = await this._commit('set_deleted', (workout, summaries, logs) => {
+            const log = logs.find(l => l.session_id === sessionId && l.exercise_id === exerciseId && l.workout_id);
+            const index = log?.sets.findIndex(s => s.set_number === expected.set_number);
+            const slot = this._snapshotExercises(day, workout).findIndex(ex => ex._exerciseId === exerciseId);
+            if (!log || index < 0 || slot < 0 || sessionId !== `${workout.cycleId}:${day}` || this.isDaySealed(day, workout)
+                || JSON.stringify(log.sets[index]) !== JSON.stringify(expected)) throw new Error('Set changed. Reopen Edit.');
+            log.sets.splice(index, 1);
+            log.sets.forEach((s,i) => { s.set_number = i + 1; });
+            this._updateSetCheck(workout, day, slot, log.sets, -Number(isWorking(expected)));
+            if (!log.sets.length) {
+                logs.splice(logs.indexOf(log), 1);
+                return { deletedLogs:[log] };
+            }
+            log.sync_status = 'pending';
+            updated = log;
+            return { log };
+        });
+        if (saved && updated) window.dispatchEvent(new CustomEvent('workout:sync_queued', {detail:[updated]}));
+        return saved;
+    }
+
     async editSet(exerciseId, setNumber, weight, reps, expectedSet, sessionId, type = expectedSet?.set_type, rir = undefined) {
         if (type !== undefined && !Object.hasOwn(setTypes, type)) return false;
         if (rir != null && (!Number.isInteger(rir) || rir < 0 || rir > 5)) return false;
@@ -1244,6 +1338,7 @@ export class WorkoutEngine {
             return value;
         });
         const { active, workouts, logs } = data || {};
+        if (active?.scheduleUndo?.discardedLogs) delete active.scheduleUndo;
         const id = value => typeof value === 'string' && /^[a-zA-Z0-9_:~.-]+$/.test(value);
         const day = n => Number.isInteger(n) && this.defaultProtocol[n];
         if (data?.version !== 1 || active?.id !== 'current' || !id(active.cycleId) ||
@@ -1334,6 +1429,8 @@ export class WorkoutEngine {
     }
 
     async exportHistory() {
-        return this.storage.exportSnapshot();
+        const snapshot = await this.storage.exportSnapshot();
+        if (snapshot.active?.scheduleUndo?.discardedLogs) delete snapshot.active.scheduleUndo;
+        return snapshot;
     }
 }

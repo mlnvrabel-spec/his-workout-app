@@ -393,7 +393,7 @@ function correctableGymRecord(entry, context) {
     const summary = context.summaries?.find(value => value.id === entry.id);
     const checked = record => record?.cycleId === entry.cycleId && Object.values(record.done?.[entry.day] || {}).some(Boolean);
     return Boolean(entry.kind === 'gym' && entry.status === 'completed'
-        && summary?.source === 'manual_backfill' && summary.completionType === 'recorded'
+        && summary?.source === 'manual_backfill' && !summary.watchStrength && summary.completionType === 'recorded'
         && summary.completedExercises === 0 && !checked(summary) && !checked(context.workout)
         && !checked(context.workout?.nextCycleDraft)
         && !(context.logs || []).some(log => log.session_id === entry.id && log.sets?.length));
@@ -602,7 +602,20 @@ export function proposeSchedule(saved, intent, context) {
             replacement = entry;
         } else if (intent.replaceId) throw new Error('The existing workout changed. Try adding the workout again.');
     }
-    if (intent.type === 'watchRun') {
+    if (intent.type === 'correctRun') {
+        const run = schedule.entries.find(e => e.id === intent.id);
+        if (!run || run.source !== 'manual' || run.status !== 'completed' || run.watchRun ||
+            !(run.kind === 'run' || run.extraRun) || !['regular','run'].includes(intent.kind)) {
+            throw new Error('Only manual runs without a Garmin link can be corrected.');
+        }
+        if (intent.kind === 'regular') Object.assign(run, regularRun(false));
+        else {
+            delete run.extraRun;
+            delete run.runOnly;
+            run.kind = 'run';
+            run.title = TITLES.run;
+        }
+    } else if (intent.type === 'watchRun') {
         const date = dateKey(intent.date);
         if (date > today || !/^\d+$/.test(intent.recordingId)) throw new Error('Review the recording date and refresh Garmin.');
         const linked = schedule.entries.find(e => e.watchRun === intent.recordingId);

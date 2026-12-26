@@ -241,6 +241,11 @@ export class StorageManager {
                     for (const summary of result.summariesToSave || []) history.put(summary);
                     if (result.deleteSummary) history.delete(result.deleteSummary);
                     if (result.log) tx.objectStore('hv3_sets').put(result.log);
+                    for (const log of result.deletedLogs || []) {
+                        if (log.workout_id) tx.objectStore('hv3_sets').delete([log.session_id, log.day_id, log.exercise_id]);
+                        else tx.objectStore('hv3_logs').delete([log.session_id, log.exercise_id]);
+                    }
+                    for (const log of result.restoredLogs || []) tx.objectStore(log.workout_id ? 'hv3_sets' : 'hv3_logs').add(log);
                 } catch (error) { failure = error; tx.abort(); }
             };
             tx.oncomplete = () => resolve(result);

@@ -22,13 +22,26 @@ export class SetEditor {
             </select></label>
             <p class="set-editor-effort"></p>
             <p class="set-editor-error" role="alert"></p>
-            <div class="set-editor-actions"><button type="button" data-cancel>Cancel</button><button type="submit">Save changes</button></div>
+            <div class="set-editor-actions"><button type="button" data-delete>Delete</button><button type="button" data-cancel>Cancel</button><button type="submit">Save changes</button></div>
         </form>`;
         document.body.append(this.panel);
         this.form = this.panel.querySelector('form');
         this.modal = new Modal(this.panel, () => this.close(), 'Edit set');
         this.panel.querySelector('[aria-label="Close set editor"]').onclick = () => this.close();
         this.panel.querySelector('[data-cancel]').onclick = () => this.close();
+        this.panel.querySelector('[data-delete]').onclick = async () => {
+            if (this.saving || !this.edit) return;
+            const { exerciseId, original, sessionId } = this.edit;
+            const label = this.panel.querySelector('.set-editor-context').textContent;
+            if (!window.confirm(`Delete ${label} (${original.weight_kg} kg × ${original.reps}) from this device?`)) return;
+            this.saving = true;
+            const deleted = await this.engine.deleteSet(exerciseId, original, sessionId);
+            this.saving = false;
+            if (deleted) {
+                this.close();
+                this.feedback('Set deleted on this device');
+            } else this.panel.querySelector('.set-editor-error').textContent = 'Could not delete this set. Reopen Edit and check the saved values.';
+        };
         this.form.addEventListener('submit', async event => {
             event.preventDefault();
             if (this.saving || !this.edit) return;

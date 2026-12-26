@@ -198,7 +198,9 @@ export class TrainingAgenda {
             : entry.kind === 'rest' ? 'This date only' : entry.status !== 'planned' ? label : entry.source === 'planner' ? 'Run · cadence plan' : entry.kind === 'gym' ? (entry.pinnedDate ? 'Workout · chosen date' : 'Workout · flexible date') : `${entry.extraRun ? (entry.runOnly ? 'No gym' : 'Gym optional') : entry.kind === 'run' ? 'Run' : 'Activity'} · chosen date`;
         const recording = this.linkedWorkouts?.get(entry.id);
         const garmin = recording ? `Garmin recorded at ${recording.started.slice(11, 16)}` : '';
-        const context = [includeDate ? dateLabel(entry.date) : '', garmin || source, entry.missedDate ? `Carried from ${dateLabel(entry.missedDate)}` : '', entry.demanding ? 'Demanding activity' : ''].filter(Boolean).join(' · ');
+        const editableRecord = !recording && (entry.correctable || (recorded && entry.source === 'manual' &&
+            !entry.watchRun && (entry.kind === 'run' || entry.extraRun)));
+        const context = [includeDate ? dateLabel(entry.date) : '', garmin || source, editableRecord ? 'Edit' : '', entry.missedDate ? `Carried from ${dateLabel(entry.missedDate)}` : '', entry.demanding ? 'Demanding activity' : ''].filter(Boolean).join(' · ');
         return `<button type="button" class="agenda-entry agenda-entry--${escape(entry.kind)} ${recorded ? 'is-recorded' : ''} ${compact ? 'agenda-entry--context' : ''}" data-agenda-action="details" data-entry-id="${escape(entry.id)}" data-date="${entry.date}" data-movable="${movable}" aria-label="${escape(`${title} · ${dateLabel(entry.date)} · ${garmin || label}${entry.correctable ? ' · Edit manual record' : entry.movableReason ? ` · ${entry.movableReason}` : ''}`)}">
             <span class="agenda-entry-copy"><span class="agenda-entry-title">${escape(title)}</span>${context && !compact ? `<span class="agenda-entry-context">${escape(context)}</span>` : ''}</span>
             ${recorded ? icon('check') : entry.kind === 'run' || entry.extraRun ? icon('run') : entry.status === 'started' ? '<span class="agenda-progress-mark" aria-hidden="true"></span>' : ''}
@@ -215,6 +217,12 @@ export class TrainingAgenda {
                     this.entryDialog(entry);
                     if (entry.kind === 'gym' && entry.status === 'started') {
                         this.offerChecklistMatch(entry);
+                        const preview = this.engine.previewDiscard(entry.id);
+                        if (preview) {
+                            this.dialog.querySelector('.agenda-dialog-footer').insertAdjacentHTML('beforeend',
+                                '<button type="button" class="agenda-remove" data-discard>Discard workout</button>');
+                            this.dialog.querySelector('[data-discard]').onclick = () => this.discardDialog(entry, preview);
+                        }
                     }
                     const recording = this.linkedWorkouts?.get(entry.id);
                     if (entry.watchRun) {
@@ -479,7 +487,39 @@ export class TrainingAgenda {
         this.entryDialog(entry, date);
     }
 
+    discardDialog(entry, preview) {
+        this.dialogHTML(`Discard ${entry.title}?`, `<p class="agenda-entry-date">${escape(dateLabel(entry.date))}</p>
+            <p class="agenda-form-help">Remove the checks and ${preview.count} saved set${preview.count === 1 ? '' : 's'} from this device. The split returns to the plan. Garmin recordings stay unchanged.</p>`,
+            '<button type="button" data-agenda-cancel>Cancel</button><button type="button" class="agenda-remove" data-confirm-discard>Discard workout</button>');
+        this.dialog.querySelector('[data-confirm-discard]').onclick = async event => {
+            event.currentTarget.disabled = true;
+            if (!await this.engine.discardWorkout(preview)) {
+                this.dialog.querySelector('.agenda-dialog-error').textContent = 'Could not discard. Reopen the workout and check the saved sets.';
+                return;
+            }
+            this.dialogHTML('Workout discarded', '<p class="agenda-form-help">The workout is back in your plan.</p>',
+                '<button type="button" data-agenda-cancel>Done</button>');
+            this.bindCardUndo(this.view.undoDates[entry.date]);
+        };
+    }
+
     entryDialog(entry, date = entry.date) {
+        if (entry.status === 'completed' && entry.source === 'manual' && !entry.watchRun && (entry.kind === 'run' || entry.extraRun)) {
+            this.dialogHTML('Edit run', `<form class="agenda-form" id="edit-run"><p>${escape(dateLabel(date))}</p>
+                <label>Run type<select name="kind">${runOptions}</select></label></form>`,
+                '<button type="button" data-agenda-cancel>Cancel</button><button type="submit" class="agenda-primary" form="edit-run">Save run</button>');
+            const form = this.dialog.querySelector('form');
+            const current = entry.extraRun ? 'regular' : 'run';
+            form.elements.kind.value = current;
+            form.onsubmit = event => {
+                event.preventDefault();
+                const kind = form.elements.kind.value;
+                if (kind === current) return this.closeDialog();
+                this.saveChange({type:'correctRun', id:entry.id, kind}, this.dialog.querySelector('[form="edit-run"]'), 'Run type updated.');
+            };
+            this.bindCardUndo(entry.undo || this.view.undoDates?.[date]);
+            return;
+        }
         if (entry.correctable) return this.recordDialog(entry);
         if (entry.movable && entry.date >= this.view.today && date >= this.view.today) return this.plannedDialog(entry, date);
         const title = entry.recovery && !entry.recurring ? 'Recovery' : entry.kind === 'rest' ? 'Rest' : entry.title;
