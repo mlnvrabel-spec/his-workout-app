@@ -268,9 +268,15 @@ const rows = [];
 const list = {replaceChildren(){rows.length=0;},insertAdjacentHTML(_,html){rows.push(html);}};
 const section = {querySelector:s=>s==='.logged-sets'?list:{},querySelectorAll:()=>[]};
 const fields = {weight:{value:'40'}, reps:{value:'8'}, phase:{value:'work'}, rir:{value:'2'}};
-const saveButton = {};
+const saveButton = {}, phaseTitle = {}, attributes = new Set();
+const mockClassList = { toggle(){}, contains(){return false;} };
+fields.weight.classList = fields.reps.classList = mockClassList;
 const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},elements:fields,closest:()=>section,
-    querySelector:s=>s==='.set-target'?section:s.includes('aria-invalid')?null:saveButton};
+    removeAttribute: key=>attributes.delete(key), hasAttribute:key=>attributes.has(key),
+    toggleAttribute:(key,on)=>on ? attributes.add(key) : attributes.delete(key),
+    querySelectorAll:()=>[],
+    querySelector:s=>s==='.set-target'?section:s.includes('aria-invalid')?null:
+        s==='.save-set-btn'?saveButton:s.includes('phase')?phaseTitle:{classList:mockClassList}};
 document.addEventListener=()=>{};
 document.activeElement=fields.reps;
 let rebuilds=0, updates=0;
@@ -295,7 +301,9 @@ assert.equal(rebuilds,0,'Saving and unchanged refresh keep all cards mounted');
 assert.equal(updates,2);
 home.render();
 assert.ok(root.innerHTML.includes(lift.name+' · Working set 2 of 3'));
-assert.equal(saveButton.textContent,'Log working set 2 of 3');
+assert.equal(phaseTitle.textContent,'Working set 2 of 3');
+assert.equal(saveButton.title,'Log working set 2 of 3');
+assert.equal(saveButton.textContent,'Log set');
 let request;
 agenda.addEventListener('agenda:open-workout',e=>{request=e.detail;});
 home.act('resume:0');

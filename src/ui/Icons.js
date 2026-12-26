@@ -1,5 +1,8 @@
 // All symbols are decorative. The enclosing control supplies its accessible name.
 const paths = {
+    plus: 'M5 12h14M12 5v14',
+    minus: 'M5 12h14',
+    history: 'M3 5v6h6M3 11a9 9 0 1 1 3 8M12 7v5l4 2',
     gym: 'M2 10v4m3-7v10M8 5v14m0-7h8m0-7v14m3-12v10m3-7v4',
     run: 'M3 9l2-4c2 3 4 4 7 3l4 4c1 1 4 1 5 3l1 3c-6 2-13 0-19-1-2-.5-2-2-1-5z M2 14c6 1 13 4 19 2 M12 9l-2 2m5 0-2 2',
     next: 'M9 6l6 6-6 6',

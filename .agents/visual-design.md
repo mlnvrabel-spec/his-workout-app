@@ -22,7 +22,7 @@ Invisible Luxury means calm, legible training tools with restrained color and cl
 - Alternatives use a stroked swap symbol, not progress-like dots. Overlay close icons share 20px stroked geometry.
 - Calendar averages remain visible and explicitly use saved history. Planning context sits beside averages from 720px, below on phones. Preserve cadence, recovery and conflict context.
 - Preserve common past/future date-row geometry. Highlight the date button, avoiding a second broad tinted box around activity surfaces.
-- Keep Workout/Calendar as two floating destinations and Coach separate. Selected navigation uses a fill. Restrain shadows/blur and retain bottom scroll clearance.
+- Keep the bottom navigation floating. Follow the [product specification](../PRODUCT_SPEC.md#product-goals) for its destinations, default view and separate Coach overlay. Selected navigation uses a fill. Restrain shadows/blur and retain bottom scroll clearance.
 - Glass is optional, localized material. Respect reduced transparency, contrast and motion preferences.
 
 ## Review

@@ -612,3 +612,11 @@ The [two-way design reference](WORKOUT_APP_COMPARISON.md) documents the product 
 - PASS · **History and offline use.** A warm-up-only visit on 16 December retained the matching working result from 9 December. Cross-split results stayed reference-only. Tested separate logged and estimated counts, backup restore, pending corrections, tab-scoped draft recovery and stale draft invalidation after a second browser tab saved.
 - PASS · **Mobile layout.** Reviewed light and dark themes with reduced motion. Edit targets measured 44 × 44 CSS pixels at widths of 320, 360, 390 and 430 pixels. At 320 × 480 the compact editor fit both actions. A larger-text check retained aligned edit controls.
 - NOT RUN · Physical phone keyboards, screen readers, haptics, live Garmin or paid AI requests, deployment and changes to Her Workout.
+
+## 26 December 2026 — Compact exercise sheet
+
+- PASS · Local setup verification, full Node suite and production build.
+- PASS · Chromium with synthetic records. Checked light and dark themes, phone widths of 320, 360, 390 and 430 CSS pixels and desktop. The current set and prescribed rest stayed visible with history collapsed. Checked decimal loads, field validation, keyboard focus, draft-only reuse, duplicate submits and access to editing.
+- PASS · Saved offline and verified after reload. Edited reps with zero RIR preserved. Checked 1.25 kg per-hand increments, bodyweight at zero added kg, final working set, explicit advancement, and saving or canceling an extra set. A canceled draft stayed discarded after reload. An unaccepted recovery offer survived opening and canceling an empty extra entry. The production build reloaded offline through its service worker.
+- PASS · Checked sheet and navigation transitions, an interrupted pull, rapid reopening, Escape and reduced motion. Browsers without discrete top-layer transitions dismiss immediately.
+- NOT RUN · Physical keyboards on phones, screen readers, watch integration, backend services or deployment.

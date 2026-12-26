@@ -48,17 +48,25 @@ sheet.showModal();
 const form = sheet.querySelector('.set-form');
 const {weight,reps,phase,rir} = form.elements;
 const save = form.querySelector('.save-set-btn');
+const toggle = name => form.querySelector('[data-set-toggle="' + name + '"]').click();
+const visiblePanels = () => [...sheet.querySelectorAll('[data-set-panel]:not([hidden])')].map(p=>p.dataset.setPanel).join(',');
+check(!visiblePanels() && form.querySelector('.phase-line').textContent.includes('3m rest'), 'Start with the current set and prescribed rest');
 for (const input of form.querySelectorAll('input,button:not(:disabled)')) {
     const box = input.getBoundingClientRect();
-    if (!input.closest('[hidden]')) check(box.width >= 44 && box.height >= 44, 'Small target ' + input.outerHTML);
+    if (input.getClientRects().length) check(box.width >= 44 && box.height >= 44, 'Small target ' + input.outerHTML);
 }
 check(sheet.scrollWidth <= sheet.clientWidth, 'Horizontal overflow');
 check(save.getBoundingClientRect().bottom <= innerHeight, 'Save needs scrolling');
 form.querySelector('[data-rep="1"]').click();
+toggle('phase');
+check(visiblePanels() === 'phase', 'Set type should open inline');
 form.querySelector('[name=phase][value=ramp]').click();
 check(phase.value === 'ramp' && reps.value === '9', 'Phase discarded the adjustment');
 form.querySelector('[name=phase][value=work]').click();
+toggle('sets');
+check(visiblePanels() === 'sets', 'History replaces the type selector');
 form.querySelector('[data-use-match]').click();
+check(!visiblePanels(), 'Reuse should return to the draft');
 check(weight.value === '40' && reps.value === '8' && !sets.length, 'Reuse must only change the draft');
 reps.value = '2.5';
 save.click();
@@ -66,6 +74,8 @@ check(!sets.length && document.activeElement === reps && document.getElementById
 reps.value = '8';
 reps.dispatchEvent(new Event('input',{bubbles:true}));
 check(!reps.hasAttribute('aria-invalid') && !reps.hasAttribute('aria-describedby'), 'Stale validation');
+toggle('effort');
+check(visiblePanels() === 'effort', 'Optional effort should open inline');
 form.querySelector('[name=rir][value="0"]').click();
 save.focus();
 const before = reads;
@@ -74,11 +84,33 @@ save.click();
 await new Promise(resolve => setTimeout(resolve,0));
 check(document.activeElement === save, 'Keyboard focus lost on Save');
 check(sets.length === 1 && sets[0].rpe === 10 && rir.value === '', 'Zero RIR lost or carried into the next set');
+check(!visiblePanels(), 'A save should leave the next set clear');
+toggle('sets');
+check(form.querySelector('.logged-sets .edit-set-btn')?.getClientRects().length, 'Saved set must be editable');
+toggle('sets');
 check(reads === before, 'Saving rebuilt the hidden Calendar');
 document.body.dataset.view = 'agenda';
 window.dispatchEvent(new CustomEvent('engine:state_updated',{detail:{type:'set_saved'}}));
 check(reads === before + 1, 'Visible Calendar missed a save');
 document.body.dataset.view = 'workout';
+for (let i=0; i<2; i++) {
+    delete form.dataset.savedAt;
+    save.click();
+    await new Promise(resolve => setTimeout(resolve,0));
+}
+check(sets.length === 3 && !form.querySelector('.set-target').hidden, 'Show completion without advancing');
+delete form.dataset.savedAt;
+let dropped = false;
+ui.drafts.drop = () => { dropped = true; };
+form.querySelector('[data-extra-set]').click();
+weight.value = '103';
+reps.value = '11';
+weight.dispatchEvent(new Event('input',{bubbles:true}));
+toggle('effort');
+form.querySelector('[name=rir][value="0"]').click();
+form.querySelector('[data-cancel-extra]').click();
+form.querySelector('[data-extra-set]').click();
+check(dropped && weight.value !== '103' && reps.value !== '11' && !rir.value && sets.length === 3, 'Cancel must discard only the extra draft');
 document.title = 'PASS mobile logging, focus, effort and Calendar';
 </script>
 </body>

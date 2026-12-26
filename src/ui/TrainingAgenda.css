@@ -337,9 +337,8 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
 @media(forced-colors:active) {.notice,.notice button {outline:1px solid CanvasText}}
 .set-form .set-feedback { min-height: 24px; }
 .set-form .set-feedback:not(:empty) {
-    padding:3px 6px;background:var(--teal-dim);border-radius:12px;font-weight:500;
+    padding:2px 6px 4px;color:var(--text2);font-weight:500;
 }
-[data-theme="light"] .set-feedback:not(.is-error){color:color-mix(in srgb,var(--teal) 75%,var(--text1))}
 .set-form .set-feedback.is-error:not(:empty) {color:var(--text1);background:var(--red-dim)}
 .set-field-error{grid-column:1/-1;color:var(--red);font:500 13px/1.45 var(--font)}
 .set-field-error:empty{display:none}
@@ -563,7 +562,7 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 #training-agenda .agenda-day-content{padding-right:0}
 #training-agenda .agenda-toolbar{gap:4px;flex-wrap:wrap}
 .cards dialog.exercise-sheet:not([open]){display:none!important}
-.cards .card-wrapper dialog.exercise-sheet[open]{
+.cards .card-wrapper dialog.exercise-sheet:is([open],.card-details){
   position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,560px);max-width:100%;
   height:auto;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
   border:0;border-radius:28px 28px 0 0;background:var(--bg);color:var(--text1);
@@ -579,23 +578,100 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .sheet-complete{width:100%;margin-top:16px;color:var(--split-ink);background:var(--accent-dim)}
 .cards .exercise-sheet .details-inner{opacity:1;transform:none;padding:6px 0;transition:none}
 .exercise-sheet .set-logging{display:flex;flex-direction:column}
-.exercise-sheet .set-form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px 12px;margin-bottom:20px}
-.exercise-sheet .save-set-btn{grid-column:1/-1;min-height:48px;font:550 15px var(--font)}
-.set-form input[type=number]{
-    font:550 21px var(--font);font-variant-numeric:tabular-nums;padding:6px 10px;margin-top:5px;
+/* One active set, with optional effort and logs on the same sheet. */
+.cards .card-wrapper dialog.card-details.exercise-sheet{
+    padding:16px clamp(14px,5.8vw,24px) max(20px,env(safe-area-inset-bottom));
+    bottom:var(--visual-viewport-bottom,0px);
+    max-height:min(90dvh,calc(var(--visual-viewport-height,100dvh) - 8px));
+    scroll-padding-bottom:100px
 }
-.set-form input[type=number]:not([aria-invalid]):not(:focus){border-color:color-mix(in srgb,var(--check-border) 72%,var(--text1))}
-.load-label{display:flex;align-items:baseline;justify-content:space-between;gap:0 4px;flex-wrap:wrap}
-.load-label .pair-hint:not(:empty){margin-top:0;line-height:inherit}
-.exercise-sheet .set-adjust{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.exercise-sheet .set-adjust button{font-size:13px;font-weight:500;padding:0 2px}
-.set-adjust button:nth-child(2){margin-right:3px}
-.set-adjust button:nth-child(3){margin-left:3px}
+.card-details .sheet-heading{gap:0}
+.card-details .sheet-heading h2{overflow-wrap:anywhere;letter-spacing:-.035em;font:600 clamp(19px,5.7vw,24px)/1.2 var(--font)}
+.card-details [data-sheet-close]{margin-left:auto}
+.card-details [data-set-toggle="guide"]{background:transparent;color:var(--text2)}
+.card-details [data-set-toggle="guide"] svg{width:18px}
+.card-details [data-set-panel="guide"]{margin:0;border:0}
+.card-details [data-close-guide]{width:100%;margin:12px auto}
+.card-details .setup-pin{margin:6px 0}
+.card-details .set-logging{padding:0;overflow-anchor:none}
+.card-details .set-form{display:block;margin:0}
+.card-details .set-form button{cursor:pointer}
+.card-details :is(button,input,summary):focus-visible{outline:2px solid var(--split-ink);outline-offset:-2px}
+.phase-line,.set-tools,.set-tools button,.phase-line button{
+    display:flex;align-items:center;font:450 14px/1.35 var(--font);color:var(--text2)
+}
+.phase-line{justify-content:space-between;margin-top:-5px}
+.phase-line button,.set-tools button{
+    gap:6px;min-height:44px;background:transparent;border:none;border-radius:12px
+}
+.phase-line button{font-size:15px;color:var(--accent);padding:0 6px 0 0}
+[data-theme=light] .phase-line button{color:var(--split-ink)}
+.phase-line .ui-icon,.set-tools .ui-icon{width:17px;height:17px}
+.phase-line [aria-expanded=true] .ui-icon{transform:rotate(-90deg)}
+.set-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0 20px}
+.set-fields>div{min-width:0}
+.set-form .set-fields label{color:var(--text1);font:450 14px/1.4 var(--font);display:block;margin-bottom:8px}
+.set-step{
+    display:grid;grid-template-columns:44px minmax(0,1fr) 44px;
+    background:var(--surface2);border-radius:17px;min-height:64px
+}
+.set-step button{background:transparent;color:var(--text2);border:0;border-radius:14px;min-height:44px}
+.set-step .ui-icon{width:21px;height:21px;stroke-width:1.55}
+.set-form .set-step input[type=number]{
+    appearance:textfield;background:transparent;border:0;box-shadow:none;padding:0;margin:0;text-align:center;
+    font:600 28px/1.25 var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.04em
+}
+.set-form .set-step input::-webkit-inner-spin-button,.set-form .set-step input::-webkit-outer-spin-button{appearance:none;margin:0}
+.set-form .set-step input.wide-number{font-size:17px}
+@media(max-width:425px){.set-fields:has(.long-number){grid-template-columns:1fr}}
+.set-step:focus-within{box-shadow:0 0 0 2px var(--accent)}
+.set-step:has([aria-invalid=true]){box-shadow:0 0 0 2px var(--red)}
+.set-fields small:not(:empty){display:block;font:400 13px/1.4 var(--font);color:var(--text2);margin-top:8px;text-align:center}
+.set-field-error:not(:empty){margin:-7px 0 12px}
+.set-tools{border-top:1px solid var(--border);padding:9px 0 0}
+.set-tools button{justify-content:center;flex:1;padding:0 3px}
+.set-tools button:last-child{position:relative}
+.set-tools button:last-child:before{content:'';position:absolute;left:0;height:18px;width:1px;background:var(--border)}
+.card-details [data-set-toggle][aria-expanded=true],.set-form[data-rated] [data-set-toggle="effort"]{color:var(--split-ink);background:var(--accent-dim)}
+.set-form[data-rated] .icon-plus{display:none}
+.set-actions{position:sticky;bottom:-12px;background:var(--bg);z-index:2;display:flex;flex-wrap:wrap;gap:0 8px;padding-bottom:2px}
+.set-actions .set-feedback{width:100%;min-height:24px;text-align:center}
+.set-actions button{flex:1}
+.set-actions .save-set-btn{border-radius:28px;min-height:54px;font:550 17px var(--font)}
+.set-actions [data-cancel-extra]{max-width:33%;border-radius:28px;background:var(--surface2);color:var(--text1);font:500 15px var(--font);border:0}
+.set-target{width:100%;text-align:center}
+.set-form:not([data-extra]) [data-cancel-extra],
+.set-form:not([data-at-target]) [data-extra-set],
+.set-form[data-extra] [data-extra-set],
+.set-form[data-at-target]:not([data-extra]) :is(.set-entry,[data-set-toggle=effort],.save-set-btn){display:none}
+.set-form[data-at-target]:not([data-extra]) .set-tools{border:0}
+[data-set-panel=sets]{margin-top:12px}
+[data-set-panel=sets] .draft-context{margin:12px 0}
+[data-set-panel=sets] .logged-sets>li{padding-block:3px}
+[data-set-panel=effort]{padding:12px 0 0}
 .effort-caption{
-    grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:2px;flex-wrap:wrap;
-    color:var(--text2);font:500 12px var(--font)
+    display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;
+    color:var(--text2);font:450 13px var(--font);margin-bottom:10px
 }
-.effort-caption:has(.is-error){flex-direction:column-reverse;align-items:start}
+[data-set-panel=phase] .exercise-hint{margin:8px 0}
+@media(max-width:370px){
+    .cards .card-wrapper dialog.card-details.exercise-sheet{padding-inline:14px}
+    .set-fields{gap:8px}
+    .set-form .set-fields label,.set-tools button{font-size:13px}
+    .set-form .set-step input[type=number]{font-size:23px}
+    .set-form .set-step input.wide-number{font-size:16px}
+}
+@media(max-height:650px){
+    .cards .card-wrapper dialog.card-details.exercise-sheet{padding-block:10px max(10px,env(safe-area-inset-bottom))}
+    .set-step{min-height:54px}
+    .set-fields{margin:8px 0 14px}
+    .set-actions{bottom:-6px}
+}
+@media(max-height:450px){
+    .set-actions{position:static}
+    .set-actions .save-set-btn{min-height:46px}
+}
+
 .exercise-sheet .set-logging .detail-label{margin:0}
 .exercise-sheet .logged-sets{margin:4px 0}
 /* Keep native radio semantics, arrow keys and a full-size hit area on each label. */
@@ -618,7 +694,7 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
     .set-options label:has(:checked){text-decoration:underline double}
 }
 @media(max-width:355px){
-    .effort-choices{margin-inline:-12px;gap:0}
+    .effort-choices{margin-inline:-10px;gap:0}
     .set-form .effort-choices label{border-radius:8px}
     .set-form .effort-choices label:not(:has(:checked)){box-shadow:inset 0 0 0 1px var(--bg)}
 }
@@ -663,31 +739,59 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .prior-sets button{overflow-wrap:anywhere}
 .set-target{grid-column:1/-1}
 .set-target p{color:var(--split-ink);font:500 14px/1.5 var(--font)}
-.set-target :is(.sheet-complete,.next-lift){width:100%;margin-top:8px;min-height:48px;padding:10px 12px;border:0;border-radius:24px;background:var(--text1);color:var(--bg);font:500 14px var(--font);cursor:pointer}
+.set-target :is(.sheet-complete,.next-lift){width:100%;margin-top:8px;min-height:52px;padding:10px 12px;border:0;border-radius:26px;background:var(--text1);color:var(--bg);font:550 16px var(--font);cursor:pointer}
 .card-wrapper:not(.done) .next-lift{display:none}
-.set-target:not([hidden]) + .save-set-btn{background:var(--surface2);color:var(--text1)}
 .workout-actions .leave-session{min-height:56px;padding:10px 12px;color:var(--split-ink);border:0;border-radius:var(--radius-sm);cursor:pointer;background:var(--accent-dim);font:550 16px var(--font)}
 .leave-session .action-consequence{display:block;margin-top:4px;color:var(--text2)}
-.details-inner:has(.set-target:not([hidden])) > .sheet-complete{display:none}
+/* The native modal owns focus. Deriving dock visibility from it also handles
+   a rerender that replaces an open dialog without dispatching close. */
+#app:has(.card-details.exercise-sheet[open]) ~ :is(.nav-wrap,.dock-veil){
+    opacity:0;
+    translate:0 105%;
+}
+@media(prefers-reduced-motion:reduce){
+    .nav-wrap,.dock-veil{transition-property:none}
+}
 @media(prefers-reduced-motion:no-preference){
- .exercise-sheet[open]:not(.restored){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
+    .nav-wrap,.dock-veil{
+        transition:translate var(--ui-panel) var(--ui-ease),opacity var(--ui-panel) var(--ui-ease);
+    }
+    #app:has(.card-details[open].sheet-pulling) ~ :is(.nav-wrap,.dock-veil){
+        transition:none;
+        opacity:var(--dock-reveal,0);
+        translate:0 calc(105% - 105% * var(--dock-reveal,0));
+    }
+    .exercise-sheet[open]:not(.restored){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
+    @supports (overlay:auto) and (transition-behavior:allow-discrete){
+        /* Let close() restore focus immediately while the top layer slides out. */
+        .cards .card-wrapper dialog.card-details.exercise-sheet,
+        .cards dialog.card-details.exercise-sheet::backdrop{
+            animation:none;
+            transition:translate var(--ui-panel) var(--ui-ease), opacity var(--ui-panel) var(--ui-ease),
+                       display var(--ui-panel) allow-discrete, overlay var(--ui-panel) allow-discrete;
+        }
+        .cards .card-wrapper dialog.card-details.exercise-sheet:not([open]){
+            translate:0 100%;pointer-events:none;
+        }
+        .cards dialog.card-details.exercise-sheet:not([open])::backdrop{opacity:0;pointer-events:none}
+        @starting-style{
+            .cards .card-wrapper dialog.card-details.exercise-sheet[open]:not(.restored){translate:0 100%}
+            .cards dialog.card-details.exercise-sheet[open]:not(.restored)::backdrop{opacity:0}
+        }
+        /* A new dialog takes over immediately. Don't leave an outgoing
+           sheet in the top layer in front of Edit set or Coach. */
+        .cards .card-wrapper dialog.card-details.exercise-sheet.sheet-pulling,
+        .cards dialog.card-details.exercise-sheet.sheet-pulling::backdrop,
+        body:has(.card-details[open],.set-editor:not([hidden]),.chat-ov.show) .cards dialog.card-details.exercise-sheet:not([open]){
+            transition:none;
+        }
+    }
 }
 @keyframes sheet-rise{from{transform:translateY(60px);opacity:.2}}
 
 #overview .ov-period{color:var(--text2);font-size:13px}
-/* Keep the input position stable as feedback and saved rows appear below it. */
-.cards .card-wrapper dialog.exercise-sheet[open]:has(.set-form){height:88dvh}
-@media(max-height:650px){
-    .exercise-sheet .set-form{margin-top:8px;gap:6px 10px}
-    .cards .card-wrapper dialog.exercise-sheet[open]:has(.set-form){
-        height:96dvh;max-height:calc(96dvh - env(safe-area-inset-top))
-    }
-}
-.exercise-sheet .set-logging { overflow-anchor:none }
-
 .card-wrapper.done .sheet-complete{display:none}
 .exercise-sheet [data-sheet-close]:focus-visible{outline-color:var(--split-ink)}
-.exercise-sheet .save-set-btn{border-radius:24px}
 .exercise-sheet .set-form label{min-width:0}
 
 /* #app already reserves the floating navigation and safe area. */

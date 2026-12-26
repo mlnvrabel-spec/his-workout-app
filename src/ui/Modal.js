@@ -13,6 +13,10 @@ export function bindSheetDismiss(element, close) {
         cancelAnimationFrame(frame);
         drag.sheet.style.translate = '';
         drag.backdrop.style.removeProperty('--sheet-dim');
+        if (drag.dock) {
+            drag.sheet.classList.remove('sheet-pulling');
+            drag.dock.forEach(node => node.style.removeProperty('--dock-reveal'));
+        }
         drag = null;
     }
     function paint(y) {
@@ -20,6 +24,8 @@ export function bindSheetDismiss(element, close) {
         drag.sheet.style.translate = `0 ${y}px`;
         const dim = Math.max(0, Math.min(1, 1 - y / drag.height));
         drag.backdrop.style.setProperty('--sheet-dim', `${dim * 100}%`);
+        // The dock starts returning once the sheet is a third of the way down.
+        drag.dock?.forEach(node => node.style.setProperty('--dock-reveal', Math.max(0, 1 - dim / .65)));
     }
     function settle(dismiss) {
         const { sheet, y, height, reduced } = drag;
@@ -53,7 +59,7 @@ export function bindSheetDismiss(element, close) {
         const offset = drag?.y || 0;
         if (drag) cancelAnimationFrame(frame);
         const backdrop = sheet.id === 'settings-panel' ? document.getElementById('settings-backdrop') : element;
-        drag = {sheet, backdrop, handle, x, start:y, offset, y:offset, height:rect.height,
+        drag = {sheet, backdrop, dock:drag?.dock, handle, x, start:y, offset, y:offset, height:rect.height,
             lastY:y, lastTime:event.timeStamp, velocity:0, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
     }, {passive:true});
     element.addEventListener('touchmove', event => {
@@ -65,6 +71,10 @@ export function bindSheetDismiss(element, close) {
             const dx = Math.abs(x - drag.x);
             if (Math.max(dx, Math.abs(delta)) < 4) return;
             if (!atTop(event.target,drag.sheet) || dx >= Math.abs(delta) || (!drag.handle && delta < 0)) return reset();
+            if (!drag.reduced && drag.sheet.matches?.('.card-details.exercise-sheet')) {
+                drag.dock = document.querySelectorAll('.nav-wrap, .dock-veil');
+                drag.sheet.classList.add('sheet-pulling');
+            }
         }
         event.preventDefault();
         drag.active = true;

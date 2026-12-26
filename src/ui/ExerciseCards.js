@@ -79,9 +79,24 @@ function stepSetting(engine, id) {
     return Number.isInteger(value * 4) && value >= 0.25 && value <= 100 ? value : null;
 }
 
-function loadButtons(paired, custom) {
-    const step = custom ? custom * (paired ? 2 : 1) : paired ? 2 : 2.5;
-    return [-1,1].map(sign => `<button type="button" data-load="${sign*step}">${sign<0?'−':'+'}${paired && custom ? custom+' each' : step+' kg'}</button>`).join('');
+function adjustButton(field, amount, unit) {
+    const action = amount < 0 ? 'Decrease' : 'Increase';
+    const name = field === 'rep' ? 'reps' : 'weight';
+    const label = `${action} ${name} by ${Math.abs(amount)}${unit}`;
+    return `<button type="button" data-${field}="${amount}" aria-label="${label}" title="${label}">${icon(amount < 0 ? 'minus' : 'plus')}</button>`;
+}
+
+function loadStep(paired, custom) {
+    return custom ? custom * (paired ? 2 : 1) : paired ? 2 : 2.5;
+}
+
+export function phaseTitle(progress, type) {
+    if (type !== 'work') return setTypes[type];
+    return progress.reached ? 'Extra working set' : progress.next;
+}
+
+export function logAction(progress, type) {
+    return type === 'work' ? (progress.reached ? 'Log extra set' : 'Log set') : progress.action;
 }
 
 export class ExerciseCards {
@@ -168,13 +183,18 @@ export class ExerciseCards {
                     <button type="button" class="check-wrap" ${skipped ? 'disabled' : ''} aria-label="${escapeHTML(exercise.name)} completed" aria-pressed="${isDone}" ${finished ? 'disabled' : ''}><span class="check-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 12.5 9.5 18 20 6.5" /></svg></span></button>
                 </div>
                 <dialog class="card-details exercise-sheet" id="details-${id}" aria-label="${escapeHTML(exercise.name)}">
-                    <div class="sheet-heading"><h2>${escapeHTML(exercise.name)}</h2><button type="button" data-sheet-close aria-label="Close exercise">${icon('close')}</button></div>
+                    <div class="sheet-heading">
+                        <h2>${escapeHTML(exercise.name)}</h2>
+                        <button type="button" data-set-toggle="guide" aria-label="Technique and setup" aria-controls="guide-${id}" aria-expanded="false">${icon('info')}</button>
+                        <button type="button" data-sheet-close autofocus aria-label="Close exercise">${icon('close')}</button>
+                    </div>
                     <div class="details-inner">
-                    <p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>
-                    <p class="setup-pin" ${setup ? '' : 'hidden'}>${escapeHTML(setup)}</p>
-                    <div class="rest-clock" hidden><span role="timer"></span><button type="button" data-dismiss-rest>Dismiss</button></div>
-                    ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished, alternatives, nextAction)}
-                    <details class="technique-disclosure"><summary>Technique & guidance</summary><div class="technique-content">
+                    ${finished || skipped ? `<p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>` : ''}
+                    <section class="technique-disclosure" data-set-panel="guide" id="guide-${id}" aria-label="Technique and setup" hidden>
+                    <div class="technique-content">
+                    ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
+                    ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
+                    ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
                     <button class="lift-action" type="button" data-ask-lift>Ask about this exercise</button>
                     <form class="setup-form">
                         <label>Setup note<input name="setup" autocomplete="off" maxlength="100" placeholder="Seat 4 · neutral grip" value="${escapeHTML(setup)}"></label>
@@ -189,11 +209,12 @@ export class ExerciseCards {
                         <small>Only for this exercise on this device. Leave blank for ${paired ? '1 kg each' : '2.5 kg'}.</small>
                         <small role="status"></small>
                     </form>`}
-                    ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
-                    ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
-                    ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
-                    </div></details>
-                    ${!finished && !skipped ? '<button class="sheet-complete" type="button">Complete exercise</button>' : ''}
+                    </div>
+                    <button class="lift-action" type="button" data-close-guide>Back to exercise</button>
+                    </section>
+                    <p class="setup-pin" ${setup ? '' : 'hidden'}>${escapeHTML(setup)}</p>
+                    <div class="rest-clock" hidden><span role="timer"></span><button type="button" data-dismiss-rest>Dismiss</button></div>
+                    ${skipped && !finished ? '<button type="button" data-skip>Restore exercise</button>' : this.renderLogForm(exercise, finished, alternatives, nextAction, id)}
                 </div></dialog>
             </div>
             ${!finished ? `<div class="reorder-options" id="actions-${id}" role="group" aria-label="Actions for ${escapeHTML(exercise.name)}" hidden>
@@ -280,9 +301,10 @@ export class ExerciseCards {
                 status.textContent = 'Could not save this step. Try again.';
                 return;
             }
-            const adjust = sheet.querySelector('.set-adjust');
-            adjust.querySelectorAll('[data-load]').forEach(button => button.remove());
-            adjust.insertAdjacentHTML('afterbegin',loadButtons(this.engine.exerciseLibrary[exercise._exerciseId].paired,value));
+            const step = loadStep(this.engine.exerciseLibrary[exercise._exerciseId].paired, value);
+            for (const button of sheet.querySelectorAll('[data-load]')) {
+                button.outerHTML = adjustButton('load', Math.sign(Number(button.dataset.load)) * step, ' kg');
+            }
             status.textContent = value ? 'Step saved. Logged weights stay the same.' : 'Default step restored.';
         };
         sheet.querySelector('[data-ask-lift]').onclick = () => {
@@ -361,7 +383,7 @@ export class ExerciseCards {
         return `<details class="lift-history"><summary>${escapeHTML(title)}</summary>${rows.join('')}</details>`;
     }
 
-    renderLogForm(exercise, finished, alternatives = this.engine?.getSwapOptions?.(exercise._exerciseId) || [], nextAction = nextLiftText(this.engine,this.engine.resumeSlot?.())) {
+    renderLogForm(exercise, finished, alternatives = this.engine?.getSwapOptions?.(exercise._exerciseId) || [], nextAction = nextLiftText(this.engine,this.engine.resumeSlot?.()), id = exercise._exerciseId) {
         const sets = this.engine?.getExerciseLogs?.(exercise._exerciseId) || [];
         const reference = setReference(this.engine,exercise._exerciseId,sets);
         const { previous, source, type, match, draft: last } = reference;
@@ -377,53 +399,94 @@ export class ExerciseCards {
 
         const priorDate = prior?.timestamp && !Number.isNaN(Date.parse(prior.timestamp))
             ? new Date(prior.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-        return `<section class="set-logging" aria-label="${escapeHTML(exercise.name)} set log">
-            ${finished ? '' : `<form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" novalidate>
-                <div class="restore-draft" hidden><button type="button" data-restore-draft></button><button type="button" data-drop-draft>Discard</button></div>
-                <fieldset class="set-options phase-choices">
-                    <legend class="sr-only">Set type</legend>
-                    ${Object.entries(setTypes).map(([key,label]) => `<label><input type="radio" name="phase" value="${key}" aria-label="${label}" ${key === type ? 'checked' : ''}>${key === 'work' ? 'Working' : label}</label>`).join('')}
+        const records = `<p class="detail-label">${finished ? 'Saved sets' : 'This session'}</p>
+            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>`;
+        const log = `<section class="set-logging" aria-label="${escapeHTML(exercise.name)} set log">`;
+        if (finished) return `${log}${records}<div class="working-history">${trends}</div></section>`;
+
+        const step = loadStep(dumbbells, stepSetting(this.engine,exercise._exerciseId));
+        const loadLabel = added ? 'Added weight' : dumbbells ? 'Pair weight' : 'Weight';
+        const hint = added ? '0 = bodyweight' : dumbbells ? pairHint(last?.weight_kg) : '';
+        const initial = progress.reached ? 'data-at-target' : '';
+        const toggle = key => `type="button" data-set-toggle="${key}" aria-controls="${key}-${id}" aria-expanded="false"`;
+        return `${log}
+        <form class="set-form" data-next="${sets.length}" data-exercise="${exercise._exerciseId}" ${initial} novalidate>
+            <div class="restore-draft" hidden><button type="button" data-restore-draft></button><button type="button" data-drop-draft>Discard</button></div>
+            <div class="set-entry">
+                <div class="phase-line">
+                    <button ${toggle('phase')}><span>${phaseTitle(progress,type)}</span>${icon('next','down')}</button>
+                    <span>${escapeHTML(exercise.rest)} rest</span>
+                </div>
+                <div data-set-panel="phase" id="phase-${id}" hidden>
+                    <fieldset class="set-options phase-choices">
+                        <legend class="sr-only">Set type</legend>
+                        ${Object.entries(setTypes).map(([key,label]) => `<label><input type="radio" name="phase" value="${key}" aria-label="${label}" ${key === type ? 'checked' : ''}>${key === 'work' ? 'Working' : label}</label>`).join('')}
+                    </fieldset>
+                    <p class="exercise-hint">Only Working counts toward the target, including lighter working sets.</p>
+                    <button class="sheet-complete" type="button">Complete exercise</button>
+                </div>
+                <div class="set-fields">
+                    <div>
+                        <label for="load-${id}">${loadLabel} (kg)</label>
+                        <div class="set-step">
+                            ${adjustButton('load',-step,' kg')}
+                            <input id="load-${id}" name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">
+                            ${adjustButton('load',step,' kg')}
+                        </div>
+                        ${added || dumbbells ? `<small class="pair-hint${added ? ' added-hint' : ''}">${hint}</small>` : ''}
+                    </div>
+                    <div>
+                        <label for="reps-${id}">Reps</label>
+                        <div class="set-step">
+                            ${adjustButton('rep',-1,'')}
+                            <input id="reps-${id}" name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} reps">
+                            ${adjustButton('rep',1,'')}
+                        </div>
+                        <small class="rep-target" ${type === 'work' ? '' : 'hidden'}>Target ${escapeHTML(exercise.reps)}</small>
+                    </div>
+                </div>
+                <p class="set-field-error" role="alert"></p>
+            </div>
+            <div class="set-tools">
+                <button ${toggle('effort')}>${icon('plus')}<span>Add RIR</span></button>
+                <button type="button" data-extra-set>${icon('plus')}Add extra set</button>
+                <button ${toggle('sets')}>${icon('history')}Sets &amp; history</button>
+            </div>
+            <div id="effort-${id}" data-set-panel="effort" hidden>
+                <div class="effort-caption"><span>Reps in reserve · optional</span><span class="rep-target" ${type === 'work' ? '' : 'hidden'}>Target ${exercise.rir}</span></div>
+                <fieldset class="set-options effort-choices">
+                    <legend class="sr-only">Actual reps in reserve, optional</legend>
+                    ${[0,1,2,3,4,5].map(n => `<label><input type="radio" name="rir" value="${n}" aria-label="${n} RIR">${n}</label>`).join('')}
+                    <label><input type="radio" name="rir" value="" aria-label="Clear actual RIR, unreported" checked>Clear</label>
                 </fieldset>
+            </div>
+            <div data-set-panel="sets" id="sets-${id}" hidden>
+                ${records}
                 <div class="draft-context">
                     <p class="match-result">${escapeHTML(matchText(this.engine,source,match,dumbbells))}</p>
                     <button type="button" aria-label="Reuse matching load and reps" data-use-match
                         ${!match ? 'hidden' : match === last && source === previous ? 'disabled' : ''}>Reuse</button>
                     <p class="progression-cue">${escapeHTML(guidanceFor(exercise,reference,sets))}</p>
                 </div>
-                <label>
-                    <span class="load-label">${added ? 'Added kg' : dumbbells ? 'Pair · kg' : 'Load · kg'}
-                        ${added ? '<small class="pair-hint added-hint">0 = bodyweight</small>' : dumbbells ? `<small class="pair-hint">${pairHint(last?.weight_kg)}</small>` : ''}
-                    </span>
-                    <input name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">
-                </label>
-                <label>Reps<input name="reps" type="number" inputmode="numeric" enterkeyhint="done" min="1" max="1000" step="1" required value="${last?.reps ?? ''}" aria-label="${escapeHTML(exercise.name)} reps"></label>
-                <p class="set-field-error" role="alert"></p>
+                ${prior ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
+                <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${knownLoad(set,entry) ? '' : 'disabled'} ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells,added))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells,added))}</button></li>`).join('')}</ol></details>` : ''}
+                <div class="working-history">${trends}</div>
+                <div class="logging-guidance">
+                    ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}
+                    ${alternatives.length ? '<p class="exercise-hint">Tap the number to reorder or swap. Swipe left to skip or restore, right for Machine busy.</p>' : ''}
+                </div>
+            </div>
+            <div class="set-actions">
+                <p class="set-feedback" role="status" aria-live="polite"></p>
                 <div class="set-target" ${progress.reached ? '' : 'hidden'}>
-                    <p>${progress.summary}</p>
+                    <p>${progress.summary} · ${escapeHTML(exercise.rest)} rest</p>
                     <button class="next-lift" type="button" data-next-lift>${escapeHTML(nextAction)}</button>
                     <button class="sheet-complete" type="button">Complete exercise</button>
                 </div>
-                <button type="submit" class="save-set-btn">${progress.action}</button>
-                <div class="set-adjust">
-                    ${loadButtons(dumbbells,stepSetting(this.engine,exercise._exerciseId))}
-                    <button type="button" data-rep="-1">−1 rep</button><button type="button" data-rep="1">+1 rep</button>
-                </div>
-                <div class="effort-caption"><span>Actual RIR · optional</span><p class="set-feedback" role="status" aria-live="polite"></p></div>
-                <fieldset class="set-options effort-choices">
-                    <legend class="sr-only">Actual reps in reserve, optional</legend>
-                    ${[0,1,2,3,4,5].map(n => `<label><input type="radio" name="rir" value="${n}" aria-label="${n} RIR">${n}</label>`).join('')}
-                    <label><input type="radio" name="rir" value="" aria-label="Clear actual RIR, unreported" checked>Clear</label>
-                </fieldset>
-            </form>`}
-            <p class="detail-label">${finished ? 'Saved sets' : 'Your sets'}</p>
-            <ol class="logged-sets">${logRows || '<li>No sets logged</li>'}</ol>
-            ${prior && !finished ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
-            <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${knownLoad(set,entry) ? '' : 'disabled'} ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells,added))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells,added))}</button></li>`).join('')}</ol></details>` : ''}
-            <div class="working-history">${trends}</div>
-            ${finished ? '' : `<div class="logging-guidance">
-            <p class="exercise-hint">Choose Working for lighter ramp-up sets that count toward your target.</p>
-            ${dumbbells ? '<p class="load-convention">Dumbbells: enter the combined weight of the pair.</p>' : ''}${alternatives.length ? '<p class="exercise-hint">Tap the number to reorder or swap. Swipe left to skip or restore, right for Machine busy.</p>' : ''}</div>`}
-        </section>`;
+                <button type="button" data-cancel-extra>Cancel</button>
+                <button type="submit" class="save-set-btn" title="${progress.action}">${logAction(progress,type)}</button>
+            </div>
+        </form></section>`;
     }
 
     completionSummary(session) {

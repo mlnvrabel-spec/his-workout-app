@@ -4,7 +4,7 @@ import { setReference, typeOfSet, isWorking, setProgress, phaseLabel, pairHint, 
  * Responsible for UI rendering, motion physics, haptics, and event delegation.
  */
 import { HeroHeader } from './HeroHeader.js';
-import { ExerciseCards, guidanceFor, savingOrJustSaved, matchText, nextLiftText } from './ExerciseCards.js';
+import { ExerciseCards, guidanceFor, savingOrJustSaved, matchText, nextLiftText, phaseTitle, logAction } from './ExerciseCards.js';
 import { SetDrafts, setDraftValue } from './SetDrafts.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
@@ -17,12 +17,39 @@ function updatePair(form) {
     if (hint) hint.textContent = pairHint(form.elements.weight.value);
 }
 
+function fitNumbers(form) {
+    for (const field of [form.elements.weight,form.elements.reps]) {
+        field.classList.toggle('wide-number', field.value.length > 3);
+        field.classList.toggle('long-number', field.value.length > 5);
+    }
+}
+
 function clearCorrectedError(form) {
+    fitNumbers(form);
+    const message = form.querySelector('.set-feedback');
+    if (!message.classList.contains('is-error')) message.textContent = '';
     const field = form.querySelector('input[aria-invalid="true"]');
     if (!field?.validity.valid) return;
     field.removeAttribute('aria-invalid');
     field.removeAttribute('aria-describedby');
     form.querySelector('.set-field-error').textContent = '';
+}
+
+// The dialog owns disclosure state. Workout data still comes from the engine.
+function showPanel(sheet, name) {
+    for (const button of sheet.querySelectorAll('[data-set-toggle]')) {
+        button.setAttribute('aria-expanded', String(button.dataset.setToggle === name));
+    }
+    for (const panel of sheet.querySelectorAll('[data-set-panel]')) {
+        panel.hidden = panel.dataset.setPanel !== name;
+    }
+}
+
+function updateEffort(form) {
+    const value = form.elements.rir.value;
+    const label = form.querySelector('[data-set-toggle="effort"] span');
+    label.textContent = value === '' ? 'Add RIR' : `${value} RIR`;
+    form.toggleAttribute('data-rated', value !== '');
 }
 
 function updatePhase(form, engine, keep = []) {
@@ -46,10 +73,16 @@ function updatePhase(form, engine, keep = []) {
     }
     const exercise = engine.protocolData[engine.state.day].exercises.find(ex => ex._exerciseId === id);
     const progress = setProgress(today, exercise.sets, type);
-    form.querySelector('.save-set-btn').textContent = progress.action;
+    const save = form.querySelector('.save-set-btn');
+    save.title = progress.action;
+    save.textContent = logAction(progress,type);
+    form.querySelector('[data-set-toggle="phase"] span').textContent = phaseTitle(progress,type);
+    for (const hint of form.querySelectorAll('.rep-target')) hint.hidden = type !== 'work';
+    form.toggleAttribute('data-at-target', progress.reached);
+    updateEffort(form);
     const target = form.querySelector('.set-target');
-    target.hidden = !progress.reached;
-    target.querySelector('p').textContent = progress.summary;
+    target.hidden = !progress.reached || form.hasAttribute('data-extra');
+    target.querySelector('p').textContent = `${progress.summary} · ${exercise.rest} rest`;
     form.closest('.card-wrapper').querySelector('.lift-progress').textContent = today.length ? progress.summary : '';
     section.querySelector('.progression-cue').textContent = guidanceFor(exercise,reference,today);
 }
@@ -227,6 +260,12 @@ export class Kai {
         }
         if (!form.dataset.editedEffort) setDraftValue(form.elements.rir, '');
         const keep = form.dataset.editedWhileSaving ? ['weight','reps'] : [];
+        if (!keep.length && !form.dataset.editedEffort) {
+            form.removeAttribute('data-extra');
+            showPanel(form, null);
+        } else if (setProgress(sets,exercise.sets).reached) {
+            form.setAttribute('data-extra','');
+        }
         updatePhase(form, this.engine, keep);
         if (keep.length || form.dataset.editedEffort) this.drafts?.track(form,...keep,'rir');
         this.renderedKey = this.cardKey();
@@ -263,13 +302,14 @@ export class Kai {
         const focused = document.activeElement;
         const focusedForm = focused?.closest?.('.set-form');
         const focusName = focusedForm && this.renderedCycle === this.engine.cycleId && this.renderedDay === state.day
-            ? { exercise: focusedForm.dataset.exercise, name: focused.name || 'submit' } : null;
+            ? { exercise: focusedForm.dataset.exercise, name: focused.name, toggle: focused.dataset.setToggle } : null;
 
         const guidance = new Map();
         if (this.renderedCycle === this.engine.cycleId && this.renderedDay === state.day) {
             for (const card of this.els.cards?.querySelectorAll('.card-wrapper') || []) {
                 guidance.set(`${card.id}:${card.dataset.exname}`, {
-                    open: card.querySelector('.technique-disclosure')?.open,
+                    panel: card.querySelector('[data-set-toggle][aria-expanded=true]')?.dataset.setToggle,
+                    extra: card.querySelector('.set-form')?.hasAttribute('data-extra'),
                     cue: card.querySelector('.coach-cue')
                 });
             }
@@ -298,11 +338,15 @@ export class Kai {
         for (const card of this.els.cards?.querySelectorAll('.card-wrapper') || []) {
             const previous = guidance.get(`${card.id}:${card.dataset.exname}`);
             if (!previous) continue;
-            card.querySelector('.technique-disclosure').open = Boolean(previous.open);
+            if (previous.extra) card.querySelector('.set-form[data-at-target]')?.setAttribute('data-extra','');
+            if (previous.panel) showPanel(card, previous.panel);
             if (previous.cue) card.querySelector('.technique-content').append(previous.cue);
         }
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
-            if (this.drafts.restore(form)) updatePhase(form, this.engine, ['weight','reps']);
+            fitNumbers(form);
+            const restored = this.drafts.restore(form);
+            if (restored && form.hasAttribute('data-at-target')) form.setAttribute('data-extra','');
+            if (restored || form.hasAttribute('data-extra')) updatePhase(form, this.engine, ['weight','reps']);
         }
         if (previousSheet && this.expandedCardId) {
             document.getElementById(this.expandedCardId)?.querySelector('.exercise-sheet')?.classList.add('restored');
@@ -313,8 +357,10 @@ export class Kai {
         this.updateNavState(state.day);
         if (focusName) {
             const form = [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === focusName.exercise);
-            const field = focusName.name === 'submit' ? form?.querySelector('button[type="submit"]') : form?.elements[focusName.name];
-            (field instanceof RadioNodeList ? [...field].find(input => input.checked) : field)?.focus({ preventScroll: true });
+            const fallback = form?.querySelector('.set-target').hidden ? '.save-set-btn' : '[data-extra-set]';
+            const field = focusName.toggle ? form?.querySelector(`[data-set-toggle="${focusName.toggle}"]`) : form?.elements[focusName.name];
+            const selected = field instanceof RadioNodeList ? [...field].find(input => input.checked) : field;
+            (selected?.getClientRects().length ? selected : form?.querySelector(fallback))?.focus({preventScroll:true});
         }
     }
 
@@ -348,7 +394,8 @@ export class Kai {
             clearInterval(this.restInterval);
             storage.setLightState('hv3_rest_start',null);
             clock.hidden = true;
-            sheet.querySelector('[name=weight]').focus({preventScroll:true});
+            const name = sheet.querySelector('.set-target').hidden ? '[name=weight]' : '[data-extra-set]';
+            sheet.querySelector(name).focus({preventScroll:true});
         };
         this.restInterval = setInterval(tick,1000);
         tick();
@@ -356,6 +403,10 @@ export class Kai {
 
     toggleCard(card) {
         const wasActive = this.expandedCardId === card.id;
+        if (!wasActive) {
+            showPanel(card,null);
+            card.querySelector('.card-details').scrollTop = 0;
+        }
         this.expandedCardId = wasActive ? null : card.id;
         this.syncExpandedCards();
         if (!wasActive && !this.engine.isDaySealed() && this.chat && !card.querySelector('.coach-cue')) {
@@ -442,6 +493,10 @@ export class Kai {
             const form = event.target.closest('.set-form');
             if (!form) return;
             if (event.target.name === 'weight') updatePair(form);
+            if (event.target.name === 'rir') {
+                updateEffort(form);
+                clearCorrectedError(form);
+            }
             if (event.target.type === 'number') {
                 form.querySelector('[data-use-match]').disabled = false;
                 clearCorrectedError(form);
@@ -465,6 +520,56 @@ export class Kai {
 
         // 1. Click Handling
         this.els.cards.addEventListener('click', async (e) => {
+            const sheet = e.target.closest('.card-details');
+            const trigger = e.target.closest('[data-set-toggle]');
+            if (trigger) {
+                const name = trigger.getAttribute('aria-expanded') === 'true' ? null : trigger.dataset.setToggle;
+                showPanel(sheet,name);
+                if (name === 'guide') sheet.scrollTop = 0;
+                else if (name) sheet.querySelector(`[data-set-panel="${name}"]`).scrollIntoView({block:'nearest'});
+                return;
+            }
+            if (e.target.closest('[data-close-guide]')) {
+                showPanel(sheet,null);
+                sheet.scrollTop = 0;
+                sheet.querySelector('[data-set-toggle="guide"]').focus({preventScroll:true});
+                return;
+            }
+            const choice = e.target.closest('.set-options input');
+            // Preserve arrow-key navigation through the radio group.
+            if (choice && e.detail) {
+                const key = choice.name === 'rir' ? 'effort' : 'phase';
+                showPanel(sheet,null);
+                sheet.querySelector(`[data-set-toggle="${key}"]`).focus({preventScroll:true});
+                return;
+            }
+            const extra = e.target.closest('[data-extra-set],[data-cancel-extra]');
+            if (extra) {
+                const form = extra.form;
+                if (savingOrJustSaved(form)) return;
+                const start = extra.hasAttribute('data-extra-set');
+                form.toggleAttribute('data-extra',start);
+                const feedback = form.querySelector('.set-feedback');
+                feedback.textContent = '';
+                feedback.classList.remove('is-error');
+                if (!start) {
+                    // Cancel only the active entry. An untouched reload offer is independent.
+                    if (form.querySelector('.restore-draft').hidden) this.drafts.drop(form);
+                    const id = form.dataset.exercise;
+                    form.elements.phase.value = setReference(this.engine,id,this.engine.getExerciseLogs(id)).type;
+                    setDraftValue(form.elements.rir,'');
+                    for (const field of [form.elements.weight,form.elements.reps]) {
+                        field.removeAttribute('aria-invalid');
+                        field.removeAttribute('aria-describedby');
+                    }
+                    form.querySelector('.set-field-error').textContent = '';
+                    updatePhase(form,this.engine);
+                }
+                form.querySelector('.set-target').hidden = start;
+                showPanel(form,null);
+                form.querySelector(start ? '[data-set-toggle="phase"]' : '[data-extra-set]').focus();
+                return;
+            }
             const advance = e.target.closest('[data-next-lift]');
             if (advance) {
                 if (savingOrJustSaved(advance.form) || this.engine.pending) return;
@@ -481,8 +586,12 @@ export class Kai {
                 const form = restore.form;
                 if (form.dataset.saving) return;
                 if (restore.hasAttribute('data-drop-draft')) this.drafts.drop(form);
-                else if (this.drafts.restore(form,true)) updatePhase(form,this.engine,['weight','reps']);
-                form.querySelector('[name=phase]:checked').focus({preventScroll:true});
+                else if (this.drafts.restore(form,true)) {
+                    form.toggleAttribute('data-extra',form.hasAttribute('data-at-target'));
+                    updatePhase(form,this.engine,['weight','reps']);
+                }
+                const name = form.querySelector('.set-target').hidden ? '[data-set-toggle="phase"]' : '[data-extra-set]';
+                form.querySelector(name).focus();
                 return;
             }
             const edit = e.target.closest('[data-edit-set]');
@@ -491,7 +600,11 @@ export class Kai {
                 this.toggleCard(card);
                 this.setEditor.onReturn = () => {
                     const current = document.getElementById(card.id);
-                    if (current?.dataset.exname === card.dataset.exname) this.toggleCard(current);
+                    if (current?.dataset.exname !== card.dataset.exname) return;
+                    this.toggleCard(current);
+                    showPanel(current,'sets');
+                    const row = current.querySelector(`[data-edit-set="${edit.dataset.editSet}"]`);
+                    (row || current.querySelector('[data-set-toggle="sets"]'))?.focus();
                 };
                 this.setEditor.open(edit.dataset.exercise, Number(edit.dataset.editSet)); return; }
             const replacement = e.target.closest('[data-replace-exercise]');
@@ -581,12 +694,15 @@ export class Kai {
                 const reference = setReference(this.engine,id,this.engine.getExerciseLogs(id),form.elements.phase.value);
                 const set = button.hasAttribute('data-use-match') ? reference.match : reference.previous?.sets[Number(button.dataset.copySet)];
                 if (!set || !knownLoad(set,this.engine.exerciseLibrary[id])) return;
+                if (form.hasAttribute('data-at-target')) form.setAttribute('data-extra','');
                 form.elements.phase.value = typeOfSet(set);
                 updatePhase(form, this.engine, ['weight','reps']);
                 form.elements.weight.value = set.weight_kg;
                 updatePair(form);
                 form.elements.reps.value = set.reps;
                 this.drafts.track(form,'weight','reps','phase');
+                showPanel(form,null);
+                form.querySelector('[data-set-toggle="sets"]').focus();
             }
             form.querySelector('[data-use-match]').disabled = false;
             clearCorrectedError(form);
@@ -595,7 +711,7 @@ export class Kai {
             const form = event.target.closest('.set-form');
             if (!form) return;
             event.preventDefault();
-            if (savingOrJustSaved(form)) return;
+            if (savingOrJustSaved(form) || !form.querySelector('.set-target').hidden) return;
             const inputs = [form.elements.weight, form.elements.reps];
             inputs.forEach(input => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
             const invalid = inputs.find(input => !input.checkValidity());
@@ -614,6 +730,7 @@ export class Kai {
             const session = this.engine.currentSession.session_id;
             const button = form.querySelector('button[type="submit"]');
             const previousAction = button.textContent;
+            const keepFocus = form.contains(document.activeElement);
             // The submission guard blocks repeats while the keyboard stays on Save.
             button.setAttribute('aria-disabled', 'true');
             button.textContent = 'Saving…';
@@ -650,7 +767,14 @@ export class Kai {
                 const currentButton = currentForm.querySelector('button[type="submit"]');
                 currentButton.removeAttribute('aria-disabled');
                 if (!saved && currentForm === form) currentButton.textContent = previousAction;
-                if (saved) currentForm.dataset.savedAt = String(performance.now());
+                if (saved) {
+                    currentForm.dataset.savedAt = String(performance.now());
+                    const target = currentForm.querySelector('.set-target');
+                    if (!target.hidden && keepFocus && currentForm.closest('dialog[open]')) {
+                        const next = target.querySelector('[data-next-lift]');
+                        (next.getClientRects().length ? next : target.querySelector('.sheet-complete')).focus();
+                    }
+                }
             }
             form.removeAttribute('aria-busy');
             button.removeAttribute('aria-disabled');
