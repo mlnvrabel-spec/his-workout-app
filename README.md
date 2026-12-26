@@ -109,7 +109,7 @@ connection** to clear the saved connection and activity cache on that phone.
 
 ## Publish and update the app
 
-Develop on `main` by default. For an authorized release, run the relevant checks before pushing and let the existing Vercel Git integration deploy. Confirm `my-split-five.vercel.app` serves the intended commit from the `my-split` project before closing the related GitHub issues. Preserve unmerged work and use Git revert for code recovery.
+Every project chat shares a tested queue on GitHub at `agent/ready`. Ask **what's ready** for its contents or **deploy** to run combined checks and release it once through `main`. **Preview** is optional. See the [release procedure](AGENT_GUIDE.md#batched-releases) for isolated checkouts, concurrent writers, verification and the GitHub connector. Preserve unmerged work and use Git revert for code recovery.
 
 `npm run build` creates `dist` from the service worker's runtime asset list.
 Vercel publishes only `dist`, never the repository root. Source, tests and useful

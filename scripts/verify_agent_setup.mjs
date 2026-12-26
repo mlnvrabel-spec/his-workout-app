@@ -7,6 +7,8 @@ const requiredFiles = [
     'AGENTS.md',
     'CLAUDE.md',
     '.agentrules',
+    'scripts/release_batch.py',
+    'scripts/test_release_batch.py',
     '.agents/workflows/test_pwa_dashboard.md'
 ];
 const skills = [
@@ -31,6 +33,16 @@ for (const file of ['AGENTS.md', 'CLAUDE.md', '.agentrules']) {
 
 if (!read('AGENT_GUIDE.md').includes('Canonical project guidance')) {
     throw new Error('AGENT_GUIDE.md must identify itself as the canonical guide');
+}
+
+const guide = read('AGENT_GUIDE.md');
+if (!guide.includes('agent/ready') || !guide.includes('release_batch.py deploy')) {
+    throw new Error('Missing cross-chat release instructions');
+}
+const branches = JSON.parse(read('vercel.json')).git?.deploymentEnabled;
+if (['agent/ready', 'agent/**', 'codex/**'].some(name => branches?.[name] !== false)
+    || Object.entries(branches).some(([name, value]) => value !== false || !/^(agent|codex)\//.test(name))) {
+    throw new Error('Keep agent backups excluded and production and preview branches enabled');
 }
 
 if (!read('.agents/workflows/test_pwa_dashboard.md').includes('http://localhost:3000')) {
