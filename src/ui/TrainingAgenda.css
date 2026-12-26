@@ -642,7 +642,7 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
 .set-tools button{justify-content:center;flex:1;padding:0 3px}
 .set-tools button:last-child{position:relative}
 .set-tools button:last-child:before{content:'';position:absolute;left:0;height:18px;width:1px;background:var(--border)}
-.card-details [data-set-toggle][aria-expanded=true],.set-form[data-rated] [data-set-toggle="effort"]{color:var(--split-ink);background:var(--accent-dim)}
+.card-details [data-set-toggle]:not([data-set-toggle=phase])[aria-expanded=true],.set-form[data-rated] [data-set-toggle="effort"]{color:var(--split-ink);background:var(--accent-dim)}
 .set-form[data-rated] .icon-plus{display:none}
 .set-actions{position:sticky;bottom:-12px;background:var(--bg);z-index:2;display:flex;flex-wrap:wrap;gap:0 8px;padding-bottom:2px}
 .set-actions .set-feedback{width:100%;min-height:24px;text-align:center}

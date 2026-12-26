@@ -30,8 +30,9 @@ export function nextSet(previous, today, requested) {
     const match = history[current.length];
     const last = current.at(-1);
     const prior = history[current.length - 1];
-    const changed = last && prior && prior.weight_kg === match?.weight_kg && last.weight_kg !== prior.weight_kg;
-    return { type, match, draft: changed ? last : match || last };
+    const changed = last && prior && match && prior.weight_kg === match.weight_kg && last.weight_kg !== prior.weight_kg;
+    // Carry a load adjustment across equal loads, but keep this position's reps.
+    return { type, match, draft: changed ? { ...last, reps: match.reps } : match || last };
 }
 
 export const knownLoad = (set, entry) => !entry?.addedLoad || set?.load_kind === 'added';
@@ -46,7 +47,13 @@ export function setReference(engine, id, today, requested, day = engine.state?.d
     const previous = same[0] || history[0];
     const usable = log => log.sets.every(set => knownLoad(set,entry));
     const ordered = [...same, ...history.filter(log => log.day_id !== split)].filter(usable);
-    const {type} = nextSet(ordered[0]?.sets || [], today, requested);
+    const latest = ordered[0];
+    let {type} = nextSet(latest?.sets || [], today, requested);
+    // A preparation-only visit tells us where it stopped, not that prep was skipped.
+    if (!requested && type === 'work' && latest && !latest.sets.some(isWorking) && !today.some(isWorking)) {
+        const routine = ordered.find(log => log.day_id === latest.day_id && log.sets.some(isWorking));
+        if (routine) type = nextSet(routine.sets, today).type;
+    }
     const phase = set => typeOfSet(set) === type;
     const position = today.filter(phase).length;
     const source = ordered.find(log => log.sets.filter(phase).length > position);
