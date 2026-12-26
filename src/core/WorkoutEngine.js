@@ -32,6 +32,16 @@ function historyForToken(summaries, logs) {
     ];
 }
 
+// History Undo predates card IDs. Resolve its owner from the existing snapshot
+// without migrating saved calendars or attaching a deletion to a sibling card.
+function ownsHistoryUndo(entry, undo) {
+    if (entry.status !== 'completed') return false;
+    if (undo.addedSummaryId) return entry.id === undo.addedSummaryId;
+    if (!undo.before || undo.removedSummary || entry.kind === 'gym') return false;
+    const before = undo.before.entries.find(e => e.id === entry.id);
+    return !before || ['status', 'date', 'kind', 'extraRun', 'runOnly', 'watchRun'].some(key => before[key] !== entry[key]);
+}
+
 export class WorkoutEngine {
     constructor() {
         this.storage = new StorageManager();
@@ -614,13 +624,15 @@ export class WorkoutEngine {
         const legacy = this.state.scheduleUndo;
         const canUndo = Boolean(legacy && legacy.token === this._scheduleToken());
         if (canUndo && legacy.date && (!undoDates[legacy.date] || legacy.record)) {
-            undoDates[legacy.date] = { id: null, available: true, reason: '' };
+            undoDates[legacy.date] = { id: null, token: legacy.token, available: true, reason: '' };
         }
         return {
             entries: entries.map(entry => {
                 const dateUndo = undoDates[entry.date];
-                const undo = legacy?.record && dateUndo?.id === null ? dateUndo : undoFor(entry) || dateUndo || null;
-                return { ...entry, undo };
+                if (legacy?.record && dateUndo?.id === null) {
+                    return { ...entry, undo: ownsHistoryUndo(entry, legacy) ? dateUndo : null };
+                }
+                return { ...entry, undo: undoFor({ id: entry.id }) };
             }),
             undoDates,
             settingsUndo: undoFor({ scope: 'settings' }), recurrenceUndo: undoFor({ scope: 'recurrence' }),
@@ -706,7 +718,7 @@ export class WorkoutEngine {
         });
     }
 
-    async undoSchedule(editId = null) {
+    async undoSchedule(editId = null, expectedToken = this.state.scheduleUndo?.token) {
         if (this.pending) return false;
         return this._commit('schedule_undo', (workout, summaries, logs) => {
             if (editId) {
@@ -716,7 +728,8 @@ export class WorkoutEngine {
                 return true;
             }
             const undo = workout.scheduleUndo;
-            if (!undo || undo.token !== this._scheduleToken(workout, summaries, logs)) {
+            // Another window may have replaced the snapshot since the dialog opened.
+            if (!undo || undo.token !== expectedToken || undo.token !== this._scheduleToken(workout, summaries, logs)) {
                 throw new Error('Training or calendar changes prevent Undo. Move the remaining planned session instead.');
             }
             if (undo.discardedLogs) {

@@ -341,5 +341,69 @@ try {
     assert.throws(() => a.previewSchedule({ ...protectedIntent, replaceId: protectedRecord.id }), /existing workout changed/);
     }
 
+    // A dialog can outlive a broadcast, and the next record may share its date.
+    now = '2026-11-03T12:00:00';
+    for (const date of ['2026-11-01', '2026-11-02']) {
+        environment();
+        const first = await engine();
+        const run = { type: 'add', kind: 'activity', extraRun: true, performed: true, date: '2026-11-01' };
+        assert.ok(await first.applySchedule(first.previewSchedule(run)));
+        const opened = first.getScheduleView().entries.find(e => e.extraRun).undo;
+        assert.ok(opened.available);
+        const second = await engine();
+        assert.ok(await second.applySchedule(second.previewSchedule({ type: 'recordGym', date, day: 0 })));
+        await first.refresh();
+        assert.equal(await first.undoSchedule(opened.id, opened.token), false, 'An open run dialog cannot undo a later lift');
+        const reopened = await engine();
+        const records = reopened.getScheduleView().entries.filter(e => e.status === 'completed');
+        assert.equal(records.length, 2);
+        assert.equal(reopened.state.activeDay, 1);
+        assert.equal(records.find(e => e.extraRun).undo, null, 'A run cannot borrow another card’s Undo');
+        const lift = records.find(e => e.kind === 'gym');
+        assert.ok(lift.undo.available);
+        assert.ok(await reopened.undoSchedule(lift.undo.id, lift.undo.token));
+        const restored = await engine();
+        assert.equal(restored.summaries.length, 0);
+        assert.equal(restored.state.activeDay, 0);
+        assert.equal(restored.getScheduleView().averages[0].run.count, 1);
+    }
+
+    // Removing a record leaves Undo on the date, never on a different activity.
+    environment();
+    const shared = await engine();
+    const date = '2026-11-01';
+    assert.ok(await shared.applySchedule(shared.previewSchedule({ type: 'add', kind: 'activity', extraRun: true, performed: true, date })));
+    assert.ok(await shared.applySchedule(shared.previewSchedule({ type: 'recordGym', date, day: 0 })));
+    const liftId = shared.summaries[0].id;
+    assert.ok(await shared.applySchedule(shared.previewSchedule({ type: 'removeGymRecord', id: liftId })));
+    const afterRemoval = shared.getScheduleView();
+    assert.equal(afterRemoval.entries.find(e => e.extraRun).undo, null);
+    const restore = afterRemoval.undoDates[date];
+    assert.ok(await shared.undoSchedule(restore.id, restore.token));
+    assert.equal((await engine()).summaries[0].id, liftId);
+
+    const runId = shared.getScheduleView().entries.find(e => e.extraRun).id;
+    assert.ok(await shared.applySchedule(shared.previewSchedule({ type: 'correctRun', id: runId, kind: 'run' })));
+    const sameDay = (await engine()).getScheduleView().entries.filter(e => e.date === date);
+    assert.equal(sameDay.find(e => e.kind === 'gym').undo, null);
+    const correctionUndo = sameDay.find(e => e.id === runId).undo;
+    assert.ok(await shared.undoSchedule(correctionUndo.id, correctionUndo.token));
+    assert.equal(shared.summaries[0].id, liftId);
+    assert.ok(shared.getScheduleView().entries.some(e => e.id === runId && e.extraRun));
+
+    // A gym-optional run and an explicitly pinned gym session can share a future date.
+    environment();
+    const planned = await engine();
+    const future = '2026-11-06';
+    assert.ok(await planned.applySchedule(planned.previewSchedule({ type: 'add', kind: 'gym', date: future })));
+    const pinned = planned.getScheduleView().entries.find(e => e.kind === 'gym' && e.date === future);
+    assert.ok(pinned.undo?.available);
+    assert.ok(await planned.applySchedule(planned.previewSchedule({ type: 'add', kind: 'activity', extraRun: true, date: future })));
+    const pair = planned.getScheduleView().entries.filter(e => e.date === future);
+    assert.equal(pair.find(e => e.id === pinned.id).undo.id, pinned.undo.id);
+    assert.notEqual(pair.find(e => e.extraRun).undo.id, pinned.undo.id);
+    assert.ok(await planned.undoSchedule(pinned.undo.id));
+    assert.ok(planned.getScheduleView().entries.some(e => e.extraRun && e.date === future));
+
     console.log('Backfill: explicit choices, replacement confirmation, protected history, atomic writes, cycles, reload and Undo OK');
 } finally { globalThis.Date = RealDate; }

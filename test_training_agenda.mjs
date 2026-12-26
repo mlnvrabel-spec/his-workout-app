@@ -303,6 +303,26 @@ try {
     assert.doesNotMatch(range.element.innerHTML, /data-agenda-action="hide-(earlier|later)"/);
     assert.deepEqual(savedSchedule, { today: '2026-11-03', entries: [entry], currentCycleId: 'c1' }, 'Range controls only project the saved schedule');
     delete document.activeElement;
+    // Local midnight can pass with the app in the foreground and no focus event.
+    let localDay = '2026-11-04';
+    range.engine.state = { workoutDate: savedSchedule.today };
+    range.engine.storage = { getDateKey: () => localDay };
+    range.engine.refresh = async () => { range.engine.state.workoutDate = localDay; };
+    range.engine.getScheduleView = () => ({ ...savedSchedule, today: localDay });
+    const action = (agendaAction, date) => range.onClick({ target: { closest: () => ({ dataset: { agendaAction, date } }) } });
+    await action('today');
+    assert.equal(range.selectedDate, localDay);
+    assert.equal(range.engine.state.workoutDate, localDay, 'Today must reconcile the rolling split');
+    await action('select', '2026-11-05');
+    for (localDay of ['2026-11-05', '2026-11-06']) {
+        range.render();
+        assert.equal(range.selectedDate, '2026-11-05', 'Keep an explicit date while visible');
+    }
+    localDay = '2026-11-10';
+    range.render();
+    assert.equal(range.selectedDate, localDay);
+    assert.match(range.element.innerHTML, /data-agenda-action="add" data-date="2026-11-10"/);
+
     // All Rest rows share the entry title, while details distinguish available/manual/recurring days.
     calendar.view = { today: '2026-11-03', entries: [] };
     const emptyRest = calendar.emptyDayHTML('2026-11-03', calendar.view.today);
@@ -468,5 +488,32 @@ try {
     assert.deepEqual(recordIntent, { type: 'correctGym', id: entry.id, day: 2 });
     removeRecord.dispatchEvent(new Event('click'));
     assert.deepEqual(recordIntent, { type: 'removeGymRecord', id: entry.id });
+    // A broadcast can refresh the list while the original dialog stays open.
+    const stale = Object.create(TrainingAgenda.prototype);
+    const alert = {}, button = { isConnected: true };
+    const footer = { insertAdjacentHTML() {} };
+    let handler;
+    button.addEventListener = (_, callback) => { handler = callback; };
+    stale.dialog = { hidden: false, setAttribute() {}, querySelector: selector => ({
+        '.agenda-dialog-footer': footer, '[data-card-undo]': button, '.agenda-dialog-error': alert
+    })[selector] };
+    stale.view = { entries: [entry] };
+    stale.dialogHTML('Push A', '', '');
+    stale.view = { entries: [{ ...entry, date: '2026-11-06' }] };
+    let writes = 0;
+    stale.engine = { previewSchedule: intent => ({ intent }), applySchedule: async () => { writes++; return false; },
+        undoSchedule: async () => false };
+    await stale.saveChange({ type: 'remove', id: entry.id }, button);
+    assert.equal(writes, 0, 'An old dialog cannot delete the moved appointment');
+    assert.match(alert.textContent, /changed/i);
+    alert.textContent = '';
+    stale.bindCardUndo({ id: 'edit:1', available: true });
+    const event = { currentTarget: button };
+    const rejecting = handler(event);
+    event.currentTarget = null;
+    await rejecting;
+    assert.equal(button.disabled, false);
+    assert.match(alert.textContent, /reopen/i);
+
     console.log('Agenda pointer lifecycle, pre-drop conflicts, accessible controls, escaping and focus: OK');
 } finally { globalThis.setTimeout = realTimeout; globalThis.clearTimeout = realClear; }

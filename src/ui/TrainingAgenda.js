@@ -92,6 +92,7 @@ export class TrainingAgenda {
 
     showDate(date) {
         this.selectedDate = date;
+        this.explicitDate = true;
         const offset = Math.round((dayDate(date)-dayDate(this.view.today))/86400000);
         this.daysBefore = Math.max(this.daysBefore, 2 + 7*Math.ceil((-offset-2)/7));
         this.daysAfter = Math.max(this.daysAfter, 9 + 7*Math.ceil((offset-9)/7));
@@ -115,17 +116,23 @@ export class TrainingAgenda {
         const focusAction = this.element.contains(focused) ? focused.dataset.agendaAction : null;
         const focusId = focused?.dataset.entryId;
         const focusDate = focused?.dataset.date;
-        this.view = this.engine.getScheduleView(this.view?.today ? addDays(this.view.today, -this.daysBefore) : null);
+        const previousToday = this.view?.today;
+        const anchor = this.engine.storage?.getDateKey?.() || previousToday;
+        this.view = this.engine.getScheduleView(anchor ? addDays(anchor, -this.daysBefore) : null);
         const { entries, today } = this.view;
         if (!today) return;
         const { matches, linkedWorkouts, unlinked } = this.view.garmin || {
             matches: new Map(), linkedWorkouts: new Map(), unlinked: []
         };
         this.linkedWorkouts = linkedWorkouts;
-        this.selectedDate ||= today;
-        const selected = this.selectedDate;
         const dates = [];
         for (let offset = -this.daysBefore; offset <= this.daysAfter; offset++) dates.push(addDays(today, offset));
+        // Follow Today by default, but keep deliberate backfills and future selections.
+        if (!dates.includes(this.selectedDate) || (!this.explicitDate && this.selectedDate === previousToday)) {
+            this.selectedDate = today;
+            this.explicitDate = false;
+        }
+        const selected = this.selectedDate;
         const overdue = entries.filter(entry => entry.date < dates[0] && entry.status !== 'completed' && ['gym', 'run'].includes(entry.kind));
         this.element.innerHTML = `
             <div class="agenda-toolbar">
@@ -210,8 +217,18 @@ export class TrainingAgenda {
     async onClick(event) {
         const button = event.target.closest('[data-agenda-action]');
         if (!button || button.disabled) return;
+        const action = button.dataset.agendaAction;
+        const toolbarAdd = action === 'add' && button.closest?.('.agenda-toolbar');
+        if ((action === 'today' || action === 'add') && this.engine.state?.workoutDate
+            && this.engine.state.workoutDate !== this.engine.storage.getDateKey()) {
+            await this.engine.refresh();
+            if (this.engine.state.workoutDate !== this.engine.storage.getDateKey()) {
+                this.announce('Calendar could not refresh. Try again before making changes.', 'error');
+                return;
+            }
+        }
         const entry = this.view.entries.find(item => item.id === button.dataset.entryId);
-        switch (button.dataset.agendaAction) {
+        switch (action) {
             case 'details':
                 if (entry) {
                     this.entryDialog(entry);
@@ -247,24 +264,30 @@ export class TrainingAgenda {
                 break;
             }
             case 'rest-options': this.restOptionsDialog(button.dataset.date); break;
-            case 'add': this.addDialog(button.dataset.date || this.view.today); break;
+            case 'add': this.addDialog(toolbarAdd ? this.selectedDate : button.dataset.date || this.view.today); break;
             case 'move': if (entry) this.moveDialog(entry); break;
             case 'record': if (entry) this.commitChange({ type: 'complete', id: entry.id }); break;
             case 'office': this.officeDialog(); break;
             case 'preferences': this.preferencesDialog(); break;
-            case 'select': this.selectedDate = button.dataset.date; this.render(); break;
-            case 'today': this.selectedDate = this.view.today; this.render(); this.element.querySelector(`.agenda-day[data-date="${this.view.today}"]`)?.scrollIntoView({ behavior: this.scrollBehavior(), block: 'start' }); break;
+            case 'select':
+                this.explicitDate = true;
+                this.selectedDate = button.dataset.date;
+                this.render();
+                break;
+            case 'today':
+                this.selectedDate = null;
+                this.render();
+                this.element.querySelector('.agenda-day.is-today')?.scrollIntoView({ behavior: this.scrollBehavior(), block: 'start' });
+                break;
             case 'earlier': this.daysBefore += 7; this.render(); break;
             case 'hide-earlier':
                 this.daysBefore = 2;
-                if (this.selectedDate < addDays(this.view.today, -this.daysBefore)) this.selectedDate = this.view.today;
                 this.render();
                 this.element.querySelector('[data-agenda-action="earlier"]')?.focus({ preventScroll: true });
                 break;
             case 'later': this.daysAfter += 7; this.render(); break;
             case 'hide-later':
                 this.daysAfter = 9;
-                if (this.selectedDate > addDays(this.view.today, this.daysAfter)) this.selectedDate = this.view.today;
                 this.render();
                 this.element.querySelector('[data-agenda-action="later"]')?.focus({ preventScroll: true });
                 break;
@@ -291,6 +314,7 @@ export class TrainingAgenda {
     }
 
     dialogHTML(title, body, footer) {
+        this.dialogView = this.view;
         this.dialog.setAttribute('aria-label', title);
         this.dialog.innerHTML = `<div class="agenda-dialog-panel"><div class="agenda-dialog-heading"><h2>${escape(title)}</h2><button type="button" data-agenda-cancel aria-label="Close dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>${body}<p class="agenda-dialog-error" role="alert"></p><div class="agenda-dialog-footer">${footer}</div></div>`;
         if (this.dialog.hidden) this.modal.open();
@@ -298,6 +322,7 @@ export class TrainingAgenda {
     }
 
     closeDialog() {
+        this.dialogView = null;
         const previous = this.modal.previousFocus?.dataset;
         this.modal.close();
         if (previous?.agendaAction) {
@@ -315,12 +340,17 @@ export class TrainingAgenda {
         if (!footer?.insertAdjacentHTML) return;
         footer.insertAdjacentHTML('beforeend', `<button type="button" data-card-undo ${undo.available ? '' : 'disabled'}>Undo this change</button>${undo.reason ? `<p class="agenda-form-help">${escape(undo.reason)}</p>` : ''}`);
         this.dialog.querySelector('[data-card-undo]')?.addEventListener('click', async event => {
-            event.currentTarget.disabled = true;
+            const button = event.currentTarget;
+            button.disabled = true;
             try {
-                if (!await this.engine.undoSchedule(undo.id)) throw new Error(this.engine.state?.scheduleNotice || 'This change could not be undone.');
+                if (!await this.engine.undoSchedule(undo.id, undo.token)) {
+                    throw new Error('Could not undo this change. Reopen the card to review the latest saved activity.');
+                }
+                if (!button.isConnected) return;
                 this.closeDialog(); this.announce('This card’s edit was undone. Independent edits were kept.'); this.render();
             } catch (error) {
-                event.currentTarget.disabled = false;
+                if (!button.isConnected) return;
+                button.disabled = false;
                 this.dialog.querySelector('.agenda-dialog-error').textContent = error.message;
             }
         });
@@ -383,7 +413,7 @@ export class TrainingAgenda {
         this.dialog.querySelector('.agenda-remove')?.addEventListener('click', event => this.saveChange({ type: 'remove', id: entry.id }, event.currentTarget, 'Appointment deleted. Undo is available on this date.'));
         this.dialog.querySelector('[data-agenda-recurring]')?.addEventListener('click', () => this.officeDialog());
         this.dialog.querySelector('[data-agenda-open]')?.addEventListener('click', () => { this.closeDialog(); this.openWorkout(entry); });
-        this.bindCardUndo(entry?.undo || this.view.undoDates?.[date]);
+        this.bindCardUndo(entry ? entry.undo : this.view.undoDates?.[date]);
     }
 
     bindPlanSettings(readIntent) {
@@ -456,6 +486,17 @@ export class TrainingAgenda {
         const errorMessage = this.dialog.querySelector('.agenda-dialog-error');
         if (errorMessage) errorMessage.textContent = '';
         try {
+            // A broadcast can update the list underneath an open dialog. Guard Delete
+            // and any regenerated preview, while allowing edits to unrelated cards.
+            if (intent.id && this.dialogView && this.dialogView !== this.view) {
+                const card = view => view.entries.find(entry => entry.id === intent.id);
+                const opened = card(this.dialogView), current = card(this.view);
+                const fields = ['date', 'kind', 'title', 'status', 'source', 'day', 'cycleId', 'extraRun',
+                    'runOnly', 'demanding', 'pinnedDate', 'recurring', 'watchRun', 'correctable'];
+                if (!opened || !current || fields.some(key => opened[key] !== current[key])) {
+                    throw new Error('This activity changed. Reopen it to review the latest saved details.');
+                }
+            }
             const proposal = preview || this.engine.previewSchedule(intent);
             const saved = await this.engine.applySchedule(proposal);
             if (!saved) throw new Error(this.engine.state?.scheduleNotice || 'The workout could not be saved. Try again.');
@@ -517,7 +558,7 @@ export class TrainingAgenda {
                 if (kind === current) return this.closeDialog();
                 this.saveChange({type:'correctRun', id:entry.id, kind}, this.dialog.querySelector('[form="edit-run"]'), 'Run type updated.');
             };
-            this.bindCardUndo(entry.undo || this.view.undoDates?.[date]);
+            this.bindCardUndo(entry.undo);
             return;
         }
         if (entry.correctable) return this.recordDialog(entry);
@@ -530,7 +571,7 @@ export class TrainingAgenda {
         const prescription = entry.kind === 'gym' && exercises.length ? `<ul class="agenda-exercises">${exercises.map(exercise => `<li>${escape(exercise.name)}</li>`).join('')}</ul>` : '';
         const restDescription = entry.kind === 'rest' ? `<p class="agenda-form-help">${entry.streakBreak ? escape(entry.movableReason) : entry.recovery ? 'Recovery is reserved by the preceding run. Move or change that run to update this day.' : entry.recurring ? 'Recurring Rest. Repeats weekly; moving or deleting this date changes only this occurrence.' : entry.status === 'completed' ? 'Rest recorded for this date only.' : 'Manual Rest. Reserved for this date only.'}</p>` : '';
         this.dialogHTML(title, `<p class="agenda-entry-date">${escape(dateLabel(entry.date))}</p>${restDescription}${editable ? `<form id="agenda-move-form" class="agenda-form"><label>Date<input name="date" type="date" value="${date}" ${entry.kind === 'gym' ? `min="${this.view.today}"` : ''} required></label><p class="agenda-form-help"></p></form>` : `<p class="agenda-form-help">${escape(entry.movableReason || 'Recorded history stays unchanged.')}</p>`}${prescription}`, `${editable ? '<button type="button" class="agenda-remove">Delete</button>' : ''}<button type="button" data-agenda-cancel>Close</button>${entry.kind === 'rest' ? '<button type="button" data-agenda-recurring>Recurring rest days</button>' : ''}${currentGym ? '<button type="button" data-agenda-open>Open workout</button>' : ''}${recordable ? '<button type="button" data-agenda-record>Record activity</button>' : ''}${editable ? '<button type="submit" class="agenda-primary" form="agenda-move-form">Save date</button>' : ''}`);
-        this.bindCardUndo(entry.undo || this.view.undoDates?.[entry.date]);
+        this.bindCardUndo(entry.undo);
         this.dialog.querySelector('[data-agenda-recurring]')?.addEventListener('click', () => this.officeDialog());
         this.dialog.querySelector('[data-agenda-open]')?.addEventListener('click', () => { this.closeDialog(); this.openWorkout(entry); });
         this.dialog.querySelector('[data-agenda-record]')?.addEventListener('click', () => this.commitChange({ type: 'complete', id: entry.id }));
@@ -666,7 +707,7 @@ export class TrainingAgenda {
             this.saveChange({ type: 'correctGym', id: entry.id, day }, submit, 'Workout corrected. Future plan updated. Undo is available.');
         });
         this.dialog.querySelector('.agenda-remove').addEventListener('click', event => this.saveChange({ type: 'removeGymRecord', id: entry.id }, event.currentTarget, 'Manual workout removed. Future plan updated. Undo is available.'));
-        this.bindCardUndo(entry.undo || this.view.undoDates?.[entry.date]);
+        this.bindCardUndo(entry.undo);
     }
 
     officeDialog() {

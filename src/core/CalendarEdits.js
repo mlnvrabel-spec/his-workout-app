@@ -42,7 +42,8 @@ function conflict(schedule, edit, trainingToken) {
 
 export function calendarUndoFor(schedule, trainingToken, { id, date, scope } = {}) {
     const scopes = [id && `entry:${id}`, date && `date:${date}`, scope].filter(Boolean);
-    const edit = (schedule.editHistory || []).filter(value => value.scopes.some(key => scopes.includes(key))).at(-1);
+    const edit = (schedule.editHistory || []).findLast(value =>
+        value.scopes.some(key => scopes.includes(key)) || (id && value.patches.some(patch => patch.key === `pin:${id}`)));
     if (!edit) return null;
     const reason = conflict(schedule, edit, trainingToken);
     return { id: edit.id, available: !reason, reason };
