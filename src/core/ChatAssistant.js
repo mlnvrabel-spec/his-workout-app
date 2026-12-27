@@ -3,6 +3,17 @@ import { Modal } from '../ui/Modal.js';
 import { CoachConnection } from './CoachConnection.js';
 import { describeSet, isWorking, setReference, setResult } from './SetRecord.js';
 
+// The workout engine owns the load decision. Keep unrelated session flags,
+// unpublished drafts and setup notes out of the provider context.
+function workingTarget(engine,id) {
+    const decision = engine?.progression?.(id);
+    if (!decision?.text) return '';
+    const kg = decision.weight;
+    const entry = engine.exerciseLibrary[id];
+    const label = entry?.paired ? ' total for both hands' : entry?.addedLoad ? ' added' : '';
+    return (kg===undefined ? '' : kg+' kg'+label+' · ')+decision.text;
+}
+
 export class ChatAssistant {
     constructor(engine) {
         this.engine = engine;
@@ -121,14 +132,17 @@ export class ChatAssistant {
         const exercise = workout.exercises.find(ex => ex._exerciseId === this.focusedExerciseId)
             || workout.exercises.find(ex => message.toLowerCase().includes(ex.name.toLowerCase()));
         const previous = exercise && setReference(this.engine,exercise._exerciseId,[],'work').progression.at(-1);
+        const target = exercise && (this.engine.exerciseTarget?.(exercise) || exercise);
+        const guidance = exercise && workingTarget(this.engine,exercise._exerciseId);
         const next = this.engine.protocolData[this.engine._nextDay(this.engine.state, this.engine.state.activeDay)];
         const payload = {
             readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise?.name || 'Whole workout',
             last_session_log: !exercise ? 'No specific exercise selected.' : previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'No comparable working session on this split.',
-            target_rir: exercise ? String(exercise.rir) : '', rep_range: exercise?.reps || '',
+            target_rir: target ? String(target.rir) : '', rep_range: target?.reps || '',
             message: message.slice(0, 2000), workout_title: workout.title, next_workout: next.title,
             exercise_names: workout.exercises.map(ex => ex.name), history: this.history.slice(-8)
         };
+        if (guidance) payload.last_session_log += '\nCurrent working target (not a logged set): ' + guidance;
         this.sending = true;
         // Disabling a focused Send button drops keyboard events outside the dialog.
         if (this.isOpen && document.activeElement === this.sendBtn) this.input.focus({preventScroll:true});
@@ -142,9 +156,10 @@ export class ChatAssistant {
             if (data.source === 'provider') this.history = [...this.history, { role: 'user', content: message.slice(0, 2000) }, { role: 'assistant', content: data.cue.slice(0, 2000) }].slice(-8);
             else this.connectionStatus('AI unavailable · check connection, key or balance');
         } catch {
-            const response = /next|plan|schedule/i.test(message)
+            const response = guidance && /weight|load|progress|reps?/i.test(message) ? guidance
+                : /next|plan|schedule/i.test(message)
                 ? `Your current workout is ${workout.title}. Next in program order is ${next.title}. Use Calendar for the actual planned dates.`
-                : exercise ? this._fallbackCoachingCue(exercise.name, {repRange:exercise.reps,targetRir:exercise.rir}, previous)
+                : exercise ? this._fallbackCoachingCue(exercise.name, {repRange:target.reps,targetRir:target.rir}, previous)
                 : `Your current workout is ${workout.title}. Choose an exercise for local guidance or connect Coach for a question-specific answer.`;
             this.addMsg('Coach · offline guidance', response);
         } finally { this.sending = false; this.sendBtn.disabled = false; }
@@ -153,6 +168,10 @@ export class ChatAssistant {
     async generateCoachingCue(exerciseId, exerciseName = "this exercise", prescription = {}) {
         // Keep exercise cues independent of the draft in Coach.
         let previous;
+        const guidance = workingTarget(this.engine,exerciseId);
+        const local = () => guidance ? guidance+' Use a controlled eccentric and full pain-free range.'
+            : this._fallbackCoachingCue(exerciseName,prescription,previous);
+        if (prescription.localOnly && guidance) return local();
         try {
             const working = this.engine ? setReference(this.engine,exerciseId,[],'work').progression :
                 (await this.storage.getLastArchiveLog(exerciseId))?.sets?.filter(isWorking) || [];
@@ -168,18 +187,16 @@ export class ChatAssistant {
                 readiness_score: this.currentReadiness,
                 readiness_available: this.hasReadiness,
                 exercise_name: exerciseName,
-                last_session_log: lastSessionStr,
+                last_session_log: guidance ? lastSessionStr+'\nCurrent working target (not a logged set): '+guidance : lastSessionStr,
                 target_rir: prescription.targetRir || '1-2',
                 rep_range: prescription.repRange || ''
             };
 
-            if (prescription.localOnly) return this._fallbackCoachingCue(exerciseName, prescription, previous);
+            if (prescription.localOnly) return local();
             const data = this.connection ? await this.connection.request('coach', { method: 'POST', body: payload }) : {};
-            return typeof data.cue === 'string' && data.cue.trim() ? data.cue : this._fallbackCoachingCue(exerciseName, prescription, previous);
-
-        } catch (error) {
-
-            return this._fallbackCoachingCue(exerciseName, prescription, previous);
+            return typeof data.cue === 'string' && data.cue.trim() ? data.cue : local();
+        } catch {
+            return local();
         }
     }
 

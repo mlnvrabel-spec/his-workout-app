@@ -180,7 +180,10 @@ export class HistoryPanel {
         const appendLog = (details, log, prefix = '') => {
             const row = document.createElement('p');
             const entry = this.engine.exerciseLibrary?.[log.exercise_id];
-            row.textContent = prefix + (entry?.name || log.exercise_id);
+            const mode = data.active?.training?.[log.session_id];
+            const label = mode?.practice?.includes(log.exercise_id) ? ' · Technique only' :
+                mode?.clean?.includes(log.exercise_id) ? ' · Effort confirmed' : '';
+            row.textContent = prefix + (entry?.name || log.exercise_id) + label;
             const sets = document.createElement('ol');
             sets.className = 'logged-sets';
             log.sets.forEach((set,index) => {
@@ -228,6 +231,7 @@ export class HistoryPanel {
             if (selectedSession === id) details.open = true;
             const summary = document.createElement('summary');
             summary.textContent = `${workout.title} · ${new Date(workout.completedAt).toLocaleDateString()} · ${workout.source === 'manual_backfill' ? 'Recorded retrospectively · Sets not supplied' : `${workout.completedExercises}/${workout.totalExercises} checked · ${this.engine.getSessionStatus(workout.day, workout.cycleId)}`}`;
+            if (data.active?.training?.[id]?.easy) summary.textContent += ' · Lighter workout';
             details.append(summary);
             if (!workout.exercises) {
                 const note = document.createElement('p');

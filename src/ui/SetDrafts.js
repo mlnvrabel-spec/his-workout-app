@@ -51,6 +51,11 @@ export class SetDrafts {
         this.persist();
     }
 
+    edited(form) {
+        const draft = this.items.get(`${this.engine.state.day}:${form.dataset.exercise}`);
+        return draft && !draft.offer ? draft.edited : [];
+    }
+
     track(form, ...names) {
         const day = this.engine.state.day, exercise = form.dataset.exercise;
         const id = `${day}:${exercise}`;

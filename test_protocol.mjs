@@ -4,20 +4,26 @@ import fs from 'node:fs';
 const rawProtocol = fs.readFileSync('src/data/core_protocol.json', 'utf8');
 const protocol = JSON.parse(rawProtocol);
 
-assert.equal(protocol.protocol_metadata.version, '1.1.0');
+assert.equal(protocol.protocol_metadata.version, '1.2.0');
 assert.deepEqual(
     protocol.workouts.map(workout => workout.id),
     ['PUSH_A', 'PULL_A', 'PUSH_B', 'PULL_B']
 );
 assert.deepEqual(
     protocol.workouts[0].exercises.map(exercise => exercise.id),
-    ['LOW_INC_DB_PRESS', 'REVERSE_HACK_SQUAT', 'CABLE_FLY', 'MACH_LATERAL', 'LEG_EXTENSION', 'CABLE_OH_EXT']
+    ['LOW_INC_DB_PRESS', 'REVERSE_HACK_SQUAT', 'CABLE_FLY', 'CABLE_LATERAL', 'LEG_EXTENSION', 'CABLE_OH_EXT']
 );
 assert.deepEqual(
     protocol.workouts[2].exercises.map(exercise => exercise.id),
-    ['HIGH_INC_SMITH', 'LEG_EXTENSION', 'SEATED_DB_OHP', 'CABLE_FLY', 'MACH_LATERAL', 'TRI_PUSHDOWN']
+    ['HIGH_INC_SMITH', 'LEG_EXTENSION', 'SEATED_DB_OHP', 'CABLE_FLY', 'CABLE_LATERAL', 'TRI_PUSHDOWN']
 );
 assert.equal(protocol.workouts[3].exercises[3].id, 'STANDING_CALF_RAISE');
+assert.equal(protocol.workouts[3].exercises[3].sets, 3);
+for (const day of [0,2]) {
+    const lateral = protocol.workouts[day].exercises.find(e => e.id === 'CABLE_LATERAL');
+    assert.deepEqual([lateral.sets, lateral.reps, lateral.rir, lateral.rest_sec], [3,'10-15','0-2',90]);
+    assert.ok(protocol.swap_groups.find(g => g.id === lateral.swap_group).options.includes('MACH_LATERAL'));
+}
 
 for (const workout of protocol.workouts) {
     for (const exercise of workout.exercises) {

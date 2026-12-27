@@ -137,7 +137,20 @@ assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete
 assert.equal(completion.finishedId, 'completed-day');
 assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
 
-const {setGuidance, savingOrJustSaved} = await import('./src/ui/ExerciseCards.js');
+const {savingOrJustSaved} = await import('./src/ui/ExerciseCards.js');
+const {progression} = await import('./src/core/Progression.js');
+// Exercise the same saved-history decision as the card, including a real
+// prescription snapshot. Missing phases and snapshots are tested separately.
+function setGuidance(exercise,previous,today) {
+    const rows = sets => sets.map(s=>({...s, set_type:'work', timestamp:new Date().toISOString()}));
+    const fixture = {
+        storage:workout.storage, state:{}, cycleId:'today', exerciseLibrary:{press:{paired:true}},
+        isDaySealed:()=>false, isSkipped:()=>false,
+        protocolData:[{id:'A',exercises:[exercise]}],
+        summaries:[{id:'last',day:0,exercises:[exercise]}]
+    };
+    return progression(fixture,'press',rows(today),0,[{day_id:'A',session_id:'last',sets:rows(previous)}]).text;
+}
 assert.ok(savingOrJustSaved({dataset:{saving:'true'}}));
 assert.ok(savingOrJustSaved({dataset:{savedAt:String(performance.now())}}));
 assert.ok(!savingOrJustSaved({dataset:{savedAt:String(performance.now()-500)}}));
@@ -163,12 +176,13 @@ assert.equal(compare.workingHistory(movement),'');
 today=[previous[0]];
 assert.match(repeatCards.renderLogForm(movement,false), /class="match-result">Last time\n60 kg pair × 9 · 30 kg each/);
 assert.match(repeatCards.renderLogForm(movement,false), /name="reps"[^>]+value="9"/);
-assert.match(setGuidance(movement,previous,today), /Try 10 reps/);
+assert.match(setGuidance(movement,previous,today), /aim for 10 reps/);
 today=[{...previous[0],weight_kg:54}];
 assert.match(repeatCards.renderLogForm(movement,false), /name="weight"[^>]+value="54"/);
 assert.doesNotMatch(setGuidance(movement,previous,today), /Try/);
 const full=previous.map(s=>({...s,reps:10}));
-assert.match(setGuidance(movement,full,[]), /smallest load increase/);
+assert.match(setGuidance(movement,full,[]), /Repeat cleanly/, '5 kg at 60 kg needs a second qualifying visit');
+assert.match(setGuidance(movement,full.map(s=>({...s,weight_kg:100})),[]),/Try one weight step/);
 full[0].rpe_source='unknown';
 assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);
 {
@@ -190,7 +204,7 @@ assert.doesNotMatch(setGuidance(movement,full,[]), /increase/);
     fixture.exerciseHistory = ()=>[different];
     assert.match(cards.renderLogForm(movement,false),/Different split/);
     assert.doesNotMatch(cards.renderLogForm(movement,false),/smallest load increase/);
-    assert.match(setGuidance(movement,previous,[]),/10 · 9 · 8.*set 2/);
+    assert.match(setGuidance(movement,previous,[]),/Set 2 · aim for 10/);
     assert.doesNotMatch(setGuidance(movement,[...previous,...old.sets],[]),/increase/);
     assert.doesNotMatch(setGuidance(movement,old.sets.map((s,i)=>({...s,weight_kg:40+i})),[]),/increase/);
 }
@@ -455,7 +469,7 @@ assert.equal(finishing.state.day,3);
 console.log('Workout flow: stable form, session resume, skipped exercises, working sets and cycle rollover OK');
 
 const stepped = [70,90,90].map(weight_kg=>({weight_kg,reps:10,rpe_source:'unreported'}));
-assert.match(setGuidance(movement,stepped,[]),/smallest load increase/);
+assert.match(setGuidance(movement,stepped,[]),/All sets clean/, 'Unreported effort requires confirmation');
 assert.match(setGuidance(movement,[],[{weight_kg:100,reps:4}]),/below 6-10/);
 assert.match(setGuidance({...movement,reps:'10-15'},[{weight_kg:40,reps:9}],[]),/lighter/);
 assert.doesNotMatch(setGuidance(movement,[{weight_kg:90,reps:6}],[]),/lighter/);

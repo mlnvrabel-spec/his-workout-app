@@ -1,3 +1,4 @@
+import { loadStep } from '../core/Progression.js';
 import { bindSheetDismiss } from './Modal.js';
 import { moveDestination } from './ExerciseReorder.js';
 import { icon } from './Icons.js';
@@ -17,56 +18,13 @@ export function matchText(engine, previous, match, paired) {
     return ['Last time', split, when].filter(Boolean).join(' · ') + '\n' + setResult(match,paired);
 }
 
-export function guidanceFor(exercise, reference, today) {
+export function guidanceFor(reference) {
     if (reference.type !== 'work') return 'Preparation set · excluded from working volume.';
+    const decision = reference.decision;
+    if (decision && (decision.kind!=='hold' || decision.clearReps || decision.weight!==undefined)) return decision.text;
     if (reference.otherSplit) return 'Different split · use this result as a reference only.';
     if (!reference.samePlan) return 'The prescription changed. Use the previous result as a reference only.';
-    return setGuidance(exercise, reference.progression, today.filter(isWorking));
-}
-
-export function setGuidance(exercise, previous, sets) {
-    const target = String(exercise.rir).match(/\d+/g)?.map(Number);
-    const range = String(exercise.reps).match(/\d+/g)?.map(Number);
-    const top = range?.at(-1);
-    const baseline = 'Choose a load that fits today’s effort and rep range.';
-    if (!target || !top) return baseline;
-    const current = sets.at(-1);
-    const last = previous[sets.length];
-    const short = current?.reps < range[0] ? current : sets.length < exercise.sets && last?.reps < range[0] ? last : null;
-    if (short) {
-        const when = short === current ? 'This set' : 'Last time';
-        const advice = short === current && sets.length >= exercise.sets
-            ? 'Consider a lighter load next session.' : 'Consider a lighter load today.';
-        return `${when} · ${short.reps} reps at ${short.weight_kg} kg${short.load_kind === 'added' ? ' added' : ''}, below ${exercise.reps}. ${advice}`;
-    }
-    if (sets.length >= exercise.sets || !last) return baseline;
-    const atTarget = set => set.rpe_source === 'reported' && Number.isFinite(set.rpe) && 10 - set.rpe >= target[0];
-    const prior = previous[sets.length - 1];
-    if (current && (current.weight_kg !== prior?.weight_kg || current.reps < prior?.reps
-        || (current.rpe_source === 'reported' && !atTarget(current)))) return baseline;
-    if (!current && previous.length >= exercise.sets) {
-        const prescribed = previous.slice(0,exercise.sets);
-        const load = prescribed.at(-1).weight_kg;
-        const steady = prescribed.every((s,i) => s.weight_kg === load || (i === 0 && s.weight_kg < load));
-        const reps = prescribed.map(s => s.reps).join(' · ');
-        const missed = prescribed.findIndex(s => s.reps < top);
-        if (missed < 0 && steady) {
-            if (prescribed.every(atTarget)) return `${reps} reps with enough RIR. If ready, try the smallest load increase.`;
-            if (prescribed.every(s => atTarget(s) || s.rpe_source === 'unreported')) {
-                return `${reps} reps. Only try the smallest load increase if you kept ${exercise.rir} RIR.`;
-            }
-            return `${reps} reps. Check effort against ${exercise.rir} RIR before going heavier.`;
-        }
-        if (missed > 0) {
-            const gap = top - prescribed[missed].reps;
-            return `${reps} reps · set ${missed+1} was ${gap} ${gap === 1 ? 'rep' : 'reps'} short of ${top}. Keep ${exercise.rir} RIR.`;
-        }
-    }
-    if (last.reps < top && (atTarget(last) || last.rpe_source === 'unreported')) {
-        const why = atTarget(last) ? `Previous effort · ${10 - last.rpe} RIR. ` : '';
-        return `${why}Try ${last.reps + 1} reps if you can keep ${exercise.rir} RIR.`;
-    }
-    return `Aim for ${exercise.reps} reps at ${exercise.rir} RIR. Adjust the load to how you feel today.`;
+    return decision?.text || 'Choose a load that fits today’s effort and rep range.';
 }
 
 export function nextLiftText(engine, slot) {
@@ -86,8 +44,30 @@ function adjustButton(field, amount, unit) {
     return `<button type="button" data-${field}="${amount}" aria-label="${label}" title="${label}">${icon(amount < 0 ? 'minus' : 'plus')}</button>`;
 }
 
-function loadStep(paired, custom) {
-    return custom ? custom * (paired ? 2 : 1) : paired ? 2 : 2.5;
+// One working-set cue, shared by first render and inline saves.
+export function planMarkup(exercise,reference) {
+    const d = reference.decision;
+    if (!d) return '';
+    const button = (attrs,text) => `<button type="button" ${attrs}>${escapeHTML(text)}</button>`;
+    let action = '';
+    if (d.confirm || d.kind==='confirmed') {
+        action = button(`data-confirm-effort="${escapeHTML(d.confirm || d.confirmed)}" aria-pressed="${!!d.confirmed}"`,
+            d.confirmed ? 'Undo confirmation' : 'Yes · '+exercise.rir+' RIR');
+    } else if (d.option!==undefined) {
+        action = button(`data-proposed-kg="${d.option}"`,'Try '+d.option+' kg');
+    } else if (d.previous!==undefined) {
+        action = button(`data-proposed-kg="${d.previous}"`,'Keep '+d.previous+' kg');
+    }
+    if (d.confirmed && d.kind!=='confirmed' && !action) {
+        action = button(`data-confirm-effort="${escapeHTML(d.confirmed)}" aria-pressed="true"`,'Undo confirmation');
+    }
+    const message = guidanceFor(reference);
+    return `<span>${escapeHTML(message)}</span>${action}`;
+}
+
+function practiceButton(engine,exercise) {
+    const active = engine.state?.training?.[engine.currentSession?.session_id]?.practice?.includes(exercise._exerciseId);
+    return `<button type="button" class="practice-lift" data-practice aria-pressed="${!!active}">${active?'Resume progression':'Technique only · exclude this lift'}</button>`;
 }
 
 export function phaseTitle(progress, type) {
@@ -113,7 +93,7 @@ export class ExerciseCards {
         const next = this.engine.resumeSlot(day);
         const nextAction = nextLiftText(this.engine,next);
         order.forEach((index, position) => {
-            const exercise = workout.exercises[index];
+            const exercise = this.engine.exerciseTarget?.(workout.exercises[index],day) || workout.exercises[index];
             const id = `ex-${day}-${index}`;
             const isDone = doneIds.includes(id);
             const cardWrap = this.createCard(day, workout, exercise, index, id, isDone, expandedCardId === id, nextAction);
@@ -126,6 +106,34 @@ export class ExerciseCards {
 
         this.cards?.classList.toggle('is-completed-workout', Boolean(this.engine?.isDaySealed?.(day)));
         this.renderFinishButton(this.engine?.getCompletionSummary?.(day));
+        if (this.cards && !this.engine.isDaySealed?.(day) && this.engine.recoveryCheck) {
+            const easy = this.engine.state.training?.[this.engine.currentSession.session_id]?.easy;
+            const recovery = !easy && this.engine.recoveryCheck();
+            if (easy || recovery) {
+                const count = recovery?.completed;
+                const title = easy ? 'Lighter workout · 3–4 RIR' : count===2 ? 'How do you feel after two lighter workouts?' :
+                    count ? 'Ready for normal training?' : 'Feeling unusually tired?';
+                const message = easy ? 'One fewer set per lift. Normal targets resume next workout.' :
+                    count ? 'Normal targets are ready. If still fatigued, choose lighter workout '+(count+1)+' of 4.' :
+                    recovery.lifts.join(', ')+' declined across workouts. If fatigued, try a lighter session and reassess.';
+                this.cards.insertAdjacentHTML('afterbegin',`<section class="recovery-prompt">
+                    <strong>${title}</strong><p>${escapeHTML(message)}</p>
+                    <button type="button" data-easy="${!easy}" ${easy?'':'data-recovery'}>${easy?'Restore normal targets':'Use lighter targets · one fewer set per lift'}</button>
+                </section>`);
+                this.cards.querySelector('#workout-actions [data-easy]')?.remove();
+                this.updateRecovery();
+            }
+        }
+    }
+
+    updateRecovery() {
+        const panel = this.cards?.querySelector?.('.recovery-prompt');
+        if (!panel) return;
+        const engine = this.engine;
+        const started = Object.values(engine.state.done[engine.state.day] || {}).some(Boolean) ||
+            Object.values(engine.currentSession.logs).some(log=>log.sets.length);
+        panel.querySelector('button').hidden = started;
+        panel.hidden = Boolean(started && panel.querySelector('[data-easy="true"]'));
     }
 
     createCard(day, workout, exercise, index, id, isDone, isExpanded, nextAction) {
@@ -204,9 +212,9 @@ export class ExerciseCards {
                         <small role="status"></small>
                     </form>
                     ${finished || skipped ? '' : `<form class="setup-form step-form">
-                        <label>Load step · kg${paired ? ' each' : ''}<input name="increment" type="number" inputmode="decimal" min="0.25" max="100" step="0.25" placeholder="${paired ? 1 : 2.5}" value="${stepSetting(this.engine,exercise._exerciseId) ?? ''}"></label>
+                        <label>Load step · kg${paired ? ' each' : ''}<input name="increment" type="number" inputmode="decimal" min="0.25" max="100" step="0.25" placeholder="${paired ? 2.5 : 5}" value="${stepSetting(this.engine,exercise._exerciseId) ?? ''}"></label>
                         <button class="lift-action" type="submit">Save step</button>
-                        <small>Only for this exercise on this device. Leave blank for ${paired ? '1 kg each' : '2.5 kg'}.</small>
+                        <small>Equipment spacing · this device only. Steps use at least 5 kg total${paired ? ' (2.5 each)' : ''}.</small>
                         <small role="status"></small>
                     </form>`}
                     </div>
@@ -305,7 +313,8 @@ export class ExerciseCards {
             for (const button of sheet.querySelectorAll('[data-load]')) {
                 button.outerHTML = adjustButton('load', Math.sign(Number(button.dataset.load)) * step, ' kg');
             }
-            status.textContent = value ? 'Step saved. Logged weights stay the same.' : 'Default step restored.';
+            sheet.querySelector('.set-form').dispatchEvent(new Event('step-change',{bubbles:true}));
+            status.textContent = 'Step saved · '+step+' kg total. Logged weights stay the same.';
         };
         sheet.querySelector('[data-ask-lift]').onclick = () => {
             onToggleCard(cardWrap);
@@ -422,6 +431,7 @@ export class ExerciseCards {
                         <legend class="sr-only">Set type</legend>
                         ${Object.entries(setTypes).map(([key,label]) => `<label><input type="radio" name="phase" value="${key}" aria-label="${label}" ${key === type ? 'checked' : ''}>${key === 'work' ? 'Working' : label}</label>`).join('')}
                     </fieldset>
+                    ${this.engine.state?.training?.[this.engine.currentSession?.session_id]?.easy?'':practiceButton(this.engine,exercise)}
                     <p class="exercise-hint">Only Working counts toward the target, including lighter working sets.</p>
                     <button class="sheet-complete" type="button">Complete exercise</button>
                 </div>
@@ -447,6 +457,7 @@ export class ExerciseCards {
                 </div>
                 <p class="set-field-error" role="alert"></p>
             </div>
+            <div class="lift-plan" aria-live="polite">${planMarkup(exercise,reference)}</div>
             <div class="set-tools">
                 <button ${toggle('effort')}>${icon('plus')}<span>Add RIR</span></button>
                 <button type="button" data-extra-set>${icon('plus')}Add extra set</button>
@@ -462,11 +473,12 @@ export class ExerciseCards {
             </div>
             <div data-set-panel="sets" id="sets-${id}" hidden>
                 ${records}
+                ${this.engine.state?.training?.[this.engine.currentSession?.session_id]?.easy?'':practiceButton(this.engine,exercise)}
                 <div class="draft-context">
                     <p class="match-result">${escapeHTML(matchText(this.engine,source,match,dumbbells))}</p>
                     <button type="button" aria-label="Reuse matching load and reps" data-use-match
                         ${!match ? 'hidden' : match === last && source === previous ? 'disabled' : ''}>Reuse</button>
-                    <p class="progression-cue">${escapeHTML(guidanceFor(exercise,reference,sets))}</p>
+                    <p class="progression-cue" ${reference.decision ? 'hidden' : ''}>${escapeHTML(guidanceFor(reference))}</p>
                 </div>
                 ${prior ? `<details class="lift-history"><summary>Previous session${split ? ` · ${escapeHTML(split)}` : ''}${priorDate ? ` · ${escapeHTML(priorDate)}` : ''}</summary>
                 <ol class="prior-sets">${recent.map((set, i) => `<li><button type="button" data-copy-set="${i}" ${knownLoad(set,entry) ? '' : 'disabled'} ${set === match ? 'aria-current="step"' : ''} aria-label="Use ${phaseLabel(recent,i)}, ${escapeHTML(setResult(set,dumbbells,added))}"><span>${phaseLabel(recent,i)}</span>${escapeHTML(setResult(set,dumbbells,added))}</button></li>`).join('')}</ol></details>` : ''}
@@ -535,6 +547,8 @@ export class ExerciseCards {
                 const leave = isFinished ? `Leave at ${completed} of ${total}` : 'Pause';
                 actions.innerHTML += `<button type="button" class="leave-session" data-leave-session ${disabled}>${leave}<span class="action-consequence">${isFinished ? 'Counts today · keep editing until tomorrow' : 'Keep saved sets and resume this split'}</span></button>`;
             }
+            if (!started && !this.cards.querySelector?.('.recovery-prompt') && this.engine?.setTrainingMode && !this.engine.state.training?.[this.engine.currentSession.session_id]?.easy)
+                actions.innerHTML += '<button type="button" class="leave-session" data-easy="true">Lighter workout<span class="action-consequence">One fewer set per lift · 3–4 RIR · this session</span></button>';
             if (hint && (started || completion.skipped)) actions.insertAdjacentHTML('afterbegin',`<p class="workout-state-label">${hint}</p>`);
         }
         if (summary) actions.insertAdjacentHTML('afterbegin', `<p class="workout-state-label" role="status">${escapeHTML(this.engine?.getSessionStatus?.(day) || 'Recorded')}</p>`);

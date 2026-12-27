@@ -64,7 +64,12 @@ export function setReference(engine, id, today, requested, day = engine.state?.d
     const plan = engine.protocolData?.[day]?.exercises?.find(ex => ex._exerciseId === id);
     const samePlan = !priorPlan || ['sets','reps','rir'].every(key => priorPlan[key] === plan?.[key]);
     const comparable = latestWork && latestWork === source && samePlan && today.every(set => knownLoad(set,entry));
-    return { previous, source, type, match, draft: knownLoad(draft,entry) ? draft : undefined,
+    const decision = type==='work' && engine.protocolData?.[day] ? engine.progression?.(id,today,day,history) : undefined;
+    const proposed = decision?.weight!==undefined ? {
+        weight_kg:decision.weight, reps:decision.clearReps ? undefined : match?.reps,
+        ...(entry?.addedLoad && {load_kind:'added'})
+    } : decision?.clearReps && draft ? {...draft,reps:undefined} : draft;
+    return { previous, source, type, match, decision, draft: knownLoad(proposed,entry) ? proposed : undefined,
         otherSplit: Boolean(source && source.day_id !== split), samePlan,
         progression: comparable ? latestWork.sets.filter(isWorking) : [] };
 }

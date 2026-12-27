@@ -33,6 +33,106 @@ try {
 
 const source = structuredClone(protocol);
 
+// Simulate a v1.1 install, then reopen the same disposable database under the
+// cable default. Started sessions must retain their exercise identities.
+async function beforeCableDefault() {
+    environment();
+    const fetchCurrent = globalThis.fetch;
+    const previous = structuredClone(protocol);
+    previous.protocol_metadata.version = '1.1.0';
+    for (const day of [0,2]) {
+        const exercise = previous.workouts[day].exercises.find(e => e.swap_group === 'LAT_DELT');
+        exercise.id = 'MACH_LATERAL';
+        delete exercise.previous_id;
+    }
+    globalThis.fetch = async () => ({ ok:true, json:async () => previous });
+    try { return await engine(); } finally { globalThis.fetch = fetchCurrent; }
+}
+const lateralID = (app, day=0) => app.protocolData[day].exercises.find(e => e._swapGroup === 'LAT_DELT')._exerciseId;
+environment();
+const current = await engine();
+assert.equal(await current.logSet('CABLE_LATERAL',10,12),true);
+const currentReloaded = await engine();
+assert.equal(lateralID(currentReloaded),'CABLE_LATERAL');
+assert.equal(currentReloaded.getExerciseLogs('CABLE_LATERAL')[0].weight_kg,10);
+assert.equal(await currentReloaded.logSet('CABLE_LATERAL',10,11),true);
+await currentReloaded.finishSession();
+const currentBackup = await currentReloaded.exportHistory();
+environment();
+const currentRestored = await engine();
+await currentRestored.restoreHistory(JSON.stringify(currentBackup));
+assert.equal(currentRestored.getDaySummary(0).exercises[3]._exerciseId,'CABLE_LATERAL');
+assert.equal(currentRestored.getExerciseLogs('CABLE_LATERAL').length,2);
+
+const old = await beforeCableDefault();
+assert.equal(await old.logSet('MACH_LATERAL',20,11),true);
+const partial = JSON.stringify(await old.exportHistory());
+const updated = await engine();
+assert.equal(lateralID(updated),'MACH_LATERAL');
+assert.equal(lateralID(updated,2),'CABLE_LATERAL');
+assert.equal(updated.getExerciseLogs('MACH_LATERAL')[0].weight_kg,20);
+assert.equal(await updated.logSet('MACH_LATERAL',20,10),true);
+assert.equal(await updated.restartCycle(),true);
+assert.equal(lateralID(updated),'CABLE_LATERAL');
+assert.equal((await engine()).logs[0].exercise_id,'MACH_LATERAL');
+environment();
+const recovered = await engine();
+await recovered.restoreHistory(partial);
+assert.equal(lateralID(recovered),'MACH_LATERAL');
+assert.equal(lateralID(recovered,2),'CABLE_LATERAL');
+
+const prior = await beforeCableDefault();
+await prior.finishSession();
+const oldBackup = await prior.exportHistory();
+environment();
+const history = await engine();
+const invalid = structuredClone(oldBackup);
+invalid.workouts[0].exercises[3]._exerciseId = 'DB_LATERAL';
+await assert.rejects(history.restoreHistory(JSON.stringify(invalid)), /incompatible/);
+await history.restoreHistory(JSON.stringify(oldBackup));
+assert.equal(history.getDaySummary(0).exercises[3]._exerciseId,'MACH_LATERAL');
+assert.equal(await history.reopenLastDay(),true);
+assert.equal(lateralID(history),'MACH_LATERAL');
+assert.equal(lateralID(history,2),'CABLE_LATERAL');
+await history.finishSession();
+for(let i=1;i<4;i++){await history.continueWorkout();await history.finishSession();}
+assert.equal(lateralID(history),'CABLE_LATERAL');
+assert.equal(history.summaries.find(s=>s.day===0).exercises[3]._exerciseId,'MACH_LATERAL');
+assert.equal(lateralID(await engine()),'CABLE_LATERAL');
+
+// Undo a pre-update completion after the next cycle has already logged cable.
+const boundary = await beforeCableDefault();
+for (const day of [1,2,3,0]) {
+    await boundary.setDay(day);
+    await boundary.finishSession();
+}
+const newer = await engine();
+await newer.setDay(0);
+assert.equal(await newer.logSet('CABLE_LATERAL',15,10),true);
+assert.equal(await newer.reopenLastDay(),true);
+assert.equal(lateralID(newer),'MACH_LATERAL');
+assert.equal(await newer.finishSession(),true);
+await newer.setDay(0);
+assert.equal(lateralID(newer),'CABLE_LATERAL');
+assert.equal(newer.getExerciseLogs('CABLE_LATERAL')[0].weight_kg,15);
+
+const checklist = await beforeCableDefault();
+await checklist.toggleComplete('ex-0-0',0);
+const pinned = await engine();
+assert.equal(lateralID(pinned),'MACH_LATERAL');
+assert.equal(lateralID(pinned,2),'CABLE_LATERAL');
+await pinned.swapExercise(0,3,'CABLE_LATERAL');
+assert.equal(lateralID(await engine()),'CABLE_LATERAL');
+
+const custom = await beforeCableDefault();
+await custom.swapExercise(0,3,'DB_LATERAL');
+await custom.toggleComplete('ex-0-0',0);
+const preserved = await engine();
+assert.equal(lateralID(preserved),'DB_LATERAL');
+assert.equal(await preserved.restartCycle(),true);
+assert.equal(lateralID(preserved),'DB_LATERAL');
+assert.equal(lateralID(preserved,2),'CABLE_LATERAL');
+
 // A one-session exception must leave the preferred replacement intact.
 environment();
 const temporary = await engine();

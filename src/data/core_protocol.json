@@ -1,7 +1,7 @@
 {
   "protocol_metadata": {
     "id": "HYPER_HYBRID_V4_ELITE",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "author": "Evidence-based personal protocol",
     "design_language": "Invisible Luxury / Modern Glass"
   },
@@ -9,7 +9,7 @@
     "tempo_rule": "Use a controlled eccentric and full pain-free range of motion; no fixed eccentric duration is required.",
     "ordering_rule": "Start with the priority compound, then alternate non-competing regions before returning to a muscle.",
     "effort_rule": "Keep compounds at 1-2 RIR. Keep isolations at 0-2 RIR; failure is optional only on a stable final isolation set.",
-    "progression_rule": "Double progression: add reps within the range, then add the smallest practical load once all prescribed sets reach the top of the range at the target RIR."
+    "progression_rule": "Build clean reps at target effort. Change total load by at least 5 kg. Confirm larger steps across visits and use lighter work only when needed."
   },
   "workouts": [
     {
@@ -41,7 +41,8 @@
           "rest_sec": 120
         },
         {
-          "id": "MACH_LATERAL",
+          "id": "CABLE_LATERAL",
+          "previous_id": "MACH_LATERAL",
           "sets": 3,
           "reps": "10-15",
           "rir": "0-2",
@@ -151,7 +152,8 @@
           "rest_sec": 120
         },
         {
-          "id": "MACH_LATERAL",
+          "id": "CABLE_LATERAL",
+          "previous_id": "MACH_LATERAL",
           "sets": 3,
           "reps": "10-15",
           "rir": "0-2",
@@ -362,7 +364,7 @@
         "Shrugging or raising far past the controlled range."
       ],
       "visualization": "Reach for the Walls: Sweep the elbows outward, not upward.",
-      "proTip": "A good alternative if the machine is busy and you can keep the cable path stable.",
+      "proTip": "Use the same pulley height and distance from the stack so each session is comparable.",
       "garmin": { "cat": "LATERAL_RAISE", "enum": "CABLE_LATERAL_RAISE" },
       "sequencing": {"primary": "side_delts", "muscles": ["side_delts"], "kind": "isolation"}
     },

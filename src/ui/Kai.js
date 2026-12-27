@@ -4,7 +4,7 @@ import { setReference, typeOfSet, isWorking, setProgress, phaseLabel, pairHint, 
  * Responsible for UI rendering, motion physics, haptics, and event delegation.
  */
 import { HeroHeader } from './HeroHeader.js';
-import { ExerciseCards, guidanceFor, savingOrJustSaved, matchText, nextLiftText, phaseTitle, logAction } from './ExerciseCards.js';
+import { ExerciseCards, guidanceFor, planMarkup, savingOrJustSaved, matchText, nextLiftText, phaseTitle, logAction } from './ExerciseCards.js';
 import { SetDrafts, setDraftValue } from './SetDrafts.js';
 import { ExerciseReorder } from './ExerciseReorder.js';
 import { triggerHaptic } from './Haptics.js';
@@ -71,7 +71,8 @@ function updatePhase(form, engine, keep = []) {
         if (history[Number(button.dataset.copySet)] === match) button.setAttribute('aria-current', 'step');
         else button.removeAttribute('aria-current');
     }
-    const exercise = engine.protocolData[engine.state.day].exercises.find(ex => ex._exerciseId === id);
+    const prescription = engine.protocolData[engine.state.day].exercises.find(ex => ex._exerciseId === id);
+    const exercise = engine.exerciseTarget?.(prescription) || prescription;
     const progress = setProgress(today, exercise.sets, type);
     const save = form.querySelector('.save-set-btn');
     save.title = progress.action;
@@ -84,7 +85,10 @@ function updatePhase(form, engine, keep = []) {
     target.hidden = !progress.reached || form.hasAttribute('data-extra');
     target.querySelector('p').textContent = `${progress.summary} · ${exercise.rest} rest`;
     form.closest('.card-wrapper').querySelector('.lift-progress').textContent = today.length ? progress.summary : '';
-    section.querySelector('.progression-cue').textContent = guidanceFor(exercise,reference,today);
+    const cue = section.querySelector('.progression-cue');
+    cue.hidden = !!reference.decision;
+    cue.textContent = guidanceFor(reference);
+    form.querySelector('.lift-plan').innerHTML = planMarkup(exercise,reference);
 }
 
 export function renderNetworkStatus(element, requested = 'CACHED', personalGarmin = false) {
@@ -238,7 +242,7 @@ export class Kai {
             return [slot, id, engine.isSkipped(day,slot), prior?.day_id, prior?.sets,
                 id === excludeLastFor ? sets.slice(0,-1) : sets];
         });
-        return JSON.stringify([engine.cycleId, day, sealed, rows]);
+        return JSON.stringify([engine.cycleId, day, sealed, rows, engine.state.training, engine.readiness]);
     }
 
     appendSavedSet() {
@@ -263,7 +267,7 @@ export class Kai {
         if (!keep.length && !form.dataset.editedEffort) {
             form.removeAttribute('data-extra');
             showPanel(form, null);
-        } else if (setProgress(sets,exercise.sets).reached) {
+        } else if (setProgress(sets,this.engine.exerciseTarget(exercise).sets).reached) {
             form.setAttribute('data-extra','');
         }
         updatePhase(form, this.engine, keep);
@@ -309,8 +313,7 @@ export class Kai {
             for (const card of this.els.cards?.querySelectorAll('.card-wrapper') || []) {
                 guidance.set(`${card.id}:${card.dataset.exname}`, {
                     panel: card.querySelector('[data-set-toggle][aria-expanded=true]')?.dataset.setToggle,
-                    extra: card.querySelector('.set-form')?.hasAttribute('data-extra'),
-                    cue: card.querySelector('.coach-cue')
+                    extra: card.querySelector('.set-form')?.hasAttribute('data-extra')
                 });
             }
         }
@@ -340,13 +343,13 @@ export class Kai {
             if (!previous) continue;
             if (previous.extra) card.querySelector('.set-form[data-at-target]')?.setAttribute('data-extra','');
             if (previous.panel) showPanel(card, previous.panel);
-            if (previous.cue) card.querySelector('.technique-content').append(previous.cue);
+            if (previous.panel==='guide') this.refreshCue(card.querySelector('.exercise-sheet'));
         }
         for (const form of this.els.cards?.querySelectorAll('.set-form') || []) {
             fitNumbers(form);
             const restored = this.drafts.restore(form);
             if (restored && form.hasAttribute('data-at-target')) form.setAttribute('data-extra','');
-            if (restored || form.hasAttribute('data-extra')) updatePhase(form, this.engine, ['weight','reps']);
+            if (restored || form.hasAttribute('data-extra')) updatePhase(form, this.engine, this.drafts.edited(form));
         }
         if (previousSheet && this.expandedCardId) {
             document.getElementById(this.expandedCardId)?.querySelector('.exercise-sheet')?.classList.add('restored');
@@ -409,15 +412,21 @@ export class Kai {
         }
         this.expandedCardId = wasActive ? null : card.id;
         this.syncExpandedCards();
-        if (!wasActive && !this.engine.isDaySealed() && this.chat && !card.querySelector('.coach-cue')) {
-            const exercise = this.engine.protocolData[this.engine.state.day].exercises[Number(card.dataset.idx)];
-            const cue = document.createElement('p');
-            cue.className = 'progression-cue coach-cue';
-            cue.textContent = 'Loading coaching cue…';
-            card.querySelector('.technique-content').append(cue);
-            this.chat.generateCoachingCue(exercise._exerciseId, exercise.name, { localOnly:true, targetRir: exercise.rir, repRange: exercise.reps })
-                .then(text => { cue.textContent = 'Local guidance · ' + text; });
-        }
+    }
+
+    // Read the latest saved target whenever the guide opens. A failed trial
+    // can change the next load without remounting this sheet.
+    refreshCue(sheet) {
+        if (!this.chat || this.engine.isDaySealed()) return;
+        const id = sheet.querySelector('.set-form')?.dataset.exercise;
+        if (!id) return;
+        const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(e=>e._exerciseId===id);
+        const cue = document.createElement('p');
+        cue.className = 'progression-cue coach-cue';
+        sheet.querySelector('.coach-cue')?.remove();
+        sheet.querySelector('.technique-content').append(cue);
+        this.chat.generateCoachingCue(id, exercise.name, {localOnly:true,targetRir:exercise.rir,repRange:exercise.reps})
+            .then(text=>{cue.textContent = 'Local guidance · '+text;});
     }
 
     closeExpandedCard(card, event) {
@@ -481,6 +490,7 @@ export class Kai {
 
         if (this.engine.protocolData?.[state.day]?.exercises) {
             this.exerciseCards.renderFinishButton(this.engine.getCompletionSummary(state.day));
+            this.exerciseCards.updateRecovery?.();
         }
     }
 
@@ -489,6 +499,10 @@ export class Kai {
      */
     setupEventDelegation() {
         if (!this.els.cards) return;
+        this.els.cards.addEventListener('step-change', event => {
+            updatePhase(event.target,this.engine,this.drafts.edited(event.target));
+            this.refreshCue(event.target.closest('dialog'));
+        });
         this.els.cards.addEventListener('input', event => {
             const form = event.target.closest('.set-form');
             if (!form) return;
@@ -521,11 +535,40 @@ export class Kai {
         // 1. Click Handling
         this.els.cards.addEventListener('click', async (e) => {
             const sheet = e.target.closest('.card-details');
+            const mode = e.target.closest('[data-practice],[data-confirm-effort],[data-easy]');
+            if (mode) {
+                const form = mode.closest('.set-form');
+                if (mode.disabled || form?.dataset.saving) return;
+                const field = mode.hasAttribute('data-easy') ? 'easy' : mode.hasAttribute('data-practice') ? 'practice' : 'clean';
+                const enabled = field==='easy' ? mode.dataset.easy==='true' : mode.getAttribute('aria-pressed')!=='true';
+                mode.disabled = true;
+                if (sheet && field==='practice') showPanel(sheet,null);
+                const ok = await this.engine.setTrainingMode(mode.hasAttribute('data-recovery')?'recovery':field,
+                    form?.dataset.exercise,enabled,mode.dataset.confirmEffort);
+                mode.disabled = false;
+                const current = form && document.getElementById(sheet.id)?.querySelector('.set-form');
+                if (!ok) {
+                    const message = 'Could not change the target. Check the latest workout and try again.';
+                    if (current) current.querySelector('.set-feedback').textContent = message;
+                    else showNotice(message,'error');
+                } else if (field==='easy') {
+                    const app = document.getElementById('app');
+                    app?.scrollTo({top:0,behavior:'instant'});
+                    showNotice(enabled?'Lighter targets for this workout only.':'Normal targets restored.');
+                }
+                if (current) current.querySelector('.set-target').hidden ?
+                    current.querySelector('[data-set-toggle="phase"]').focus({preventScroll:true}) :
+                    current.querySelector('[data-extra-set]').focus({preventScroll:true});
+                return;
+            }
             const trigger = e.target.closest('[data-set-toggle]');
             if (trigger) {
                 const name = trigger.getAttribute('aria-expanded') === 'true' ? null : trigger.dataset.setToggle;
                 showPanel(sheet,name);
-                if (name === 'guide') sheet.scrollTop = 0;
+                if (name === 'guide') {
+                    sheet.scrollTop = 0;
+                    this.refreshCue(sheet);
+                }
                 else if (name) sheet.querySelector(`[data-set-panel="${name}"]`).scrollIntoView({block:'nearest'});
                 return;
             }
@@ -678,12 +721,21 @@ export class Kai {
         });
 
         this.els.cards.addEventListener('click', event => {
-            const button = event.target.closest('[data-copy-set], [data-use-match], [data-rep], [data-load]');
+            const button = event.target.closest('[data-copy-set], [data-use-match], [data-rep], [data-load], [data-proposed-kg]');
             if (!button) return;
             const form = button.closest('.set-logging').querySelector('.set-form');
             if (form.dataset.saving) return;
-            if (button.dataset.load) {
-                form.elements.weight.stepUp(Number(button.dataset.load) * 4);
+            if (button.hasAttribute('data-proposed-kg')) {
+                form.elements.weight.value = button.dataset.proposedKg;
+                if (!this.drafts.edited(form).includes('reps')) form.elements.reps.value = '';
+                updatePair(form);
+                this.drafts.track(form,'weight','reps');
+                button.hidden = true;
+                form.elements.reps.focus();
+            } else if (button.dataset.load) {
+                const next = Number(form.elements.weight.value) + Number(button.dataset.load);
+                if (next<0 || next>2000) return;
+                form.elements.weight.value = next;
                 updatePair(form);
                 this.drafts.track(form,'weight');
             } else if (button.dataset.rep) {

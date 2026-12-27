@@ -89,7 +89,7 @@ export function muscleSummary(snapshot, library, today, days, estimates = true) 
             const key = JSON.stringify([session, id]);
             if (recorded.has(key)) return;
             recorded.add(key);
-            add(id, w.sessionId, exercise.sets, true);
+            add(id, w.sessionId, snapshot.training?.[session]?.easy ? Math.max(1,exercise.sets-1) : exercise.sets, true);
         });
     }
     return sortedMuscles(counts).map(({dates, ...row}) => ({
