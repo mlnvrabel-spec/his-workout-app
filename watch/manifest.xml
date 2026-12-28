@@ -1,7 +1,7 @@
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
     <iq:application entry="WorkoutSplit" id="a3fe1abee46a4727b5999e46cae80289"
         launcherIcon="@Drawables.Icon" minSdkVersion="4.0.0" name="@Strings.Name"
-        type="watch-app" version="0.1.0">
+        type="watch-app" version="0.2.0">
         <iq:products><iq:product id="fenix847mm"/></iq:products>
         <iq:permissions>
             <iq:uses-permission id="Communications"/>

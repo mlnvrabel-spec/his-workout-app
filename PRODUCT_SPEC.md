@@ -84,6 +84,7 @@ Entries are whole-row buttons with accessible status and restrictions. Details e
 
 - Each workout with at least one included exercise has one **Garmin workout** action. Build a local editable snapshot in the saved order with the current substitutions, skips, one warm-up per lift, work targets and rest. Apply accepted lighter targets and the same progression decisions as logging. Preserve logged positions. Never turn a proposed set into history or an effort report. Leave unknown loads blank and distinguish paired totals from added weight.
 - **Download FIT** works offline on all four splits. **Send to Garmin** is available for Push A, Pull A, Push B and Pull B with a configured HTTPS phone relay. Sending requires a deliberate tap. A new accepted file replaces the one pending transfer. A temporary eight-digit code reads only that file. Keep both codes out of browser storage and URLs. Preserve the FIT identity on retry until the preview changes or closes.
+- Open the fēnix 8 companion directly on a numeric keypad. Display the eight digits in two groups of four, preserve leading zeros and allow correction before explicit confirmation by touch or START. Clear the entry on submission and offer an empty keypad on retry.
 - The fēnix 8 companion checks for the named workout in the Garmin response. If the result is ambiguous, ask the owner to check Strength before retrying. Do not remove workouts, mark the session complete, write to Garmin Connect or change the schedule during export.
 
 ## History and export

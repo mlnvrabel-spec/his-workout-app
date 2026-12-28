@@ -54,6 +54,75 @@ function transferCode(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function keypadEntry(logger as Test.Logger) as Boolean {
+    var view = new TestWorkoutView();
+    Test.assert(view.entering && view.digits.equals(""));
+    view.choose(DELETE_KEY);
+    view.choose(0);
+    view.choose(DELETE_KEY);
+    Test.assertEqual("", view.digits);
+    var keys = [ZERO_KEY, ZERO_KEY, ZERO_KEY, 0, 1, 2, 3];
+    for (var i = 0; i < keys.size(); ++i) {
+        view.choose(keys[i]);
+    }
+    view.choose(SEND_KEY);
+    Test.assertEqual("0001234", view.digits);
+    Test.assertEqual(0, view.count);
+    view.choose(8);
+    view.choose(1);
+    Test.assertEqual("00012349", view.digits);
+    view.choose(DELETE_KEY);
+    view.choose(4);
+    Test.assertEqual("00012345", view.digits);
+    Test.assertEqual(0, view.count);
+    view.choose(SEND_KEY);
+    view.choose(SEND_KEY);
+    view.statusAction();
+    Test.assert(view.busy && !view.entering && view.digits.equals(""));
+    Test.assertEqual(1, view.count);
+    Test.assertEqual("/watch/workout.fit", view.route);
+    view.received(401, null);
+    view.statusAction();
+    Test.assert(view.entering && !view.busy && view.digits.equals("") && view.focus == -1);
+    return true;
+}
+
+(:test)
+function keypadButtons(logger as Test.Logger) as Boolean {
+    var view = new TestWorkoutView();
+    view.move(-1);
+    Test.assertEqual(ZERO_KEY, view.focus);
+    view.move(1);
+    Test.assertEqual(0, view.focus);
+    for (var i = 0; i < 9; ++i) {
+        Test.assertEqual((i + 1).toString(), keyDigit(view.focus));
+        view.move(1);
+    }
+    Test.assertEqual(ZERO_KEY, view.focus);
+    for (var j = 0; j < 8; ++j) {
+        view.choose(view.focus);
+    }
+    Test.assertEqual("00000000", view.digits);
+    Test.assertEqual(0, view.count);
+    return true;
+}
+
+(:test)
+function keypadTouch(logger as Test.Logger) as Boolean {
+    for (var i = 0; i < 12; ++i) {
+        Test.assertEqual(i, keyAt(keyX(i), keyY(i)));
+    }
+    Test.assertEqual(DELETE_KEY, keyAt(125, 369));
+    Test.assertEqual(ZERO_KEY, keyAt(227, 369));
+    Test.assertEqual(SEND_KEY, keyAt(329, 369));
+    Test.assertEqual(-1, keyAt(176, 144));
+    Test.assertEqual(-1, keyAt(227, 181));
+    Test.assertEqual(-1, keyAt(227, 81));
+    Test.assertEqual(-1, keyAt(0, 0));
+    return true;
+}
+
+(:test)
 function splitNames(logger as Test.Logger) as Boolean {
     Test.assertEqual("Push A", workoutName("Push A KG"));
     Test.assertEqual("Pull A", workoutName("Pull A KG"));
@@ -108,7 +177,7 @@ function roundDisplay(logger as Test.Logger) as Boolean {
     var bitmap = surface.get() as Graphics.BufferedBitmap;
     var dc = bitmap.getDc();
     // Available chords inside the 454 px display at each text baseline.
-    var titles = ["Push A saved", "Pull B saved", "Sync workout", "Check Strength", "Use 8 digits", "Storage full", "Update relay", "Sync failed"];
+    var titles = ["Push A saved", "Pull B saved", "Syncing", "Check Strength", "Use 8 digits", "Storage full", "Update relay", "Sync failed"];
     for (var i = 0; i < titles.size(); ++i) {
         var label = titles[i];
         var width = dc.getTextWidthInPixels(label, Graphics.FONT_MEDIUM);
@@ -119,7 +188,8 @@ function roundDisplay(logger as Test.Logger) as Boolean {
         var hint = hints[j];
         Test.assert(dc.getTextWidthInPixels(hint, Graphics.FONT_XTINY) <= 424);
     }
-    Test.assert(dc.getTextWidthInPixels("Sync", Graphics.FONT_SMALL) <= 202);
+    Test.assert(dc.getTextWidthInPixels("Retry", Graphics.FONT_SMALL) <= 202);
+    Test.assert(dc.getTextWidthInPixels("WATCH CODE", Graphics.FONT_XTINY) <= 205);
     Test.assert(dc.getTextWidthInPixels("WORKOUT SPLIT", Graphics.FONT_XTINY) <= 304);
     return true;
 }

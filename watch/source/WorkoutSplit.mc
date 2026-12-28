@@ -43,8 +43,11 @@ class WorkoutView extends WatchUi.View {
     var busy as Boolean = false;
     var checkStrength as Boolean = false;
     private var legacyCode as String?;
-    var title as String = "Sync workout";
-    var hint as String = "Send from phone first";
+    var entering as Boolean = true;
+    var digits as String = "";
+    var focus as Number = -1;
+    var title as String = "";
+    var hint as String = "";
 
     function initialize() {
         View.initialize();
@@ -54,24 +57,67 @@ class WorkoutView extends WatchUi.View {
         var x = dc.getWidth() / 2;
         var h = dc.getHeight();
         var center = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        var mint = 0x81E7BA;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        dc.setColor(mint, Graphics.COLOR_TRANSPARENT);
+        dc.setAntiAlias(true);
+        if (entering) {
+            drawKeypad(dc, digits, focus);
+            return;
+        }
+        dc.setColor(MINT, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, h * 20 / 100, Graphics.FONT_XTINY, "WORKOUT SPLIT", center);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, h * 39 / 100, Graphics.FONT_MEDIUM, title, center);
         dc.setColor(0xCCCCCC, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, h * 52 / 100, Graphics.FONT_XTINY, hint, center);
         if (!busy) {
-            dc.setColor(mint, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(MINT, Graphics.COLOR_TRANSPARENT);
             dc.fillRoundedRectangle(x / 2, h * 65 / 100, x, h * 15 / 100, h * 7 / 100);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(x, h * 72 / 100, Graphics.FONT_SMALL, checkStrength ? "Done" : "Sync", center);
+            dc.drawText(x, h * 72 / 100, Graphics.FONT_SMALL, checkStrength ? "Done" : "Retry", center);
+        }
+    }
+
+    function move(direction as Number) as Void {
+        if (!entering || digits.length() == 8) { return; }
+        // Scroll through 1...9, 0. BACK erases and START confirms a full code.
+        var position = focus == ZERO_KEY ? 9 : focus;
+        if (position == -1) { position = direction > 0 ? 9 : 0; }
+        position = (position + direction + 10) % 10;
+        focus = position == 9 ? ZERO_KEY : position;
+        WatchUi.requestUpdate();
+    }
+
+    function choose(index as Number) as Void {
+        if (!entering || index < 0 || index > SEND_KEY) { return; }
+        var length = digits.length();
+        if (index == SEND_KEY) {
+            if (length == 8) { sync(digits); }
+            return;
+        }
+        if (index == DELETE_KEY) {
+            if (length == 0) { return; }
+            digits = digits.substring(0, length - 1) as String;
+        } else if (length < 8) {
+            digits += keyDigit(index);
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function statusAction() as Void {
+        if (busy) { return; }
+        if (checkStrength) {
+            System.exit();
+        } else {
+            entering = true;
+            focus = -1;
+            WatchUi.requestUpdate();
         }
     }
 
     function showStatus(primary as String, secondary as String) as Void {
+        entering = false;
+        digits = "";
         title = primary;
         hint = secondary;
         WatchUi.requestUpdate();
@@ -141,42 +187,56 @@ class WorkoutView extends WatchUi.View {
     }
 }
 
-class WorkoutDelegate extends WatchUi.BehaviorDelegate {
+// InputDelegate keeps a screen tap distinct from START. BehaviorDelegate maps
+// both to onSelect on this device and would lose the tapped coordinates.
+class WorkoutDelegate extends WatchUi.InputDelegate {
     private var view as WorkoutView;
 
     function initialize(v as WorkoutView) {
-        BehaviorDelegate.initialize();
+        InputDelegate.initialize();
         view = v;
     }
 
-    function onSelect() as Boolean {
-        if (view.checkStrength) {
-            System.exit();
-        } else if (!view.busy) {
-            WatchUi.pushView(new WatchUi.TextPicker(""), new CodeDelegate(view), WatchUi.SLIDE_UP);
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        var key = event.getKey();
+        if (key == WatchUi.KEY_ESC) {
+            if (view.entering && view.digits.length() > 0) {
+                view.choose(DELETE_KEY);
+            } else {
+                System.exit();
+            }
+            return true;
         }
-        return true;
+        if (key == WatchUi.KEY_ENTER) {
+            if (!view.entering) {
+                view.statusAction();
+            } else if (view.digits.length() == 8) {
+                view.choose(SEND_KEY);
+            } else if (view.focus < 0) {
+                view.move(1);
+            } else {
+                view.choose(view.focus);
+            }
+            return true;
+        }
+        if (key == WatchUi.KEY_UP || key == WatchUi.KEY_DOWN) {
+            view.move(key == WatchUi.KEY_DOWN ? 1 : -1);
+            return true;
+        }
+        return false;
     }
 
     function onTap(event as WatchUi.ClickEvent) as Boolean {
-        return onSelect();
-    }
-}
-
-class CodeDelegate extends WatchUi.TextPickerDelegate {
-    private var view as WorkoutView;
-
-    function initialize(v as WorkoutView) {
-        TextPickerDelegate.initialize();
-        view = v;
-    }
-
-    function onTextEntered(text as String, changed as Boolean) as Boolean {
-        view.sync(text);
-        return true;
-    }
-
-    function onCancel() as Boolean {
+        var xy = event.getCoordinates();
+        if (view.entering) {
+            var index = keyAt(xy[0], xy[1]);
+            if (index >= 0) {
+                view.focus = -1;
+                view.choose(index);
+            }
+        } else if (xy[0] >= 113 && xy[0] <= 340 && xy[1] >= 295 && xy[1] <= 363) {
+            view.statusAction();
+        }
         return true;
     }
 }
