@@ -553,6 +553,7 @@ export class ExerciseCards {
         }
         if (summary) actions.insertAdjacentHTML('afterbegin', `<p class="workout-state-label" role="status">${escapeHTML(this.engine?.getSessionStatus?.(day) || 'Recorded')}</p>`);
         if (!sealed && this.engine?.state.orderUndo?.[day]) actions.innerHTML += '<button type="button" class="undo-order-btn">Undo exercise order</button>';
+        if (!allSkipped) actions.innerHTML += `<button type="button" class="fit-export" ${disabled}>Garmin workout</button>`;
         const existing = document.getElementById('workout-actions');
         if (existing) existing.replaceWith(actions);
         else this.cards.appendChild(actions);

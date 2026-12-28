@@ -83,12 +83,12 @@ remain supported. Real-provider and physical-phone tests require the actual setu
 ## Personal Garmin sync on a phone
 
 The laptop helper remains available at `http://127.0.0.1:8031`. Phone sync
-uses the stateless FastAPI relay in `backend/phone_garmin.py`. The relay accepts
+uses the single-owner FastAPI relay in `backend/phone_garmin.py`. The relay accepts
 authenticated requests from the configured dashboard origin and returns activity
 type, Garmin ID and local start time. It keeps no activity database.
 
 For Cloud Run, use the `backend` source directory. Its upload allowlist includes
-only the relay, shared Garmin client, Dockerfile and pinned direct dependencies.
+only the relay, watch transfer module, shared Garmin client, Dockerfile and pinned direct dependencies.
 Use public HTTPS ingress so the dashboard can reach the endpoint and let the
 relay authenticate requests with the private access code. Set:
 
@@ -106,6 +106,23 @@ On the phone, open the HTTPS dashboard and go to
 code. The dashboard keeps imported activities and the relay address on the
 phone. The code stays in memory while the page is open. Use **Forget
 connection** to clear the saved connection and activity cache on that phone.
+
+### FIT export and the Push A pilot
+
+See [install and test on the fēnix 8](watch/README.md). Local FIT generation needs no relay. Wireless transfer needs the updated dashboard and a separate release of the phone relay. The watch build must use that relay's HTTPS origin.
+
+The phone posts one Push A FIT to `/watch/push-a.fit` with its existing origin and access checks. The watch uses GET on the same path with an eight-digit temporary bearer code. A valid retry returns identical bytes. A new accepted upload replaces the pending file. The read code expires after ten minutes or five incorrect guesses. Responses are private and uncached. Keep the pilot on **one process and one instance**. A restart loses the pending transfer, so send again. No Garmin API call is required for delivery.
+
+Run `node test_garmin_fit.mjs`, `node test_render.mjs`, `python backend/test_watch_fit.py` and `python backend/test_phone_import.py` for focused checks. The relay test uses the real JS writer and synthetic sessions.
+
+For a Windows rebuild use Garmin's Connect IQ SDK with the `fenix847mm` device, Java, and a private developer key outside the repo. Start the SDK simulator before running the tests. These commands use PowerShell from the project root.
+
+```powershell
+.\watch\build.ps1 -SigningKey $env:CIQ_SIGNING_KEY -Simulator -Tests
+.\watch\build.ps1 -SigningKey $env:CIQ_SIGNING_KEY -Relay $env:PHONE_RELAY_ORIGIN
+```
+
+Only `watch/bin/MYSPLIT.PRG` is for the device. It includes the relay address. Keep that file private. The simulator build uses loopback on port 8032.
 
 ## Publish and update the app
 

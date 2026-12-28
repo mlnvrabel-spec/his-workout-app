@@ -1,4 +1,4 @@
-"""Stateless, single-owner Garmin relay for the phone dashboard."""
+"""Single-owner Garmin relay for the phone dashboard."""
 
 import os
 from datetime import date
@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
+from watch_fit import add_watch_transfer
 from personal_helper import BASE, GarminRequestError, fetch_activities, personal_token
 
 
@@ -73,6 +74,8 @@ def create_app(origin, key, access_code, fetch=phone_activities):
         authorization = request.headers.get("authorization", "")
         if not compare_digest(authorization.encode(), f"Bearer {access_code}".encode()):
             return JSONResponse({"detail": "Check your private sync access code."}, status_code=401)
+
+    add_watch_transfer(app, denied)
 
     @app.post("/recovery")
     def recovery(request: Request, day: date):

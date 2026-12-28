@@ -35,3 +35,11 @@ tmp_test.js
 .venv/
 .npm-cache/
 backend/sync_queue.db*
+
+# Connect IQ local build, device settings and signing materials
+watch/bin/
+watch/gen/
+*.prg
+*.prg.debug.xml
+*.der
+*.p12

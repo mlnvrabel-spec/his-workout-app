@@ -22,6 +22,10 @@ const backendCoachSource = fs.readFileSync('backend/routers/ai.py', 'utf8');
 const serviceWorkerSource = fs.readFileSync('service-worker.js', 'utf8');
 const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8'));
 
+// The FIT writer used to pass its SDK tests while the dashboard never opened it.
+assert.match(indexHtml, /new FitExport\(engine\)/);
+assert.match(indexHtml, /closest\('\.fit-export'\).*fitExport\.open\(/);
+
 // Product goals and the data schema: protocol data and durable stores remain authoritative.
 assert.deepEqual(protocol.workouts.map(workout => workout.id), ['PUSH_A', 'PULL_A', 'PUSH_B', 'PULL_B']);
 for (const storeName of ['hv3_active_workout', 'hv3_completed_workouts', 'hv3_logs', 'hv3_archive']) {

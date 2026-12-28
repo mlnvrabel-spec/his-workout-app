@@ -1,0 +1,157 @@
+import Toybox.Application;
+import Toybox.Communications;
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.PersistedContent;
+import Toybox.System;
+import Toybox.WatchUi;
+
+class WorkoutSplit extends Application.AppBase {
+    function initialize() {
+        AppBase.initialize();
+    }
+
+    function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
+        var view = new PushView();
+        return [view, new PushDelegate(view)];
+    }
+}
+
+function watchCode(text as String) as String? {
+    // Accept the same two groups of four that are displayed on the phone.
+    var code = text;
+    if (text.length() == 9 && " ".equals(text.substring(4, 5))) {
+        code = (text.substring(0, 4) as String) + (text.substring(5, 9) as String);
+    }
+    if (code.length() != 8) { return null; }
+    for (var i = 0; i < 8; ++i) {
+        var digit = code.substring(i, i + 1);
+        if (digit == null || "0123456789".find(digit) == null) { return null; }
+    }
+    return code;
+}
+
+class PushView extends WatchUi.View {
+    var busy as Boolean = false;
+    var checkStrength as Boolean = false;
+    var title as String = "Push A";
+    var hint as String = "Send from phone first";
+
+    function initialize() {
+        View.initialize();
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        var x = dc.getWidth() / 2;
+        var h = dc.getHeight();
+        var center = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        var mint = 0x81E7BA;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        dc.setColor(mint, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 20 / 100, Graphics.FONT_XTINY, "WORKOUT SPLIT", center);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 39 / 100, Graphics.FONT_MEDIUM, title, center);
+        dc.setColor(0xCCCCCC, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 52 / 100, Graphics.FONT_XTINY, hint, center);
+        if (!busy) {
+            dc.setColor(mint, Graphics.COLOR_TRANSPARENT);
+            dc.fillRoundedRectangle(x / 2, h * 65 / 100, x, h * 15 / 100, h * 7 / 100);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x, h * 72 / 100, Graphics.FONT_SMALL, checkStrength ? "Done" : "Sync", center);
+        }
+    }
+
+    function showStatus(primary as String, secondary as String) as Void {
+        title = primary;
+        hint = secondary;
+        WatchUi.requestUpdate();
+    }
+
+    function sync(text as String) as Void {
+        if (busy || checkStrength) { return; }
+        var code = watchCode(text);
+        if (code == null) {
+            showStatus("Use 8 digits", "See your phone");
+            return;
+        }
+        busy = true;
+        showStatus("Syncing", "Push A");
+        try {
+            Communications.makeWebRequest(RELAY + "/watch/push-a.fit", null, {
+                :method => Communications.HTTP_REQUEST_METHOD_GET,
+                :headers => { "Authorization" => "Bearer " + code },
+                :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_FIT
+            }, method(:received));
+        } catch (error) {
+            busy = false;
+            showStatus("Offline", "Open Garmin Connect");
+        }
+    }
+
+    function received(status as Number, data as Dictionary or String or PersistedContent.Iterator or Null) as Void {
+        if (!busy) { return; }
+        busy = false;
+        if (status == 200) {
+            // Check Strength before attempting another import, even if an
+            // empty iterator makes it impossible to confirm the result.
+            checkStrength = true;
+            if (data instanceof PersistedContent.Iterator) {
+                var item = data.next();
+                if (item instanceof PersistedContent.Workout && item.getName().equals("Push A KG")) {
+                    showStatus("Push A saved", "Open Strength");
+                    return;
+                }
+            }
+            showStatus("Check Strength", "Import unconfirmed");
+        } else if (status == Communications.STORAGE_FULL) {
+            showStatus("Storage full", "Check watch storage");
+        } else if (status == 401) {
+            showStatus("Check code", "Or resend on phone");
+        } else if (status == 404 || status == 405) {
+            showStatus("Update relay", "Check the phone app");
+        } else {
+            showStatus("Sync failed", "Check Connect (" + status.toString() + ")");
+        }
+    }
+}
+
+class PushDelegate extends WatchUi.BehaviorDelegate {
+    private var view as PushView;
+
+    function initialize(v as PushView) {
+        BehaviorDelegate.initialize();
+        view = v;
+    }
+
+    function onSelect() as Boolean {
+        if (view.checkStrength) {
+            System.exit();
+        } else if (!view.busy) {
+            WatchUi.pushView(new WatchUi.TextPicker(""), new CodeDelegate(view), WatchUi.SLIDE_UP);
+        }
+        return true;
+    }
+
+    function onTap(event as WatchUi.ClickEvent) as Boolean {
+        return onSelect();
+    }
+}
+
+class CodeDelegate extends WatchUi.TextPickerDelegate {
+    private var view as PushView;
+
+    function initialize(v as PushView) {
+        TextPickerDelegate.initialize();
+        view = v;
+    }
+
+    function onTextEntered(text as String, changed as Boolean) as Boolean {
+        view.sync(text);
+        return true;
+    }
+
+    function onCancel() as Boolean {
+        return true;
+    }
+}

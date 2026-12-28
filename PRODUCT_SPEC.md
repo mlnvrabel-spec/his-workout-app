@@ -80,6 +80,12 @@ Entries are whole-row buttons with accessible status and restrictions. Details e
 - A 4×4 run reserves the next calendar day as **Recovery**, blocking planned gym and running. Moving or deleting the run moves or removes its future Recovery. Preserve actual next-day training and reject a new planned run that conflicts with protected or explicitly fixed next-day training. For example, a Friday run reserves Saturday, so the next gym session can use Sunday if available. Rest and Recovery can share a date. A demanding activity may warn about next-day gym training. The app does not score recovery, substitute exercises automatically, or schedule easy runs.
 - Add and planned details share a Workout, Run, Rest and Other activity selector. A chosen run can displace flexible gym while preserving the split. Changing recurring Rest to a run creates a one-date exception. Save valid changes directly and disable submission for an unchanged date. Attach **Undo** to the edited entry or cleared date. It reverses that edit and recalculates the plan while preserving independent later edits. Explain conflicts that prevent safe reversal.
 
+## Garmin workout files
+
+- Each workout with at least one included exercise has one **Garmin workout** action. Build a local editable snapshot in the saved order with the current substitutions, skips, one warm-up per lift, work targets and rest. Apply accepted lighter targets and the same progression decisions as logging. Preserve logged positions. Never turn a proposed set into history or an effort report. Leave unknown loads blank and distinguish paired totals from added weight.
+- **Download FIT** works offline on all four splits. The Push A pilot can also send those same bytes to the owner's configured HTTPS phone relay. Sending requires a deliberate tap. A temporary code permits only reading that transfer. Keep both codes out of browser storage and URLs.
+- The fēnix 8 companion checks for the named workout in the Garmin response. If the result is ambiguous, ask the owner to check Strength before retrying. Do not remove workouts, mark the session complete, write to Garmin Connect or change the schedule during export.
+
 ## History and export
 
 ### Record past activities

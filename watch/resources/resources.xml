@@ -1,0 +1,4 @@
+<resources>
+    <string id="Name">Workout Split</string>
+    <bitmap id="Icon" filename="icon.svg" />
+</resources>

@@ -22,7 +22,8 @@ assert.equal(new Set(installed.map(({url}) => url)).size, installed.length, 'Pre
 for (const {url} of installed) assert(fs.existsSync(url==='/'?'index.html':url.slice(1)), `Missing precache asset ${url}`);
 handlers.activate({waitUntil:p=>pending=p}); await pending;
 assert.deepEqual(deleted,['hypertrophy-v1']);
-for (const [url, mode, expected] of [['/','navigate','/index.html'],['/index.html?preview','navigate','/index.html'],['/src/core/WorkoutEngine.js?v=old','cors','/src/core/WorkoutEngine.js']]) {
+for (const [url, mode, expected] of [['/','navigate','/index.html'],['/index.html?preview','navigate','/index.html'],['/src/core/WorkoutEngine.js?v=old','cors','/src/core/WorkoutEngine.js'],
+    ['/src/ui/FitExport.js','cors','/src/ui/FitExport.js'], ['/src/core/GarminFit.js','cors','/src/core/GarminFit.js']]) {
     handlers.fetch({request:{url:`https://test.local${url}`,method:'GET',mode},respondWith:p=>pending=p});
     assert.equal(await pending,`current:${expected}`);
 }

@@ -22,7 +22,11 @@ export class SettingsPanel {
         this.modal = new Modal(this.els.panel, () => this.close(), 'Preferences', () => this.open());
         this.attachListeners();
         if (this.personalGarmin) this.setupPersonalActivities();
-        if (this.phoneGarmin) this.refreshActivities = setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
+        if (this.phoneGarmin) {
+            const { refreshActivities, watchTransfer } = setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
+            this.refreshActivities = refreshActivities;
+            this.watchTransfer = watchTransfer;
+        }
     }
 
     setupPersonalActivities() {

@@ -210,7 +210,7 @@ export function progression(engine,id,today,day,history) {
             const normal = history.filter(l=>!engine.state.training?.[l.session_id]?.easy);
             const [baseline] = visitsFor(engine,day,slot,plan,normal,byId,true);
             if(baseline?.inRange && current.every((s,i)=>s.weight_kg===baseline.loads[i] && !missed(plan,s,i)))
-                return {...hold('Previous normal load. Check it after warming up.'),weight:baseline.loads[pos],clearReps:true};
+                return {...hold('Previous normal load. Check it after warming up.'),weight:baseline.loads[pos],loads:baseline.loads,clearReps:true};
         }
     }
     if(!last) return hold(history.some(l=>l.day_id===split.id && work(l.sets).length)?
@@ -258,7 +258,9 @@ export function progression(engine,id,today,day,history) {
     const text=choice.kind==='confirm' && pos>0?'Keep the weight and check your effort.':
         trialReturn?'Use '+label(kg)+' for this set.':
         choice.kind==='reps' && pos>choice.pos?'Stay within '+plan.reps+' at '+plan.rir+' RIR.':choice.text;
-    return {kind:choice.kind,text,weight:kg,clearReps:change || trialReturn || last.sets[pos].reps<parseInt(plan.reps,10),
+    // Export the same planned positions without pretending future sets were logged.
+    return {kind:choice.kind,text,weight:kg,loads:choice.loads,repPosition:choice.pos,repTarget:choice.reps,
+        clearReps:change || trialReturn || last.sets[pos].reps<parseInt(plan.reps,10),
         confirm:pos===0?choice.confirm:undefined,option:proposal!==kg?proposal:undefined,
         confirmed:!pos && engine.state.training?.[last.session]?.clean?.includes(id) ? last.session : undefined,
         previous:change && !['fallback','confirm'].includes(choice.kind)?previous[pos]:undefined};

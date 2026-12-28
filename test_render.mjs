@@ -15,10 +15,17 @@ for (const day of [0, 1, 0]) {
     assert.equal(header.progress.textContent, `${workout.protocolData[day].title} · ${day === 0 ? 1 : 0} of ${workout.protocolData[day].exercises.length} checked`);
 }
 await workout.toggleComplete('ex-0-0', 0);
-globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '', querySelector: () => null }) };
+globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '', querySelector: () => null }),
+    getElementById: () => null };
 const cards = new ExerciseCards(null, workout);
 for (let day = 0; day < workout.protocolData.length; day++) {
     await workout.setDay(day);
+    workout.isDaySealed = () => false;
+    let actions;
+    const footer = new ExerciseCards({appendChild: el => { actions = el.innerHTML; }}, workout);
+    footer.renderFinishButton(workout.getCompletionSummary());
+    assert.equal(actions.match(/class="fit-export"/g)?.length, 1, 'One Garmin entry on each split');
+    assert.match(actions, /id="finish-workout-btn"/);
     for (const finished of [false, true]) {
         workout.isDaySealed = () => finished;
         workout.protocolData[day].exercises.forEach((exercise, index) => {
@@ -555,6 +562,40 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     settings.engine.protocolData = [{ title:'Push B' }];
     const lift = { id:'2', kind:'strength', started:'2026-12-22T18:00:00', split:'Push B' };
     assert.match(await sync([run, lift]), /Imported 2 new/);
+    const transfer = settings.watchTransfer;
+    assert.equal(transfer.connected, true);
+    assert.equal(transfer.origin, 'https://relay.example');
+    const workout = Uint8Array.of(1,2,3);
+    globalThis.fetch = async (url, options) => {
+        assert.equal(url.href, 'https://relay.example/watch/push-a.fit');
+        assert.equal(options.method, 'POST');
+        assert.equal(options.headers.Authorization, 'Bearer synthetic-valid-code-for-testing-only');
+        assert.equal(options.headers['Content-Type'], 'application/octet-stream');
+        assert.equal(options.cache, 'no-store');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.credentials, 'omit');
+        assert.equal(options.body, workout);
+        return {ok:true, json:async () => ({code:'00012345',expiresIn:600})};
+    };
+    assert.equal(await transfer.send(workout, ''), '00012345');
+    assert.doesNotMatch(JSON.stringify(cache), /00012345|synthetic-valid/);
+    globalThis.fetch = async () => ({ok:true, json:async () => ({code:'bad', expiresIn:600})});
+    await assert.rejects(transfer.send(workout, ''), /valid watch code/);
+    globalThis.fetch = async () => ({status:404});
+    await assert.rejects(transfer.send(workout, ''), /watch update/);
+    // Never submit a manually entered secret or file to a stale saved relay.
+    let leaked = false;
+    globalThis.fetch = async () => { leaked = true; return {status:401}; };
+    for (const address of ['https://other.invalid','https://relay.example/path',
+        'https://user@relay.example','https://relay.example/?query','https://relay.example/#hash','']) {
+        form.elements.endpoint.value = address;
+        await assert.rejects(transfer.send(workout, 'another-relay-private-code-for-testing'));
+        assert.equal(leaked, false, 'Block stale upload when the configured URL changes');
+        assert.equal(transfer.origin, null);
+    }
+    form.elements.endpoint.value = 'https://relay.example/';
+    assert.equal(transfer.connected, true);
+    form.elements.endpoint.value = 'https://relay.example';
     assert.match(await sync([lift, run]), /No new activities.*Run 2026-12-23.*Strength 2026-12-22/);
     assert.match(await sync([]), /No runs or strength activities returned/);
     assert.equal(cache.activities.length, 2);
@@ -596,6 +637,34 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     globalThis.fetch = async () => ({ status:403 });
     await settings.refreshActivities();
     assert.match(await settings.refreshActivities(), /Preferences/, 'Do not retry denied access on pull');
+
+    assert.equal(transfer.connected, false, 'An activity denial also blocks automatic watch uploads');
+    for (const status of [403, 503]) {
+        form.elements.code.value = 'unconfirmed-replacement-code-for-testing';
+        globalThis.fetch = async () => ({ status, ok:false, json:async () => ({}) });
+        await form.submit({ preventDefault() {} });
+        globalThis.fetch = async () => { throw Error('Unexpected request with a rejected code'); };
+        assert.equal(transfer.connected, false);
+        await assert.rejects(transfer.send(workout, ''), /full phone sync code/);
+        assert.match(await settings.refreshActivities(), /Preferences/);
+    }
+    for (const status of [401, 403]) {
+        form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+        await sync([run]);
+        assert.equal(transfer.connected, true);
+        globalThis.fetch = async () => ({status});
+        await assert.rejects(transfer.send(workout, ''), /phone sync code|cannot use/);
+        assert.equal(transfer.connected, false);
+        assert.match(await settings.refreshActivities(), /Preferences/);
+        globalThis.fetch = async (url, options) => {
+            assert.equal(url.pathname, '/watch/push-a.fit');
+            assert.equal(options.headers.Authorization, 'Bearer synthetic-export-only-code-for-testing');
+            return {ok:true, json:async () => ({code:'00012345',expiresIn:600})};
+        };
+        assert.equal(await transfer.send(workout, 'synthetic-export-only-code-for-testing'), '00012345');
+        assert.equal(transfer.connected, false, 'Export-only input never authorizes activity sync');
+        assert.match(await settings.refreshActivities(), /Preferences/);
+    }
 
     // Exercise the Preferences submission through real workout transactions and
     // the same activity view used by Home and Calendar.

@@ -1,4 +1,4 @@
-import { typeOfSet } from './SetRecord.js';
+import { isWorking, knownLoad } from './SetRecord.js';
 
 // FIT profile category and exercise number. Keep the dashboard title for machine variants.
 const exercises = {
@@ -15,24 +15,53 @@ const exercises = {
 export function fitPlan(engine) {
     const day = engine.state.day;
     const workout = engine.protocolData[day];
-    const slots = engine.getExerciseOrder(day).filter(slot => !engine.isSkipped(day, slot));
+    const closed = engine.isDaySealed(day) && engine.getDaySummary(day);
+    const slots = (closed?.order || engine.getExerciseOrder(day))
+        .filter(slot => !engine.isSkipped(day,slot) && !closed?.skippedSlots?.includes(slot));
     const lifts = slots.map(slot => {
-        const ex = workout.exercises[slot], id = ex._exerciseId;
-        // Include saved sets from the selected session. A partial log only replaces matching positions.
-        const logs = engine.logs.filter(l => l.exercise_id === id && l.sets.length)
-            .sort((a,b) => Date.parse(b.sets.at(-1).timestamp) - Date.parse(a.sets.at(-1).timestamp));
+        const ex = engine.exerciseTarget(workout.exercises[slot],day), id = ex._exerciseId;
+        const entry = engine.exerciseLibrary[id];
+        const today = engine.getExerciseLogs(id);
+        const history = engine.exerciseHistory(id,day).filter(l=>l.day_id===workout.id);
+        // Ask once, with actual sets only. Never feed unperformed FIT targets
+        // back into progression to simulate a successful trial or reported RIR.
+        const decision = engine.progression(id,today,day,history);
+        const references = history.filter(l=>l.sets.every(s=>knownLoad(s,entry)));
+        const priorWork = references.map(l=>l.sets.filter(isWorking));
+        const previous = i=>priorWork.find(sets=>sets[i])?.[i];
+        const work = today.filter(isWorking);
+        const last = work.at(-1);
+        const warmup = sets=>sets.find(s=>s.set_type==='warmup');
         const [low, high] = ex.reps.split('-').map(Number);
         const sets = Array.from({length: ex.sets + 1}, (_, n) => {
-            const phase = n ? 'work' : 'warmup';
-            const saved = logs.map(log => log.sets.filter(s => typeOfSet(s) === phase)[n ? n-1 : 0]).find(Boolean);
-            return {
-                label: n ? n + '/' + ex.sets : 'WU',
-                kg: saved?.weight_kg ?? null,
-                reps: saved?.reps ?? (n ? Math.floor((low + high)/2) : 12),
-                saved: !!saved
-            };
+            const i = n-1, label = n ? n + '/' + ex.sets : 'WU';
+            const actual = n ? work[i] : warmup(today);
+            if (actual) return {label, kg:knownLoad(actual,entry) ? actual.weight_kg : null,
+                reps:actual.reps, saved:true, source:'saved'};
+            const match = n ? previous(i) : references.map(l=>warmup(l.sets)).find(Boolean);
+            if (!n) return {label, kg:match?.weight_kg??null, reps:match?.reps??12,
+                saved:false, source:match?'history':'suggested'};
+
+            const next = i===work.length;
+            let kg = (next ? decision?.weight : undefined) ?? decision?.loads?.[i];
+            // A live fallback takes priority over a missed jump. A deliberate
+            // reduction can carry across equal loads, a heavier trial cannot.
+            if (kg===undefined && decision?.kind==='fallback') kg = Math.min(match?.weight_kg??Infinity,decision.weight);
+            if (kg===undefined && last && knownLoad(last,entry) && decision?.weight===undefined &&
+                previous(work.length-1)?.weight_kg===match?.weight_kg && last.weight_kg<=(match?.weight_kg??Infinity)) {
+                kg = last.weight_kg;
+            }
+            const goal = decision?.repPosition===i ? decision.repTarget : undefined;
+            const reset = (kg!==undefined && kg!==match?.weight_kg) ||
+                decision?.clearReps && (next || !decision.loads) || decision?.kind==='fallback';
+            const referenceReps = match ? Math.max(low,Math.min(high,match.reps)) : Math.floor((low+high)/2);
+            const reps = reset ? low : goal ?? referenceReps;
+            const source = reset || goal!==undefined || kg!==undefined || (match && reps!==match.reps)
+                ? 'target' : match ? 'history' : 'suggested';
+            return {label,kg:kg??match?.weight_kg??null,reps,saved:false,source};
         });
-        return {id, name:ex.name, range:ex.reps, rir:ex.rir, rest:engine.rawWorkouts[day].exercises[slot].rest_sec, sets};
+        return {id,name:ex.name,range:ex.reps,rir:ex.rir,rest:engine.rawWorkouts[day].exercises[slot].rest_sec,sets,
+            addedLoad:!!entry.addedLoad,paired:!!entry.paired,kind:decision?.kind,guidance:decision?.text};
     });
     return {title:workout.title, lifts};
 }
@@ -71,7 +100,7 @@ export function encodeFit({title, lifts}) {
                 throw Error('Check the weight and reps for ' + lift.name + '.');
             }
             const name = lift.name + ' ' + label;
-            const load = kg === null ? '' : kg + ' kg x ';
+            const load = kg === null ? '' : (lift.addedLoad?'BW + ':'') + kg + ' kg' + (lift.paired?' pair':'') + ' x ';
             const cue = name + ' | ' + load + reps;
             const notes = cue + (i ? ' | ' + lift.range + ' reps, ' + lift.rir + ' RIR' : '');
             const fields = [[10,132,u16(category)], [11,132,u16(variant)], [13,132,u16(1)]];

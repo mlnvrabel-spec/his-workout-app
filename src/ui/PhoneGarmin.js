@@ -61,6 +61,11 @@ export function recoveryHint(snapshot, now = new Date()) {
     return reasons.length ? reasons.join(' · ') + '. If you feel tired, consider an easier session.' : '';
 }
 
+function relayURL(value) {
+    const url = URL.parse(value);
+    return url?.protocol === 'https:' && url.href === url.origin + '/' ? url : null;
+}
+
 export function setupPhoneGarmin(row, engine) {
     const storage = engine.StorageManager;
     let saved = storage.getLightState(PHONE_GARMIN_CACHE_KEY);
@@ -114,7 +119,7 @@ export function setupPhoneGarmin(row, engine) {
     const status = form.querySelector('[role=status]');
     // Keep the reusable secret out of the DOM, including on repeat submissions.
     function updateCodeHint() {
-        const available = accessCode && URL.parse(endpoint.value)?.origin === codeOrigin;
+        const available = accessCode && relayURL(endpoint.value)?.origin === codeOrigin;
         code.placeholder = available ? '********' : '';
         code.setAttribute('aria-description', available ? 'Code available for this session. Type to replace.' : '');
     }
@@ -131,15 +136,10 @@ export function setupPhoneGarmin(row, engine) {
         showState('CACHED');
     }
 
-    function relayURL() {
-        const url = URL.parse(endpoint.value);
-        return url?.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url : null;
-    }
-
     form.addEventListener('submit', event => {
         event.preventDefault();
         if (busy) return;
-        const url = relayURL();
+        const url = relayURL(endpoint.value);
         if (!url) {
             status.textContent = 'Enter the HTTPS address of your private Garmin relay.';
             return;
@@ -260,7 +260,7 @@ export function setupPhoneGarmin(row, engine) {
     // A pull or resume must never submit unfinished Preferences or retry denied access.
     function refreshActivities() {
         if (busy) return 'Garmin sync in progress.';
-        const url = relayURL();
+        const url = relayURL(endpoint.value);
         if (!confirmed || !accessCode || code.value || !url || url.origin !== codeOrigin || url.origin !== saved?.origin) {
             return saved ? 'Resume Garmin sync in Preferences.' : 'Set up Garmin sync in Preferences.';
         }
@@ -268,7 +268,8 @@ export function setupPhoneGarmin(row, engine) {
     }
 
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && Date.now() - lastAttempt >= 30*60000) refreshActivities();
+        if (document.visibilityState === 'visible' && Date.now() - lastAttempt >= 30*60000 &&
+            !document.querySelector('.fit-panel:not([hidden])')) refreshActivities();
     });
 
     forget.addEventListener('click', () => {
@@ -290,5 +291,40 @@ export function setupPhoneGarmin(row, engine) {
         status.textContent = 'Private connection cleared.';
         showState('CACHED');
     });
-    return refreshActivities;
+
+    // The export sheet may use the current connection but never read its secret.
+    // Uploading a workout alone must not trigger a health or activity import.
+    const watchTransfer = {
+        get origin() {
+            const url = relayURL(endpoint.value);
+            return url && url.origin === saved?.origin ? url.origin : null;
+        },
+        get connected() {
+            return confirmed && !!accessCode && this.origin === codeOrigin && !code.value;
+        },
+        async send(bytes, input, signal) {
+            const origin = this.origin;
+            const candidate = input.trim() || (this.connected ? accessCode : '');
+            if (!origin || candidate.length < 32) throw Error('Enter your full phone sync code.');
+            const response = await fetch(new URL('/watch/push-a.fit', origin), {
+                method:'POST', headers:{ Authorization:'Bearer ' + candidate, 'Content-Type':'application/octet-stream' },
+                body:bytes, credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal
+            });
+            if (response.status === 401 || response.status === 403) {
+                if (candidate === accessCode && origin === codeOrigin) {
+                    confirmed = false;
+                    accessCode = '';
+                    updateCodeHint();
+                }
+                throw Error(response.status === 401 ? 'Check your private phone sync code.' : 'This dashboard cannot use that relay.');
+            }
+            if ([404,405].includes(response.status)) throw Error('This relay needs the watch update. You can still download the FIT file.');
+            if (!response.ok) throw Error('The transfer failed. Try sending again or download the FIT file.');
+            const result = await response.json().catch(() => null);
+            if (origin !== this.origin || typeof result?.code !== 'string' || !/^\d{8}$/.test(result.code) ||
+                result.expiresIn !== 600) throw Error('No valid watch code received. Try sending again.');
+            return result.code;
+        }
+    };
+    return { refreshActivities, watchTransfer };
 }
