@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garmin export regression</title>
+<link rel="stylesheet" href="./src/ui/Elena.css">
+<link rel="stylesheet" href="./src/ui/TrainingAgenda.css">
+<body data-view="workout" data-theme="dark">
+<main id="cards" class="cards"></main>
+<script type="module">
+import { ExerciseCards } from './src/ui/ExerciseCards.js';
+import { FitExport } from './src/ui/FitExport.js';
+
+// Exercise the real footer and sheet without reading history or connecting to a relay.
+const check = (ok, message) => { if (!ok) throw Error(document.title = 'FAIL ' + message); };
+const lift = { _exerciseId:'CABLE_FLY', name:'Cable Fly', reps:'8-12', sets:3, rir:2, rest_sec:90 };
+const splits = ['Push A', 'Pull A', 'Push B', 'Pull B'].map(title => ({title, exercises:[lift]}));
+const engine = {
+    state:{day:0,activeDay:1}, protocolData:splits, rawWorkouts:splits, exerciseLibrary:{CABLE_FLY:{}},
+    isDaySealed:()=>true, getDaySummary:()=>({id:'earlier'}), getExerciseOrder:()=>[0],
+    isSkipped:()=>false, exerciseTarget:ex=>ex, getExerciseLogs:()=>[], exerciseHistory:()=>[], progression:()=>null
+};
+const cards = new ExerciseCards(document.querySelector('#cards'),engine);
+cards.renderFinishButton();
+const rect = selector => document.querySelector(selector).getBoundingClientRect();
+const primary = rect('#continue-workout-btn'), garmin = rect('#workout-actions .fit-export');
+const sheet = new FitExport(engine);
+const transfer = { origin:'https://private-workout-relay.example', connected:false };
+sheet.open(transfer);
+await Promise.all(sheet.panel.getAnimations().map(anim=>anim.finished));
+const field = rect('.fit-panel footer input'), actions = rect('.fit-actions');
+check(garmin.height === primary.height && garmin.width === primary.width && garmin.height >= 44, 'Garmin button size');
+check(field.height >= 44 && actions.top - field.bottom >= 12, 'space below phone code');
+check(sheet.panel.scrollWidth <= sheet.panel.clientWidth, 'export width');
+check(actions.bottom <= innerHeight && field.top >= 0, 'reachable transfer actions');
+document.title = 'PASS Garmin export';
+</script>
+</body>
+</html>

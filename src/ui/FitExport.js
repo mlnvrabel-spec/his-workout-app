@@ -50,7 +50,7 @@ export class FitExport {
                 <p class="history-intro">Working sets in kg × reps. Tap a lift to review warm-ups or edit this file. Your log stays unchanged.</p>
                 <div class="fit-list"></div>
                 <footer>
-                    <label hidden>Phone sync code for <span></span>
+                    <label hidden>Phone sync code <span></span>
                         <input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
                     </label>
                     <p role="status"></p>
