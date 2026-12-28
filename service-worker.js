@@ -1,5 +1,6 @@
 const CACHE_NAME = 'hypertrophy-v115';
 const ASSETS = [
+    '/src/ui/PullToRefresh.js',
     '/', '/index.html', '/public/manifest.json', '/public/brand-mark.png', '/public/brand-mark-cutout.png',
     '/src/ui/Elena.css', '/src/ui/TrainingAgenda.css', '/src/ui/Kai.js', '/src/ui/HeroHeader.js', '/src/ui/Haptics.js',
     '/src/ui/ExerciseCards.js', '/src/ui/ExerciseReorder.js', '/src/ui/SetDrafts.js', '/src/ui/AuthUI.js', '/src/ui/SettingsPanel.js', '/src/ui/Notices.js',

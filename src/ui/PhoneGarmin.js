@@ -66,6 +66,7 @@ export function setupPhoneGarmin(row, engine) {
     let saved = storage.getLightState(PHONE_GARMIN_CACHE_KEY);
     let accessCode = '';
     let codeOrigin = '';
+    let confirmed = false;
     let busy = false;
     let lastAttempt = 0;
     let recoveryAttempt = 0;
@@ -130,11 +131,16 @@ export function setupPhoneGarmin(row, engine) {
         showState('CACHED');
     }
 
-    form.addEventListener('submit', async event => {
+    function relayURL() {
+        const url = URL.parse(endpoint.value);
+        return url?.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url : null;
+    }
+
+    form.addEventListener('submit', event => {
         event.preventDefault();
         if (busy) return;
-        const url = URL.parse(endpoint.value);
-        if (!url || url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+        const url = relayURL();
+        if (!url) {
             status.textContent = 'Enter the HTTPS address of your private Garmin relay.';
             return;
         }
@@ -144,9 +150,16 @@ export function setupPhoneGarmin(row, engine) {
             return;
         }
         code.value = '';
-        if (codeOrigin !== url.origin || candidate !== accessCode) publish(null);
+        if (codeOrigin !== url.origin || candidate !== accessCode) {
+            confirmed = false;
+            publish(null);
+        }
         codeOrigin = url.origin;
         accessCode = candidate;
+        return syncActivities(url, candidate);
+    });
+
+    async function syncActivities(url, candidate) {
         forget.hidden = false;
         code.placeholder = '********';
         lastAttempt = Date.now();
@@ -164,12 +177,16 @@ export function setupPhoneGarmin(row, engine) {
                 credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(65_000)
             });
             if (response.status === 401) {
+                confirmed = false;
                 accessCode = '';
                 forget.hidden = !saved;
                 publish(null);
                 throw new Error('Check your private sync access code.');
             }
-            if (response.status === 403) throw new Error('The private relay denied access. Check its dashboard address and permissions.');
+            if (response.status === 403) {
+                confirmed = false;
+                throw new Error('The private relay denied access. Check its dashboard address and permissions.');
+            }
             const payload = await response.json().catch(() => null);
             if (!response.ok) throw new Error(syncFailure(payload?.reason) || 'Garmin sync is unavailable. Try again later.');
             const { activities, failed, reason } = payload || {};
@@ -198,11 +215,13 @@ export function setupPhoneGarmin(row, engine) {
                 pendingRuns: [...pendingRuns] };
             if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, next)) throw new Error('Could not save your activities on this phone.');
             saved = next;
+            confirmed = true;
             engine.setGarminActivities(saved.activities);
             forget.hidden = false;
-            status.textContent = failed.length ? 'Some activities could not sync. Saved activities are still available.'
+            const summary = failed.length ? 'Some activities could not sync. Saved activities are still available.'
                 : count ? `Imported ${count} new ${count === 1 ? 'activity' : 'activities'}.`
                 : activities.length ? 'No new activities.' : 'No runs or strength activities returned. Check Garmin Connect.';
+            status.textContent = summary;
             if (failed.length && syncFailure(reason)) status.textContent += ' ' + syncFailure(reason);
             if (activities.length || failed.length) {
                 const latest = kind => failed.includes(kind) ? 'unavailable'
@@ -224,20 +243,32 @@ export function setupPhoneGarmin(row, engine) {
             if (!failed.length && (!recent || recent.date !== dateKey() || Date.now() - recent.updated >= 30*60000)) {
                 void refreshRecovery(url.origin, candidate);
             }
+            return summary;
         } catch (error) {
-            status.textContent = (error instanceof TypeError || error.name === 'TimeoutError'
-                ? 'Could not reach your private Garmin relay.' : error.message) + ageLabel();
+            const message = error instanceof TypeError || error.name === 'TimeoutError'
+                ? 'Could not reach your private Garmin relay.' : error.message;
+            status.textContent = message + ageLabel();
             showState('CACHED');
+            return message;
         } finally {
             busy = false;
             updateCodeHint();
             for (const control of [endpoint, code, submit, forget]) control.disabled = false;
         }
-    });
+    }
+
+    // A pull or resume must never submit unfinished Preferences or retry denied access.
+    function refreshActivities() {
+        if (busy) return 'Garmin sync in progress.';
+        const url = relayURL();
+        if (!confirmed || !accessCode || code.value || !url || url.origin !== codeOrigin || url.origin !== saved?.origin) {
+            return saved ? 'Resume Garmin sync in Preferences.' : 'Set up Garmin sync in Preferences.';
+        }
+        return syncActivities(url, accessCode);
+    }
 
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && !busy && accessCode && !code.value &&
-            endpoint.value === saved?.origin && Date.now() - lastAttempt >= 30*60000) form.requestSubmit();
+        if (document.visibilityState === 'visible' && Date.now() - lastAttempt >= 30*60000) refreshActivities();
     });
 
     forget.addEventListener('click', () => {
@@ -248,6 +279,7 @@ export function setupPhoneGarmin(row, engine) {
         recoveryAttempt++;
         publish(null);
         saved = null;
+        confirmed = false;
         accessCode = '';
         codeOrigin = '';
         endpoint.value = '';
@@ -258,4 +290,5 @@ export function setupPhoneGarmin(row, engine) {
         status.textContent = 'Private connection cleared.';
         showState('CACHED');
     });
+    return refreshActivities;
 }

@@ -256,8 +256,40 @@ body .workout-session-nav .nav-item.active { background: transparent; box-shadow
 .agenda-form input:not([type="checkbox"]), .agenda-form select { min-height: 48px; }
 /* Shared component language for planning and execution. */
 #app { scroll-behavior: auto; }
-/* Keep a pull at the end of the exercise list inside Workout. */
-body[data-view="workout"] #app { overscroll-behavior-y: contain; }
+/* Keep the browser's page reload gesture out of the app, even on short screens. */
+html, #app { overscroll-behavior-y: none; }
+#refresh-btn {
+    display:block; min-height:44px; margin:6px 0 -6px; padding:0 12px;
+    border:0; border-radius:14px; background:var(--surface3); color:var(--text1);
+    font:600 14px var(--font); cursor:pointer;
+}
+#refresh-status:not(:empty) {
+    position:fixed; z-index:101; top:calc(74px + env(safe-area-inset-top)); inset-inline:12px;
+    display:flex; align-items:center; gap:9px; margin:auto; padding:10px 16px;
+    width:fit-content; max-width:min(360px,100% - 24px); pointer-events:none;
+    background:var(--surface2); box-shadow:inset 0 0 0 1px var(--rim),var(--shadow2);
+    border-radius:22px; color:var(--text1); font:550 14px/1.4 var(--font);
+}
+#refresh-status[data-state=result], #app-update-notice:not([hidden]) ~ #refresh-status:not(:empty) {
+    top:auto; bottom:calc(100px + env(safe-area-inset-bottom));
+}
+#session-notice:not([hidden]) ~ #refresh-status[data-state=result] {
+    top:calc(74px + env(safe-area-inset-top)); bottom:auto;
+}
+#refresh-status:is([data-state=pull],[data-state=ready])::before {
+    content:""; width:8px; height:8px; border:solid currentColor; border-width:0 2px 2px 0;
+    transform:translateY(-2px) rotate(45deg);
+}
+#refresh-status[data-state=ready]::before { transform:translateY(2px) rotate(225deg); color:var(--split-ink); }
+#refresh-status[data-state=busy]::before {
+    content:""; width:14px; height:14px; border-radius:50%;
+    border:2px solid var(--split-ink); border-right-color:transparent;
+}
+@media (prefers-reduced-motion:no-preference) {
+    #refresh-status[data-state=busy]::before { animation:refresh-spin .85s linear infinite; }
+    #refresh-status::before { transition:transform .16s ease; }
+}
+@keyframes refresh-spin { to { transform:rotate(360deg); } }
 :root {
     --ui-space-1: 4px; --ui-space-3: 12px;
     --ui-space-4: 16px;

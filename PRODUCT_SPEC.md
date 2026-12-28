@@ -139,6 +139,8 @@ Match strength by a known split and a unique occurrence, or by an explicit link.
 
 Cache the installable app as a single asset version and revalidate on install. Offer updates and activate on request.
 
+At the top of Home, Calendar or Workouts, pull down and release to check for an app update and sync Garmin activities. The header status dot also offers **Refresh**. Keep the current view open. Ignore short pulls, scrolling back to the top, sheet gestures and reordering. On phones, reuse only a confirmed in-memory connection with unchanged Preferences. Show a setup or reconnect hint when needed. A failed update check must not block activity imports, and an unavailable relay must not prevent update checks.
+
 ### Shared interaction and accessibility
 
 Use the shared compact header and card hierarchy across Workout, Calendar and overlays. Keep the split in the accessible Workout heading and name icon controls. Keep zoom enabled, strong keyboard focus, clear status announcements, and touch targets and safe-area clearance. Retain the user's Dark mode preference across reload.

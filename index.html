@@ -50,7 +50,10 @@
                 </div>
             </div>
             <p class="sr-only" id="flow-completion-announcement" aria-live="polite"></p>
-            <p id="network-description" class="network-description" hidden></p>
+            <div id="network-description" class="network-description" hidden>
+                <span id="network-detail"></span>
+                <button type="button" id="refresh-btn">Refresh</button>
+            </div>
         </header>
 
         <div id="session-notice" class="notice" hidden>
@@ -70,6 +73,7 @@
             <button type="button" id="app-update-btn" aria-label="Update app" aria-describedby="update-info">Update</button>
             <button type="button" class="notice-close" aria-label="Dismiss update for now"></button>
         </div>
+        <div id="refresh-status" role="status" aria-atomic="true"></div>
         <section id="overview" aria-label="Training overview"></section>
         <section id="training-agenda" aria-label="Training agenda"></section>
         <nav class="nav-dock workout-session-nav" id="nav-dock" aria-label="Workout sessions">
@@ -154,6 +158,7 @@
         import { Overview } from '/src/ui/Overview.js';
         import { ViewNavigation } from '/src/ui/ViewNavigation.js';
         import { bindTouchFeedback } from '/src/ui/TouchFeedback.js';
+        import { bindPullToRefresh } from '/src/ui/PullToRefresh.js';
         import { icon } from '/src/ui/Icons.js';
         import { dismissNotice, positionNotice } from '/src/ui/Notices.js';
 
@@ -193,6 +198,7 @@
         window.visualViewport?.addEventListener('scroll', requestVisualViewportSync, { passive: true });
 
         // Register Service Worker for PWA Offline Support
+        let checkUpdates = async () => 'App update check unavailable.';
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/service-worker.js').then(registration => {
@@ -209,6 +215,12 @@
                     };
                     offerUpdate();
                     registration.addEventListener('updatefound', () => registration.installing?.addEventListener('statechange', offerUpdate));
+                    checkUpdates = async () => {
+                        if (!registration.waiting && !registration.installing) await registration.update();
+                        offerUpdate();
+                        if (registration.waiting) return 'Update ready.';
+                        return registration.installing && registration.active ? 'App update found.' : 'App up to date.';
+                    };
                 }).catch(registrationError => {
                     console.log('SW registration failed: ', registrationError);
                 });
@@ -261,13 +273,29 @@
                 }
             });
 
+            let settings;
             if (garmin) {
                 import('./src/ui/AuthUI.js').then(({ AuthUI }) => {
-                    new SettingsPanel(garmin, new AuthUI(garmin), engine);
+                    settings = new SettingsPanel(garmin, new AuthUI(garmin), engine);
                 });
             } else {
-                new SettingsPanel(null, null, engine);
+                settings = new SettingsPanel(null, null, engine);
             }
+
+            const refresh = bindPullToRefresh(document.getElementById('app'), document.getElementById('refresh-status'), async () => {
+                if (!navigator.onLine) {
+                    window.dispatchEvent(new CustomEvent('network:state_change', {
+                        detail: { state: 'CACHED', personalGarmin: Boolean(settings?.refreshActivities) }
+                    }));
+                    return 'Offline. Showing saved workouts.';
+                }
+                const [app, activities] = await Promise.all([
+                    checkUpdates().catch(() => 'Could not check for app updates.'),
+                    settings?.refreshActivities?.()
+                ]);
+                return [activities, app].filter(Boolean).join(' ');
+            });
+            document.getElementById('refresh-btn').addEventListener('click', refresh);
 
             // Boot sequence
             engine.init().then(() => {

@@ -138,11 +138,15 @@ export class Kai {
         };
         networkButton?.addEventListener('click', () => {
             networkDescription.hidden = !networkDescription.hidden;
-            networkDescription.textContent = networkButton.getAttribute('aria-label');
+            document.getElementById('network-detail').textContent = networkButton.getAttribute('aria-label');
             networkButton.setAttribute('aria-expanded', String(!networkDescription.hidden));
         });
+        document.getElementById('refresh-btn')?.addEventListener('click', () => {
+            closeNetworkDescription();
+            networkButton.focus({ preventScroll: true });
+        });
         document.addEventListener('click', event => {
-            if (networkDescription && !networkDescription.hidden && !networkButton.contains(event.target) && event.target !== networkDescription) closeNetworkDescription();
+            if (networkDescription && !networkDescription.hidden && !networkButton.contains(event.target) && !networkDescription.contains(event.target)) closeNetworkDescription();
         });
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape' && networkDescription && !networkDescription.hidden) { closeNetworkDescription(); networkButton.focus(); }
@@ -210,7 +214,7 @@ export class Kai {
         window.addEventListener('network:state_change', event => {
             renderNetworkStatus(document.getElementById('network-status'), event.detail?.state, event.detail?.personalGarmin);
             const description = document.getElementById('network-description');
-            if (description && !description.hidden) description.textContent = document.getElementById('network-status').getAttribute('aria-label');
+            if (description && !description.hidden) document.getElementById('network-detail').textContent = document.getElementById('network-status').getAttribute('aria-label');
         });
         window.addEventListener('workout:finished', (e) => this.sealCompletedWorkout(e.detail?.session));
 

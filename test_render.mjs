@@ -509,6 +509,7 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.match(row.innerHTML, /Private relay URL/);
     assert.match(row.innerHTML, /Phone sync code/);
     assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
+    assert.match(await settings.refreshActivities(), /Preferences/, 'Pull cannot submit an unconfigured form');
 
     let relayRequest;
     globalThis.fetch = async (url, options) => {
@@ -560,6 +561,41 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.equal(cache.activities.find(item => item.id === '2').split, 'Push B');
     assert.match(await sync([run], ['strength']), /Strength unavailable/);
     assert.equal(settings.engine.garminActivities.length, 2);
+
+    // A pull may reuse a confirmed session, never credentials being edited.
+    let pulls = 0;
+    globalThis.fetch = async url => {
+        if (url.pathname !== '/activities') return { ok:false };
+        pulls++;
+        return { ok:true, json:async () => ({ activities:[{ ...run, id:'3' }], failed:[] }) };
+    };
+    form.elements.endpoint.value = 'https://other.example';
+    assert.match(await settings.refreshActivities(), /Preferences/);
+    form.elements.endpoint.value = 'https://relay.example/';
+    form.elements.code.value = 'unfinished';
+    assert.match(await settings.refreshActivities(), /Preferences/);
+    assert.equal(pulls, 0);
+    form.elements.code.value = '';
+    const pendingPull = settings.refreshActivities();
+    assert.match(await settings.refreshActivities(), /in progress/);
+    assert.match(await pendingPull, /Imported 1 new activity/);
+    assert.equal(pulls, 1);
+    assert.equal(cache.activities.length, 3);
+    assert.match(await settings.refreshActivities(), /No new activities/);
+    globalThis.fetch = async () => ({ status:503, ok:false, json:async () => ({reason:'garmin_unavailable'}) });
+    assert.match(await settings.refreshActivities(), /unavailable/);
+    assert.equal(cache.activities.length, 3);
+    form.elements.endpoint.value = 'https://other.example';
+    form.elements.code.value = 'different-synthetic-code-for-testing';
+    await form.submit({ preventDefault() {} });
+    assert.match(await settings.refreshActivities(), /Preferences/, 'A failed switch must stay manual');
+    form.elements.endpoint.value = 'https://relay.example';
+    assert.match(await settings.refreshActivities(), /Preferences/, 'Do not reuse another origin’s code');
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    await sync([run]);
+    globalThis.fetch = async () => ({ status:403 });
+    await settings.refreshActivities();
+    assert.match(await settings.refreshActivities(), /Preferences/, 'Do not retry denied access on pull');
 
     // Exercise the Preferences submission through real workout transactions and
     // the same activity view used by Home and Calendar.

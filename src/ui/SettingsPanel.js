@@ -22,7 +22,7 @@ export class SettingsPanel {
         this.modal = new Modal(this.els.panel, () => this.close(), 'Preferences', () => this.open());
         this.attachListeners();
         if (this.personalGarmin) this.setupPersonalActivities();
-        if (this.phoneGarmin) setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
+        if (this.phoneGarmin) this.refreshActivities = setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
     }
 
     setupPersonalActivities() {
@@ -45,7 +45,7 @@ export class SettingsPanel {
             detail: { state, personalGarmin: true }
         }));
         const syncActivities = async () => {
-            if (button.disabled) return;
+            if (button.disabled) return 'Garmin sync in progress.';
             button.disabled = true;
             showSyncState('SYNCING');
             status.textContent = 'Checking Garmin…';
@@ -73,10 +73,13 @@ export class SettingsPanel {
             } catch (error) {
                 status.textContent = [failure, error.message].filter(Boolean).join(' ');
                 showSyncState('CACHED');
+                return 'Could not load Garmin activities. Check Preferences.';
             } finally {
                 button.disabled = false;
             }
+            return failure ? 'Garmin sync failed. Check Preferences.' : status.textContent;
         };
+        this.refreshActivities = syncActivities;
         button.addEventListener('click', syncActivities);
         // Show saved activities while Garmin is syncing on startup.
         button.disabled = true;
