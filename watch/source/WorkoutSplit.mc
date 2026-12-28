@@ -12,8 +12,8 @@ class WorkoutSplit extends Application.AppBase {
     }
 
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        var view = new PushView();
-        return [view, new PushDelegate(view)];
+        var view = new WorkoutView();
+        return [view, new WorkoutDelegate(view)];
     }
 }
 
@@ -31,10 +31,19 @@ function watchCode(text as String) as String? {
     return code;
 }
 
-class PushView extends WatchUi.View {
+function workoutName(name as String?) as String? {
+    if (name != null && (name.equals("Push A KG") || name.equals("Pull A KG") ||
+            name.equals("Push B KG") || name.equals("Pull B KG"))) {
+        return name.substring(0, 6);
+    }
+    return null;
+}
+
+class WorkoutView extends WatchUi.View {
     var busy as Boolean = false;
     var checkStrength as Boolean = false;
-    var title as String = "Push A";
+    private var legacyCode as String?;
+    var title as String = "Sync workout";
     var hint as String = "Send from phone first";
 
     function initialize() {
@@ -76,14 +85,20 @@ class PushView extends WatchUi.View {
             return;
         }
         busy = true;
-        showStatus("Syncing", "Push A");
+        showStatus("Syncing", "Keep phone nearby");
+        legacyCode = code;
+        download("/watch/workout.fit", code);
+    }
+
+    function download(path as String, code as String) as Void {
         try {
-            Communications.makeWebRequest(RELAY + "/watch/push-a.fit", null, {
+            Communications.makeWebRequest(RELAY + path, null, {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
                 :headers => { "Authorization" => "Bearer " + code },
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_FIT
             }, method(:received));
         } catch (error) {
+            legacyCode = null;
             busy = false;
             showStatus("Offline", "Open Garmin Connect");
         }
@@ -91,6 +106,13 @@ class PushView extends WatchUi.View {
 
     function received(status as Number, data as Dictionary or String or PersistedContent.Iterator or Null) as Void {
         if (!busy) { return; }
+        // A watch updated before its relay can still fetch the original Push A.
+        var fallback = legacyCode;
+        legacyCode = null;
+        if ((status == 404 || status == 405) && fallback != null) {
+            download("/watch/push-a.fit", fallback);
+            return;
+        }
         busy = false;
         if (status == 200) {
             // Check Strength before attempting another import, even if an
@@ -98,9 +120,12 @@ class PushView extends WatchUi.View {
             checkStrength = true;
             if (data instanceof PersistedContent.Iterator) {
                 var item = data.next();
-                if (item instanceof PersistedContent.Workout && item.getName().equals("Push A KG")) {
-                    showStatus("Push A saved", "Open Strength");
-                    return;
+                if (item instanceof PersistedContent.Workout) {
+                    var name = workoutName(item.getName());
+                    if (name != null) {
+                        showStatus(name + " saved", "Open Strength");
+                        return;
+                    }
                 }
             }
             showStatus("Check Strength", "Import unconfirmed");
@@ -116,10 +141,10 @@ class PushView extends WatchUi.View {
     }
 }
 
-class PushDelegate extends WatchUi.BehaviorDelegate {
-    private var view as PushView;
+class WorkoutDelegate extends WatchUi.BehaviorDelegate {
+    private var view as WorkoutView;
 
-    function initialize(v as PushView) {
+    function initialize(v as WorkoutView) {
         BehaviorDelegate.initialize();
         view = v;
     }
@@ -139,9 +164,9 @@ class PushDelegate extends WatchUi.BehaviorDelegate {
 }
 
 class CodeDelegate extends WatchUi.TextPickerDelegate {
-    private var view as PushView;
+    private var view as WorkoutView;
 
-    function initialize(v as PushView) {
+    function initialize(v as WorkoutView) {
         TextPickerDelegate.initialize();
         view = v;
     }

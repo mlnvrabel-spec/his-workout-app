@@ -107,13 +107,15 @@ code. The dashboard keeps imported activities and the relay address on the
 phone. The code stays in memory while the page is open. Use **Forget
 connection** to clear the saved connection and activity cache on that phone.
 
-### FIT export and the Push A pilot
+### Garmin workout transfer and offline FIT export
 
 See [install and test on the fēnix 8](watch/README.md). Local FIT generation needs no relay. Wireless transfer needs the updated dashboard and a separate release of the phone relay. The watch build must use that relay's HTTPS origin.
 
-The phone posts one Push A FIT to `/watch/push-a.fit` with its existing origin and access checks. The watch uses GET on the same path with an eight-digit temporary bearer code. A valid retry returns identical bytes. A new accepted upload replaces the pending file. The read code expires after ten minutes or five incorrect guesses. Responses are private and uncached. Keep the pilot on **one process and one instance**. A restart loses the pending transfer, so send again. No Garmin API call is required for delivery.
+The phone posts one of the four split FIT files to `/watch/workout.fit` with its existing origin and access checks. The watch uses GET on the same path with an eight-digit temporary bearer code. A valid retry returns identical bytes. A new accepted upload replaces the pending file. The read code expires after ten minutes or five incorrect guesses. Responses are private and uncached. Keep the relay on **one process and one instance**. A restart loses the pending transfer, so send again. No Garmin API call is required for delivery.
 
-Run `node test_garmin_fit.mjs`, `node test_render.mjs`, `python backend/test_watch_fit.py` and `python backend/test_phone_import.py` for focused checks. The relay test uses the real JS writer and synthetic sessions.
+Update the relay before the dashboard. The legacy `/watch/push-a.fit` route serves only Push A to older clients. An updated watch can use it when the new route is missing. Both routes share the same pending transfer and attempt limit.
+
+Open `test_garmin_transfer.html` on a local server for the button size, field spacing and split controls. Run `node test_garmin_fit.mjs`, `node test_render.mjs`, `python backend/test_watch_fit.py` and `python backend/test_phone_import.py` for focused checks. The relay test uses the real JS writer and synthetic sessions.
 
 For a Windows rebuild use Garmin's Connect IQ SDK with the `fenix847mm` device, Java, and a private developer key outside the repo. Start the SDK simulator before running the tests. These commands use PowerShell from the project root.
 

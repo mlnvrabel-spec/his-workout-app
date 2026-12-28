@@ -306,7 +306,7 @@ export function setupPhoneGarmin(row, engine) {
             const origin = this.origin;
             const candidate = input.trim() || (this.connected ? accessCode : '');
             if (!origin || candidate.length < 32) throw Error('Enter your full phone sync code.');
-            const response = await fetch(new URL('/watch/push-a.fit', origin), {
+            const response = await fetch(new URL('/watch/workout.fit', origin), {
                 method:'POST', headers:{ Authorization:'Bearer ' + candidate, 'Content-Type':'application/octet-stream' },
                 body:bytes, credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal
             });

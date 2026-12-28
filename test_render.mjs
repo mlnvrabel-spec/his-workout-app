@@ -567,7 +567,7 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.equal(transfer.origin, 'https://relay.example');
     const workout = Uint8Array.of(1,2,3);
     globalThis.fetch = async (url, options) => {
-        assert.equal(url.href, 'https://relay.example/watch/push-a.fit');
+        assert.equal(url.href, 'https://relay.example/watch/workout.fit');
         assert.equal(options.method, 'POST');
         assert.equal(options.headers.Authorization, 'Bearer synthetic-valid-code-for-testing-only');
         assert.equal(options.headers['Content-Type'], 'application/octet-stream');
@@ -657,7 +657,7 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
         assert.equal(transfer.connected, false);
         assert.match(await settings.refreshActivities(), /Preferences/);
         globalThis.fetch = async (url, options) => {
-            assert.equal(url.pathname, '/watch/push-a.fit');
+            assert.equal(url.pathname, '/watch/workout.fit');
             assert.equal(options.headers.Authorization, 'Bearer synthetic-export-only-code-for-testing');
             return {ok:true, json:async () => ({code:'00012345',expiresIn:600})};
         };

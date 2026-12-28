@@ -85,24 +85,23 @@ export class FitExport {
         const status = form.querySelector('[role=status]');
         const [download, send] = form.querySelectorAll('footer button');
         const login = form.querySelector('footer label'), code = login.querySelector('input');
-        const wireless = plan.title === 'Push A' && transfer;
-        const origin = wireless && transfer.origin;
+        const origin = transfer?.origin;
         let file;
         const bytes = () => file ??= encodeFit(plan);
         const reset = () => {
             clearTimeout(this.expiry);
-            file = null;
             send.hidden = !origin;
             send.disabled = download.disabled = false;
             send.textContent = 'Send to Garmin';
             login.hidden = !origin || transfer.connected;
             login.querySelector('span').textContent = origin ? new URL(origin).host : '';
-            status.textContent = wireless && !origin ? 'To send Push A wirelessly, connect your private relay in Preferences → Garmin Sync.' : '';
+            status.textContent = transfer && !origin ? 'To send to your watch, connect your private relay in Preferences → Garmin Sync.' : '';
         };
         reset();
         list.inert = false;
         list.replaceChildren(...plan.lifts.map(liftRows));
-        list.oninput = reset;
+        // A fresh code can retry the identical FIT. Only edits change the file.
+        list.oninput = () => { file = null; reset(); };
         form.onsubmit = event => {
             event.preventDefault();
             try {
@@ -129,14 +128,14 @@ export class FitExport {
             const request = this.request = new AbortController();
             const timeout = setTimeout(() => request.abort('timeout'), 30000);
             send.disabled = list.inert = true;
-            status.textContent = 'Sending Push A to your private relay…';
+            status.textContent = 'Sending ' + plan.title + ' to your private relay…';
             login.hidden = true;
             try {
                 const input = code.value;
                 code.value = '';
                 const pin = await transfer.send(bytes(), input, request.signal);
                 if (request.signal.aborted) throw request.signal.reason;
-                status.innerHTML = '<strong></strong>On your watch, open Workout Split → Sync. This code lasts up to 10 minutes.';
+                status.innerHTML = '<strong></strong>Enter this code in Workout Split on your watch within 10 minutes.';
                 status.querySelector('strong').textContent = pin.slice(0,4) + ' ' + pin.slice(4);
                 send.hidden = true;
                 this.expiry = setTimeout(() => {

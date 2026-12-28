@@ -33,6 +33,16 @@ check(garmin.height === primary.height && garmin.width === primary.width && garm
 check(field.height >= 44 && actions.top - field.bottom >= 12, 'space below phone code');
 check(sheet.panel.scrollWidth <= sheet.panel.clientWidth, 'export width');
 check(actions.bottom <= innerHeight && field.top >= 0, 'reachable transfer actions');
+for (const [day, split] of splits.entries()) {
+    engine.state.day = day;
+    sheet.open(transfer);
+    const send = sheet.panel.querySelector('.fit-actions button[type=button]');
+    check(send.getBoundingClientRect().height >= 44, split.title + ' send action');
+    check(sheet.panel.querySelector('h2').textContent.startsWith(split.title), 'selected split');
+}
+sheet.open({origin:null});
+check(sheet.panel.querySelector('.fit-actions button[type=button]').hidden, 'no unsaved relay');
+check(rect('.fit-actions button[type=submit]').height >= 44, 'download stays available');
 document.title = 'PASS Garmin export';
 </script>
 </body>
