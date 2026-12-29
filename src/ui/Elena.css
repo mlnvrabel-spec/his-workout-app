@@ -578,16 +578,6 @@
             transform: translateY(0)
         }
 
-        .detail-section {
-            padding: 16px 0;
-            border-top: 1px solid var(--border)
-        }
-
-        .detail-section:first-child {
-            border-top: none;
-            padding-top: 8px
-        }
-
         .detail-label {
             font-size: 10px;
             font-weight: 800;
@@ -597,72 +587,39 @@
             display: block
         }
 
-        .detail-label.tech {
-            color: var(--accent)
-        }
-
-        .detail-label.warn {
-            color: var(--amber)
-        }
-
-        .detail-label.viz {
-            color: var(--text3)
-        }
-
-        .detail-label.pro {
-            color: var(--green)
-        }
-
-        .detail-label.log {
-            color: var(--text1)
-        }
-
-        .detail-list {
-            list-style: none;
-            display: flex;
-            flex-direction: column;
-            gap: 10px
-        }
-
-        .detail-list li {
-            display: flex;
-            align-items: flex-start;
+        .lift-guide {
+            display: grid;
             gap: 12px;
-            font-size: 14px;
-            line-height: 1.5;
-            color: var(--text2)
+            padding: 8px 0 16px;
+            font: 400 15px/1.4 var(--font);
+            color: var(--text1);
+            overflow-wrap: anywhere;
         }
 
-        .step-n {
-            width: 22px;
-            height: 22px;
-            border-radius: 7px;
-            background: var(--accent-dim);
-            border: 1px solid var(--border);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 11px;
-            font-weight: 800;
-            color: var(--accent);
-            flex-shrink: 0;
-            margin-top: 1px
+        .lift-guide dt {
+            font: 600 13px/1.5 var(--font);
+            color: var(--text2);
         }
 
-        .mistake-x {
-            color: var(--red);
-            font-weight: 800;
-            font-size: 12px;
-            flex-shrink: 0;
-            margin-top: 2px;
-            width: 22px;
-            text-align: center
+        .lift-guide > div:first-child {
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
         }
 
-        .detail-text {
-            font-size: 14px;
-            line-height: 1.6;
-            color: var(--text2)
+        .lift-guide > div:first-child dt {
+            color: var(--split-ink);
+            margin-bottom: 4px;
+        }
+
+        .lift-guide > div:first-child dd {
+            font: 550 18px/1.35 var(--font);
+            letter-spacing: -.015em;
+        }
+
+        .lift-guide > div + div {
+            display: grid;
+            grid-template-columns: 64px 1fr;
+            gap: 8px;
         }
 
         .workout-actions {
@@ -1241,23 +1198,9 @@
             padding: 0 18px 22px;
         }
 
-        .detail-section {
-            border-top-color: var(--border);
-            padding: 18px 0;
-        }
-
-        .detail-section:first-child {
-            padding-top: 6px;
-        }
-
         .detail-label {
             font-size: 9px;
             letter-spacing: 1.6px;
-        }
-
-        .detail-list li,
-        .detail-text {
-            color: var(--text2);
         }
 
         .finish-btn {
@@ -1592,7 +1535,6 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .edit-set-btn { min-width: 48px; min-height: 48px; border: 0; border-radius: 12px; background: var(--surface2); color: var(--text1); font: inherit; cursor: pointer; }
 .technique-disclosure { margin-top: 22px; border-top: 1px solid var(--border); }
 .technique-disclosure > summary { min-height: 48px; padding: 16px 0; color: var(--text2); cursor: pointer; font-size: 13px; }
-.technique-content .detail-section:first-child { margin-top: 0; }
 .technique-disclosure .coach-cue { margin-bottom: 0; }
 .workout-state-label { margin: 12px 0; color: var(--text2); font-size: 13px; text-align: center; line-height: 1.5; }
 .finish-btn { height: auto; min-height: 64px; flex-direction: column; padding-block: 14px; gap: 5px; white-space: normal; }

@@ -66,9 +66,12 @@ export function resolveExercise(slot, exerciseLibrary) {
         };
     }
 
+    return { ...prescription, ...exerciseGuide(entry) };
+}
+
+export function exerciseGuide(entry) {
     const [visualization, vizText] = entry.visualization.split(':');
     return {
-        ...prescription,
         technique: entry.technique,
         mistakes: entry.mistakes,
         visualization,

@@ -5,6 +5,7 @@ mock.timers.enable({apis:['Date'], now:new Date(2026, 11, 15, 12).getTime()});
 import { environment, engine } from './test_helpers.mjs';
 import { HeroHeader } from './src/ui/HeroHeader.js';
 import { ExerciseCards } from './src/ui/ExerciseCards.js';
+import { resolveExercise } from './src/core/ProtocolData.js';
 
 environment();
 const workout = await engine();
@@ -18,6 +19,37 @@ await workout.toggleComplete('ex-0-0', 0);
 globalThis.document = { createElement: () => ({ dataset: {}, innerHTML: '', querySelector: () => null }),
     getElementById: () => null };
 const cards = new ExerciseCards(null, workout);
+// Every swap needs its own cue, even in a completed session carrying old copy.
+const seen = new Set();
+for (const [day, plan] of workout.rawWorkouts.entries()) {
+    for (const [index, slot] of plan.exercises.entries()) {
+        for (const id of [slot.id, ...workout.getSwapOptions(slot.id).map(option => option.id)]) {
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const lift = resolveExercise({ ...slot, id }, workout.exerciseLibrary);
+            assert.ok(lift.visualization && lift.vizText && lift.technique.length && lift.mistakes.length && lift.proTip, id);
+            assert.ok(lift.vizText.split(/\s+/).length <= 12, `Keep the first cue short for ${id}`);
+            for (const finished of [false, true]) {
+                workout.isDaySealed = () => finished;
+                const saved = finished ? { ...lift, visualization:'Old', vizText:'Old cue', technique:['Old setup'],
+                    mistakes:['Old mistake'], proTip:'Old advice', sets:7 } : lift;
+                const before = structuredClone(saved);
+                const card = cards.createCard(day, workout.protocolData[day], saved, index, `ex-${day}-${index}`, finished, false);
+                const guide = card.innerHTML.match(/<section [^>]*data-set-panel="guide"[^>]*hidden>([\s\S]*?)<\/section>/)?.[1];
+                assert.ok(guide, `Optional technique guide for ${id}`);
+                let position = -1;
+                for (const tip of ['Visualize', lift.visualization, lift.vizText, 'Do', ...lift.technique,
+                    'Avoid', ...lift.mistakes, 'Quick fix', lift.proTip, 'data-ask-lift', 'name="setup"']) {
+                    position = guide.indexOf(tip, position + 1);
+                    assert.ok(position >= 0, `Missing or out of order on ${id}: ${tip}`);
+                }
+                if (finished) assert.match(card.innerHTML, /class="sheet-plan">7&times;/);
+                assert.deepEqual(saved, before);
+            }
+        }
+    }
+}
+assert.deepEqual(seen, new Set(Object.keys(workout.exerciseLibrary)));
 for (let day = 0; day < workout.protocolData.length; day++) {
     await workout.setDay(day);
     workout.isDaySealed = () => false;

@@ -1,4 +1,5 @@
 import { loadStep } from '../core/Progression.js';
+import { exerciseGuide } from '../core/ProtocolData.js';
 import { bindSheetDismiss } from './Modal.js';
 import { moveDestination } from './ExerciseReorder.js';
 import { icon } from './Icons.js';
@@ -35,6 +36,17 @@ export function nextLiftText(engine, slot) {
 function stepSetting(engine, id) {
     const value = engine.storage?.getLightState?.('hv3_step_' + id);
     return Number.isInteger(value * 4) && value >= 0.25 && value <= 100 ? value : null;
+}
+
+function techniqueMarkup(entry) {
+    if (!entry?.visualization) return '';
+    const guide = exerciseGuide(entry);
+    return `<dl class="lift-guide">
+        <div><dt>Visualize · ${escapeHTML(guide.visualization)}</dt><dd>${escapeHTML(guide.vizText)}</dd></div>
+        <div><dt>Do</dt><dd>${escapeHTML(guide.technique.join(' '))}</dd></div>
+        <div><dt>Avoid</dt><dd>${escapeHTML(guide.mistakes.join(' '))}</dd></div>
+        <div><dt>Quick fix</dt><dd>${escapeHTML(guide.proTip)}</dd></div>
+    </dl>`;
 }
 
 function adjustButton(field, amount, unit) {
@@ -142,14 +154,14 @@ export class ExerciseCards {
         const noteKey = 'hv3_setup_' + exercise._exerciseId;
         const note = this.engine?.storage?.getLightState?.(noteKey);
         const setup = typeof note === 'string' ? note.slice(0,100) : '';
-        const paired = this.engine?.exerciseLibrary?.[exercise._exerciseId]?.paired;
+        // Read today's cues for the actual lift, even when the saved plan has older wording.
+        const entry = this.engine?.exerciseLibrary?.[exercise._exerciseId];
+        const paired = entry?.paired;
         const originalExerciseId = this.engine?.rawWorkouts?.[day]?.exercises?.[index]?.id;
         const isCustom = originalExerciseId && exercise._exerciseId !== originalExerciseId;
         const setPrescription = typeof exercise.sets === 'string'
             ? exercise.sets
             : `${exercise.sets}&times;${exercise.reps || ''}`;
-        const technique = exercise.technique?.map((tip, tipIndex) => `<li><div class="step-n">${tipIndex + 1}</div><div class="detail-text">${tip}</div></li>`).join('') || '';
-        const mistakes = exercise.mistakes?.map(mistake => `<li><div class="mistake-x">&times;</div><div class="detail-text">${mistake}</div></li>`).join('') || '';
         const alternatives = finished ? [] : this.engine?.getSwapOptions?.(exercise._exerciseId) || [];
         const swapIndicator = alternatives.length
             ? `<span class="swap-indicator" aria-label="Alternatives available">${icon('swap')}</span>`
@@ -200,9 +212,7 @@ export class ExerciseCards {
                     ${finished || skipped ? `<p class="sheet-plan">${setPrescription} · ${exercise.rir} RIR · ${exercise.rest} rest</p>` : ''}
                     <section class="technique-disclosure" data-set-panel="guide" id="guide-${id}" aria-label="Technique and setup" hidden>
                     <div class="technique-content">
-                    ${exercise.technique ? `<div class="detail-section"><span class="detail-label tech">Technique</span><ul class="detail-list">${technique}</ul></div>` : ''}
-                    ${exercise.mistakes ? `<div class="detail-section"><span class="detail-label warn">Common Mistakes</span><ul class="detail-list">${mistakes}</ul></div>` : ''}
-                    ${exercise.visualization ? `<div class="detail-section"><span class="detail-label viz">${exercise.visualization}</span><p class="detail-text" style="color:var(--text1)">${exercise.vizText || ''}</p></div>` : ''}
+                    ${techniqueMarkup(entry)}
                     <button class="lift-action" type="button" data-ask-lift>Ask about this exercise</button>
                     <form class="setup-form">
                         <label>Setup note<input name="setup" autocomplete="off" maxlength="100" placeholder="Seat 4 · neutral grip" value="${escapeHTML(setup)}"></label>

@@ -620,3 +620,8 @@ The [two-way design reference](WORKOUT_APP_COMPARISON.md) documents the product 
 - PASS · Saved offline and verified after reload. Edited reps with zero RIR preserved. Checked 1.25 kg per-hand increments, bodyweight at zero added kg, final working set, explicit advancement, and saving or canceling an extra set. A canceled draft stayed discarded after reload. An unaccepted recovery offer survived opening and canceling an empty extra entry. The production build reloaded offline through its service worker.
 - PASS · Checked sheet and navigation transitions, an interrupted pull, rapid reopening, Escape and reduced motion. Browsers without discrete top-layer transitions dismiss immediately.
 - NOT RUN · Physical keyboards on phones, screen readers, watch integration, backend services or deployment.
+
+## 29 December 2026 — Exercise technique
+
+- The rendering regression failed on the old guide order. It covers the current library and completed sessions that carry older wording. Only the four coaching fields changed in the protocol.
+- On the local production build in Chrome, all 28 guides including swaps fit through Quick fix at 320 × 568. Checked light mode at 390 px and desktop, keyboard return, a typed set and an offline reload. Switching back to the original lift restored its own pinned note and set. Synthetic records and simulated screens only.

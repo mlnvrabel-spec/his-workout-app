@@ -23,7 +23,10 @@ const lift = {_exerciseId:'press', name:'Sample press', sets:3, reps:'6-10', rir
 const day = {id:'a', title:'Example', exercises:[lift]};
 let reads = 0;
 const engine = {
-    protocolData:[day], state:{day:0,done:{}}, storage:{getLightState(){}}, exerciseLibrary:{press:{paired:true}},
+    protocolData:[day], state:{day:0,done:{}}, storage:{getLightState(){}},
+    exerciseLibrary:{press:{paired:true, visualization:'Chest: Press your upper back into the bench.',
+        technique:['Plant both feet.', 'Keep wrists over elbows.'], mistakes:['Lifting your shoulders.'],
+        proTip:'Finish with the weights apart if your shoulders lift.'}},
     currentSession:{day_id:'a',session_id:'sample:0'}, cycleId:'sample',
     getExerciseOrder:()=>[0], isSkipped:()=>false, isDaySealed:()=>false, resumeSlot:()=>0, exerciseTarget:ex=>ex,
     getExerciseLogs:()=>sets, getPreviousLog:()=>previous, getScheduleView(){reads++;return {};},
@@ -75,6 +78,14 @@ check(visiblePanels() === 'sets', 'History replaces the type selector');
 form.querySelector('[data-use-match]').click();
 check(!visiblePanels(), 'Reuse should return to the draft');
 check(weight.value === '40' && reps.value === '8' && !sets.length, 'Reuse must only change the draft');
+const guideButton = sheet.querySelector('[data-set-toggle="guide"]');
+guideButton.click();
+const guide = sheet.querySelector('.lift-guide');
+check(visiblePanels() === 'guide' && hit(guide.querySelector('dd')), 'Open with the visualization in view');
+check(sheet.scrollWidth <= sheet.clientWidth && hit(guide.lastElementChild.querySelector('dd')), 'Quick fix needs scrolling');
+sheet.querySelector('[data-close-guide]').click();
+check(!visiblePanels() && document.activeElement === guideButton, 'Return focus from the guide');
+check(weight.value === '40' && reps.value === '8' && !sets.length, 'Technique help changed the draft');
 reps.value = '2.5';
 save.click();
 check(!sets.length && document.activeElement === reps && document.getElementById(reps.getAttribute('aria-describedby'))?.textContent, 'Missing field error');

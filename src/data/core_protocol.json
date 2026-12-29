@@ -227,144 +227,126 @@
       "paired": true,
       "name": "Low Incline DB Press",
       "technique": [
-        "Set the bench to 15-30 degrees and lightly retract the shoulder blades.",
-        "Lower the dumbbells under control to a comfortable deep stretch.",
-        "Press up and slightly inward without turning the movement into a shoulder press."
+        "Set a 15–30° incline and plant your feet.",
+        "Lower with wrists over elbows, then press up and slightly in."
       ],
       "mistakes": [
-        "Flaring elbows fully to the sides.",
-        "Bouncing or shortening the bottom range."
+        "Flaring your elbows or reaching to tap the bells together."
       ],
-      "visualization": "Bicep to Pec: Drive the inner biceps toward the upper chest.",
-      "proTip": "This is the first lift because chest is the priority; preserve the highest-quality sets here.",
+      "visualization": "Upper chest: Press your upper back into the bench as the bells rise.",
+      "proTip": "If your shoulders lift, finish with the bells a little farther apart.",
       "garmin": { "cat": "CHEST_PRESS", "enum": "DUMBBELL_INCLINE_BENCH_PRESS" },
       "sequencing": {"primary": "chest", "muscles": ["chest", "front_delts", "triceps"], "kind": "compound"}
     },
     "INC_MACH_PR": {
       "name": "Incline Machine Press",
       "technique": [
-        "Set the seat so handles line up with the upper chest.",
-        "Keep the ribcage and upper back fixed into the pad.",
-        "Use a controlled stretch and press without rolling the shoulders forward."
+        "Line the handles up with your upper chest.",
+        "Lower to a comfortable stretch and press along the machine’s path."
       ],
       "mistakes": [
-        "Setting the handles too high and turning it into a shoulder press.",
-        "Losing the stretched position."
+        "Rolling your shoulders forward to finish."
       ],
-      "visualization": "Hug the Ceiling: Press up and slightly inward as if hugging something overhead.",
-      "proTip": "A stable alternative when dumbbells are unavailable or their setup limits effort.",
+      "visualization": "Upper chest: Keep both shoulder blades resting on the back pad as you press.",
+      "proTip": "If the handles start near your neck, raise the seat one notch.",
       "garmin": { "cat": "CHEST_PRESS", "enum": "MACHINE_INCLINE_CHEST_PRESS" },
       "sequencing": {"primary": "chest", "muscles": ["chest", "front_delts", "triceps"], "kind": "compound"}
     },
     "REVERSE_HACK_SQUAT": {
       "name": "Reverse Hack Squat",
       "technique": [
-        "Brace against the pad and use a stance that lets the knees travel comfortably forward.",
-        "Descend under control into the deepest pain-free knee flexion.",
-        "Drive through the whole foot without snapping the knees into lockout."
+        "Use a machine designed for facing the pad. Set the stops.",
+        "Brace against the pad and push through your whole foot."
       ],
       "mistakes": [
-        "Cutting depth or allowing the pelvis to tuck painfully.",
-        "Turning each rep into a hip-dominant good morning."
+        "Sending your hips back and folding forward."
       ],
-      "visualization": "Elevator Descent: Let the hips travel down while the knees travel forward.",
-      "proTip": "Keep this as the primary squat pattern while it is pain-free and progressing; pendulum is an option, not an upgrade.",
+      "visualization": "Quads: Let your knees move forward as your hips ride down.",
+      "proTip": "If your hips rise first, lighten the load until hips and shoulders rise together.",
       "garmin": { "cat": "SQUAT", "enum": "HACK_SQUAT" },
       "sequencing": {"primary": "quads", "muscles": ["quads", "glutes"], "kind": "compound"}
     },
     "PENDULUM_SQUAT": {
       "name": "Pendulum Squat",
       "technique": [
-        "Use a stable shoulder-width stance with the feet low enough to allow knee travel.",
-        "Descend under control into deep, pain-free knee flexion.",
-        "Drive through the mid-foot while keeping the pelvis stable."
+        "Set the stops and settle into the pads.",
+        "Follow the arc down, then push the platform away."
       ],
       "mistakes": [
-        "Cutting depth to add load.",
-        "Locking the knees hard at the top."
+        "Bouncing out of the bottom or lifting your heels."
       ],
-      "visualization": "Piston Cue: Let the femurs compress a spring at the bottom.",
-      "proTip": "Use this only if it is at least as comfortable and progressive as your reverse hack.",
+      "visualization": "Quads: Ride the machine’s arc with both heels heavy.",
+      "proTip": "If your heels lift, try a slightly higher foot position with a light load.",
       "garmin": { "cat": "SQUAT", "enum": "SQUAT" },
       "sequencing": {"primary": "quads", "muscles": ["quads", "glutes"], "kind": "compound"}
     },
     "HACK_SQUAT": {
       "name": "Hack Squat",
       "technique": [
-        "Keep the back fully supported and use a quad-biased foot position.",
-        "Lower under control without the hips curling off the pad.",
-        "Press through the whole foot to a soft lockout."
+        "Set the stops and keep both feet flat.",
+        "Let your knees travel forward as the sled descends."
       ],
       "mistakes": [
-        "Placing the feet so high that the movement becomes predominantly hip-dominant.",
-        "Bouncing from the bottom."
+        "Bouncing or letting your hips peel off the pad."
       ],
-      "visualization": "Elevator Shaft: Let the torso move straight down and up.",
-      "proTip": "A valid substitute, not inherently better or worse than reverse hack or pendulum.",
+      "visualization": "Quads: Slide down the rails with your hips heavy on the pad.",
+      "proTip": "Reverse just before your hips lift. Try more depth with a lighter load.",
       "garmin": { "cat": "SQUAT", "enum": "HACK_SQUAT" },
       "sequencing": {"primary": "quads", "muscles": ["quads", "glutes"], "kind": "compound"}
     },
     "LEG_PRESS": {
       "name": "Leg Press",
       "technique": [
-        "Use a low-to-mid, shoulder-width foot position for a quad bias.",
-        "Lower until just before the pelvis tucks or the low back rounds.",
-        "Press through the mid-foot without hard knee lockout."
+        "Set the stops and support your whole foot.",
+        "Let your knees follow your toes, then press evenly."
       ],
       "mistakes": [
-        "Letting the pelvis roll up from the pad.",
-        "Using a short range to chase load."
+        "Rolling your pelvis up or snapping your knees straight."
       ],
-      "visualization": "Push the Earth: Drive the sled away while staying pinned to the pad.",
-      "proTip": "A useful quad-pattern alternative if the squat machines are busy or uncomfortable.",
+      "visualization": "Quads · glutes: Keep your back pockets pressed into the seat.",
+      "proTip": "If your tailbone lifts, reverse a little earlier on the next rep.",
       "garmin": { "cat": "LEG_PRESS", "enum": "LEG_PRESS" },
       "sequencing": {"primary": "quads", "muscles": ["quads", "glutes"], "kind": "compound"}
     },
     "CABLE_FLY": {
       "name": "Cable Fly",
       "technique": [
-        "Set the pulleys near chest height and keep a soft, fixed elbow bend.",
-        "Allow the upper arms to travel into a controlled chest stretch.",
-        "Bring the arms together by squeezing the upper arms toward the midline."
+        "Set the pulleys near chest height. Stagger your feet.",
+        "Keep a soft elbow bend as your upper arms sweep together."
       ],
       "mistakes": [
-        "Bending and extending the elbows like a press.",
-        "Letting the shoulders roll forward at the stretch."
+        "Straightening your elbows to make the handles meet."
       ],
-      "visualization": "Barrel Hug: Wrap the arms around a large tree.",
-      "proTip": "It follows the non-competing squat slot so the chest is locally rested after the first press.",
+      "visualization": "Chest: Hug a big tree with the insides of your upper arms.",
+      "proTip": "If the fly turns into a press, lighten the stack and keep the same bend.",
       "garmin": { "cat": "CHEST_PRESS", "enum": "CABLE_CROSSOVER" },
       "sequencing": {"primary": "chest", "muscles": ["chest"], "kind": "isolation"}
     },
     "MACH_LATERAL": {
       "name": "Machine Lateral Raise",
       "technique": [
-        "Keep the torso fixed and lead the movement with the elbows.",
-        "Raise into the most controlled pain-free range.",
-        "Lower without shrugging or using momentum."
+        "Align your shoulders with the pivots.",
+        "Keep your torso supported as the pads rise and fall."
       ],
       "mistakes": [
-        "Shrugging the shoulders toward the ears.",
-        "Jerking the first half of the rep."
+        "Rocking back or hauling on the grips."
       ],
-      "visualization": "Puppet Strings: Imagine the elbows are being pulled out to the walls.",
-      "proTip": "Direct lateral-delt work matters more for shoulder width than adding more front-delt pressing.",
+      "visualization": "Side delts: Push both arm pads toward opposite walls.",
+      "proTip": "If you need a swing, lighten the load and start by spreading the pads.",
       "garmin": { "cat": "LATERAL_RAISE", "enum": "LATERAL_RAISE" },
       "sequencing": {"primary": "side_delts", "muscles": ["side_delts"], "kind": "isolation"}
     },
     "CABLE_LATERAL": {
       "name": "Cable Lateral Raise",
       "technique": [
-        "Stand side-on to a low pulley with a slight elbow bend.",
-        "Lead with the elbow and raise without torso sway.",
-        "Control the loaded bottom stretch."
+        "Stand side-on to a low pulley. Take up the slack.",
+        "Keep a soft elbow bend and let your shoulder blade move."
       ],
       "mistakes": [
-        "Using body English.",
-        "Shrugging or raising far past the controlled range."
+        "Starting with a shrug or leaning to lift the cable."
       ],
-      "visualization": "Reach for the Walls: Sweep the elbows outward, not upward.",
-      "proTip": "Use the same pulley height and distance from the stack so each session is comparable.",
+      "visualization": "Side delts: Draw a wide arc toward the side wall with your elbow.",
+      "proTip": "If you shrug first, go lighter and create space under your arm.",
       "garmin": { "cat": "LATERAL_RAISE", "enum": "CABLE_LATERAL_RAISE" },
       "sequencing": {"primary": "side_delts", "muscles": ["side_delts"], "kind": "isolation"}
     },
@@ -372,64 +354,56 @@
       "paired": true,
       "name": "Dumbbell Lateral Raise",
       "technique": [
-        "Use a soft elbow bend and a slight torso lean if comfortable.",
-        "Lead with the elbows and control the lowering phase.",
-        "Keep the traps quiet."
+        "Keep a soft elbow bend and straight wrists.",
+        "Raise out to the sides, slightly forward if comfortable."
       ],
       "mistakes": [
-        "Swinging the dumbbells.",
-        "Turning the top of each rep into a shrug."
+        "Swinging off your thighs or turning it into a front raise."
       ],
-      "visualization": "Scarecrow Arms: The elbows move wide while the hands stay quiet.",
-      "proTip": "Use this when cables and the lateral-raise machine are unavailable.",
+      "visualization": "Side delts: Make your wingspan wider as the bells rise.",
+      "proTip": "If the bells drift forward, aim your elbows wider and lower slowly.",
       "garmin": { "cat": "LATERAL_RAISE", "enum": "DUMBBELL_LATERAL_RAISE" },
       "sequencing": {"primary": "side_delts", "muscles": ["side_delts"], "kind": "isolation"}
     },
     "LEG_EXTENSION": {
       "name": "Leg Extension",
       "technique": [
-        "Align the knee with the machine pivot and lock the hips into the seat.",
-        "Extend smoothly and squeeze the quads at the top.",
-        "Lower into a full comfortable bend without kicking."
+        "Match your knees to the pivot. Set the roller above your ankles.",
+        "Straighten smoothly and lower to the same bend."
       ],
       "mistakes": [
-        "Using momentum or lifting the hips from the seat.",
-        "Shortening the loaded bottom range."
+        "Kicking the pad up or lifting your hips."
       ],
-      "visualization": "Glue Cue: Keep the pelvis super-glued to the seat.",
-      "proTip": "This adds knee-extension volume with little systemic fatigue; it is not a mandatory pre-exhaustion exercise.",
+      "visualization": "Quads: Make the backs of your thighs heavy as the shin pad rises.",
+      "proTip": "If the seat feels lighter, ease the load and tighten your quads before lifting.",
       "garmin": { "cat": "LEG_EXTENSION", "enum": "LEG_EXTENSION" },
       "sequencing": {"primary": "quads", "muscles": ["quads"], "kind": "isolation"}
     },
     "CABLE_OH_EXT": {
       "name": "Overhead Cable Extension",
       "technique": [
-        "Keep the elbows near the ears and the torso braced.",
-        "Allow a controlled stretch behind the head.",
-        "Extend without turning the rep into a shoulder movement."
+        "Stagger your feet and brace your ribs over your hips.",
+        "Let the rope travel behind your head. Keep your upper arms steady."
       ],
       "mistakes": [
-        "Flaring the elbows excessively.",
-        "Arching the low back to finish the rep."
+        "Arching your back or swinging your arms forward."
       ],
-      "visualization": "Throwing the Ball: Extend the rope as if throwing a medicine ball overhead.",
-      "proTip": "The overhead position gives the long head of the triceps a useful lengthened stimulus.",
+      "visualization": "Triceps · long head: Unfold your elbows toward the ceiling.",
+      "proTip": "If your ribs lift, go lighter and keep your upper arms still.",
       "garmin": { "cat": "TRICEPS_EXTENSION", "enum": "OVERHEAD_TRICEPS_EXTENSION" },
       "sequencing": {"primary": "triceps", "muscles": ["triceps"], "kind": "isolation"}
     },
     "RDL_BARBELL": {
       "name": "Romanian Deadlift",
       "technique": [
-        "Unlock the knees slightly and push the hips back.",
-        "Keep the bar close to the legs and the spine neutral.",
-        "End the descent when hip travel stops, then squeeze the glutes to return."
+        "Soften your knees once. Brace and skim the bar down your legs.",
+        "Stop when your hips stop moving back. Stand tall."
       ],
       "mistakes": [
-        "Squatting the load down.",
-        "Chasing depth by rounding the low back."
+        "Squatting down or rounding to reach the floor."
       ],
-      "visualization": "Car Door: Close a car door behind you with the hips.",
-      "proTip": "It is first because it is the most technical and systemically demanding lift of Pull A.",
+      "visualization": "Hamstrings · glutes: Close the car door behind you with your hips.",
+      "proTip": "Use the last spot the bar reaches with a steady back as your depth marker.",
       "garmin": { "cat": "DEADLIFT", "enum": "BARBELL_ROMANIAN_DEADLIFT" },
       "sequencing": {"primary": "hamstrings", "muscles": ["hamstrings", "glutes", "lower_back"], "kind": "compound"}
     },
@@ -437,32 +411,28 @@
       "paired": true,
       "name": "Dumbbell Romanian Deadlift",
       "technique": [
-        "Hold the dumbbells close to the thighs.",
-        "Push the hips back with softly unlocked knees.",
-        "Stop at the deepest stable hamstring stretch."
+        "Hold the bells close and soften your knees.",
+        "Hinge back until you feel a comfortable hamstring stretch."
       ],
       "mistakes": [
-        "Bending the knees enough to turn it into a squat.",
-        "Rounding the spine for extra depth."
+        "Reaching forward or bending your knees for extra depth."
       ],
-      "visualization": "Drinking Bird: Tip from the hips with a rigid torso.",
-      "proTip": "A practical alternative when the barbell setup is unavailable.",
+      "visualization": "Hamstrings · glutes: Let each bell trace the front of its own thigh.",
+      "proTip": "If the bells swing out, let them hang under your shoulders as your hips move back.",
       "garmin": { "cat": "DEADLIFT", "enum": "DUMBBELL_ROMANIAN_DEADLIFT" },
       "sequencing": {"primary": "hamstrings", "muscles": ["hamstrings", "glutes", "lower_back"], "kind": "compound"}
     },
     "SMITH_RDL": {
       "name": "Smith Machine RDL",
       "technique": [
-        "Stand close enough that the bar stays over the mid-foot.",
-        "Hinge back while keeping the bar close to the legs.",
-        "Finish with the glutes, not spinal extension."
+        "Set the stops. Test your stance without added plates.",
+        "Keep a soft knee bend and even pressure across your feet."
       ],
       "mistakes": [
-        "Standing so far away that the bar pulls forward.",
-        "Rounding or overextending the back."
+        "Letting the rails pull you onto your toes."
       ],
-      "visualization": "Iron Rail: Hinge around a fixed bar path.",
-      "proTip": "A stable alternative when a fixed path feels better for hamstring loading.",
+      "visualization": "Hamstrings · glutes: Let the bar trace your thighs as your hips travel back.",
+      "proTip": "If the bar pulls you forward, rack it and reset your stance before continuing.",
       "garmin": { "cat": "DEADLIFT", "enum": "SMITH_MACHINE_ROMANIAN_DEADLIFT" },
       "sequencing": {"primary": "hamstrings", "muscles": ["hamstrings", "glutes", "lower_back"], "kind": "compound"}
     },
@@ -470,112 +440,98 @@
       "name": "Weighted Pull-Up",
       "addedLoad": true,
       "technique": [
-        "Use a neutral grip and start by depressing the shoulders.",
-        "Drive the elbows down toward the hips.",
-        "Use a controlled full hang that your shoulders tolerate."
+        "Use parallel handles. Let the added weight settle.",
+        "Draw your elbows down beside your ribs. Lower to a comfortable hang."
       ],
       "mistakes": [
-        "Kipping or shortening the bottom range.",
-        "Letting the elbows drift far behind the torso."
+        "Kicking up or craning your neck to finish."
       ],
-      "visualization": "Elbows to Pockets: Drive the elbows into the back pockets.",
-      "proTip": "The vertical pull alternates with the hinge so the posterior chain gets time before direct curls.",
+      "visualization": "Lats · elbow flexors: Imagine dragging both handles down to your pockets.",
+      "proTip": "If you swing, reduce the added weight and pause at the bottom.",
       "garmin": { "cat": "PULL_UP", "enum": "PULL_UP" },
       "sequencing": {"primary": "back", "muscles": ["back", "biceps"], "kind": "compound"}
     },
     "LAT_PULLDOWN": {
       "name": "Lat Pulldown",
       "technique": [
-        "Lock the thighs under the pad and begin from a full controlled stretch.",
-        "Pull the elbows down toward the hips.",
-        "Keep the torso mostly upright with only a modest lean."
+        "Secure your thighs. Set a slight lean before pulling.",
+        "Pull down toward your upper chest, then reach overhead under control."
       ],
       "mistakes": [
-        "Turning the movement into a row with excessive lean.",
-        "Yanking with the biceps."
+        "Rocking back to make the bar touch your chest."
       ],
-      "visualization": "Bend the Bar: Pull the bar around the upper chest.",
-      "proTip": "A vertical-pull alternative when weighted pull-ups are not the best choice that day.",
+      "visualization": "Lats · elbow flexors: Slide your elbows down the side seams of your shirt.",
+      "proTip": "If you lean back farther, end the pull where your elbows stop moving down.",
       "garmin": { "cat": "PULL_UP", "enum": "LAT_PULLDOWN" },
       "sequencing": {"primary": "back", "muscles": ["back", "biceps"], "kind": "compound"}
     },
     "SEATED_L_CURL": {
       "name": "Seated Leg Curl",
       "technique": [
-        "Lock the thigh pad firmly and keep the hips down.",
-        "Curl through a controlled full range.",
-        "Return slowly into the long hamstring position."
+        "Align your knees with the pivot. Secure the thigh pad.",
+        "Curl smoothly and resist the roller back to a comfortable stretch."
       ],
       "mistakes": [
-        "Lifting the hips or losing pad contact.",
-        "Using momentum at the bottom."
+        "Sliding forward or lifting your hips."
       ],
-      "visualization": "Dig a Trench: Pull the heels back and under the seat.",
-      "proTip": "It complements the RDL by training knee flexion with the hip flexed.",
+      "visualization": "Hamstrings: Drag your heels underneath the seat.",
+      "proTip": "If your hips move, snug up the thigh pad and start the curl gently.",
       "garmin": { "cat": "LEG_CURL", "enum": "LEG_CURL" },
       "sequencing": {"primary": "hamstrings", "muscles": ["hamstrings"], "kind": "isolation"}
     },
     "CS_ROW": {
       "name": "Chest-Supported Row",
       "technique": [
-        "Keep the chest on the pad throughout the set.",
-        "Allow controlled shoulder-blade movement at the stretch.",
-        "Pull with the elbows and avoid curling the handles."
+        "Reach forward and let your shoulder blades spread.",
+        "Draw them together as your elbows travel back."
       ],
       "mistakes": [
-        "Lifting the chest from the pad.",
-        "Cranking the neck to finish reps."
+        "Lifting your chest or jutting your chin forward."
       ],
-      "visualization": "Wrap Around the Pad: Let the upper back wrap around the pad at the bottom.",
-      "proTip": "Chest support limits low-back fatigue after RDLs while letting the back work hard.",
+      "visualization": "Mid-back · lats: Press your chest into the pad as your elbows move back.",
+      "proTip": "If pad pressure fades, finish just before the gap opens.",
       "garmin": { "cat": "ROW", "enum": "SEATED_ROW" },
       "sequencing": {"primary": "back", "muscles": ["back", "biceps", "rear_delts"], "kind": "compound"}
     },
     "WIDE_CABLE_ROW": {
       "name": "Wide Grip Cable Row",
       "technique": [
-        "Stay upright and pull high and wide with the elbows.",
-        "Let the shoulder blades move through a controlled stretch and squeeze.",
-        "Keep the torso still."
+        "Sit tall and let your shoulder blades spread on the reach.",
+        "Pull toward your upper ribs with a steady torso."
       ],
       "mistakes": [
-        "Pulling the elbows into the sides and changing the bias.",
-        "Rocking the torso."
+        "Tucking your elbows or rocking back."
       ],
-      "visualization": "Scarecrow Pull: Pull the elbows apart and back.",
-      "proTip": "This complements the lat pulldown by giving Pull B an upper-back horizontal pull.",
+      "visualization": "Mid-back · upper back: Spread your elbows wide and draw them behind you.",
+      "proTip": "If you pull toward your belt, lead a little higher and wider with your elbows.",
       "garmin": { "cat": "ROW", "enum": "WIDE_GRIP_SEATED_CABLE_ROW" },
       "sequencing": {"primary": "back", "muscles": ["back", "biceps", "rear_delts"], "kind": "compound"}
     },
     "REV_PEC_DECK": {
       "name": "Reverse Pec Deck",
       "technique": [
-        "Set the handles at shoulder height and keep the torso fixed.",
-        "Move the arms out and back with a soft, fixed elbow bend.",
-        "Control the return without turning it into a row."
+        "Set the handles near shoulder height. Rest your chest on the pad.",
+        "Sweep your arms apart with a small, steady elbow bend."
       ],
       "mistakes": [
-        "Using a big scapular row to move the load.",
-        "Swinging the torso."
+        "Bending your elbows more as you pull."
       ],
-      "visualization": "Push the Walls Away: Move the backs of the hands outward.",
-      "proTip": "Direct rear-delt work balances the pressing volume without adding another compound.",
+      "visualization": "Rear delts: Paint two wide arcs with the backs of your elbows.",
+      "proTip": "If the handles head toward your ribs, lighten the load and reach wider.",
       "garmin": { "cat": "FLY", "enum": "REAR_DELTOID_FLY" },
       "sequencing": {"primary": "rear_delts", "muscles": ["rear_delts", "upper_back"], "kind": "isolation"}
     },
     "FACE_PULL": {
       "name": "Face Pull",
       "technique": [
-        "Set the rope high enough to pull toward the forehead.",
-        "Finish with the hands apart and a controlled external rotation.",
-        "Keep the load modest and the torso still."
+        "Set the rope near eye level and stand steady.",
+        "Pull toward your brow as your hands separate comfortably."
       ],
       "mistakes": [
-        "Pulling to the chin or neck.",
-        "Using body swing to move weight."
+        "Reaching your head forward or forcing the hands back."
       ],
-      "visualization": "Double Biceps: Finish in a relaxed double-biceps position.",
-      "proTip": "Use this for rear delts and shoulder comfort, not as a heavy strength lift.",
+      "visualization": "Rear delts · upper back: Frame your forehead with the two ends of the rope.",
+      "proTip": "If the rope drops toward your collar, go lighter and keep your gaze level.",
       "garmin": { "cat": "FLY", "enum": "REAR_DELTOID_FLY" },
       "sequencing": {"primary": "rear_delts", "muscles": ["rear_delts", "upper_back"], "kind": "isolation"}
     },
@@ -583,48 +539,42 @@
       "paired": true,
       "name": "Incline DB Curl",
       "technique": [
-        "Set the bench to a comfortable incline and let the arms hang back.",
-        "Keep the upper arm mostly still while curling and supinating.",
-        "Control the long-length bottom position."
+        "Let your arms hang straight down from the bench.",
+        "Turn your palms up as you curl. Lower under control."
       ],
       "mistakes": [
-        "Swinging the elbows forward.",
-        "Cutting the bottom range short."
+        "Swinging your elbows forward or forcing your arms back."
       ],
-      "visualization": "Elbows in Cement: The elbows hinge but do not travel forward.",
-      "proTip": "This provides a lengthened biceps stimulus; preacher curls later give a different resistance profile.",
+      "visualization": "Biceps: Fold the crease of your elbow around an imaginary pencil.",
+      "proTip": "If the front of your shoulder feels stretched before curling, sit one notch more upright.",
       "garmin": { "cat": "CURL", "enum": "DUMBBELL_INCLINE_CURL" },
       "sequencing": {"primary": "biceps", "muscles": ["biceps"], "kind": "isolation"}
     },
     "PREACHER_CURL": {
       "name": "Preacher Curl",
       "technique": [
-        "Set the seat so the upper arm stays firmly on the pad.",
-        "Control the lower range and curl without lifting the shoulder.",
-        "Use a load that respects the bottom position."
+        "Support your upper arms and keep your wrists steady.",
+        "Lower smoothly toward a comfortable, nearly straight elbow."
       ],
       "mistakes": [
-        "Lifting the elbow off the pad.",
-        "Dropping rapidly into extension."
+        "Bouncing at the bottom or lifting your shoulder."
       ],
-      "visualization": "Hinge Cue: The elbow is a hinge and the upper arm stays fixed.",
-      "proTip": "It complements, rather than replaces, the incline curl by loading the biceps differently.",
+      "visualization": "Biceps · elbow flexors: Leave an upper-arm print in the pad.",
+      "proTip": "Gently tense your biceps before the weight moves. Go lighter if you need a bounce.",
       "garmin": { "cat": "CURL", "enum": "PREACHER_CURL" },
       "sequencing": {"primary": "biceps", "muscles": ["biceps"], "kind": "isolation"}
     },
     "HIGH_INC_SMITH": {
       "name": "High Incline Smith Press",
       "technique": [
-        "Set a high incline that still lets the upper chest contribute comfortably.",
-        "Lower the bar toward the upper chest or collarbone area.",
-        "Press in the fixed path without losing the upper-back setup."
+        "Set and test both stops without added plates. Check face and neck clearance.",
+        "Keep your upper back supported and press along the rails."
       ],
       "mistakes": [
-        "Setting the bench so high that it becomes only a shoulder press.",
-        "Bouncing the bar from the chest."
+        "Aiming at your chin or bouncing off your chest."
       ],
-      "visualization": "Scrape the Chin: Position the bench so the bar travels close to the chin on the way down.",
-      "proTip": "This is first on Push B because upper-chest pressing is the priority of that day.",
+      "visualization": "Upper chest · front delts: Bring the bar to the same spot above your upper chest.",
+      "proTip": "If you have to move your head, rack the bar and reposition the bench.",
       "garmin": { "cat": "CHEST_PRESS", "enum": "SMITH_MACHINE_INCLINE_BENCH_PRESS" },
       "sequencing": {"primary": "chest", "muscles": ["chest", "front_delts", "triceps"], "kind": "compound"}
     },
@@ -632,48 +582,42 @@
       "paired": true,
       "name": "Seated DB OHP",
       "technique": [
-        "Set the bench to about 75-80 degrees and brace the torso.",
-        "Lower the dumbbells to a comfortable shoulder-level stretch.",
-        "Press without excessive low-back arching."
+        "Sit nearly upright with your feet planted.",
+        "Keep wrists over elbows. Let your shoulder blades move as you press."
       ],
       "mistakes": [
-        "Turning it into an incline chest press by reclining or arching.",
-        "Using partial reps to chase load."
+        "Leaning back to finish the press."
       ],
-      "visualization": "Head Through the Window: Bring the head slightly through the arms near the top.",
-      "proTip": "Two quality sets preserve direct anterior-delt and overhead strength work without displacing chest priority.",
+      "visualization": "Front delts · triceps: Press each bell straight up over its shoulder.",
+      "proTip": "If your lower back arches more, bring your ribs over your hips and go lighter.",
       "garmin": { "cat": "SHOULDER_PRESS", "enum": "SEATED_DUMBBELL_SHOULDER_PRESS" },
       "sequencing": {"primary": "front_delts", "muscles": ["front_delts", "triceps"], "kind": "compound"}
     },
     "TRI_PUSHDOWN": {
       "name": "Triceps Pushdown",
       "technique": [
-        "Keep the elbows near the ribs and the shoulders quiet.",
-        "Extend fully while separating the rope at the bottom if comfortable.",
-        "Control the return."
+        "Keep elbows near your ribs and your torso steady.",
+        "Straighten your elbows, then let your forearms fold back up."
       ],
       "mistakes": [
-        "Leaning bodyweight onto the rope.",
-        "Moving the elbows forward and back."
+        "Dipping your body or forcing the rope apart."
       ],
-      "visualization": "Break the Rope: Separate the rope as the elbows extend.",
-      "proTip": "This gives the triceps a shortened-position complement to overhead extensions.",
+      "visualization": "Triceps: Point the rope ends at the floor beside your thighs.",
+      "proTip": "If your shoulders swing back, lighten the stack and finish as your elbows straighten.",
       "garmin": { "cat": "TRICEPS_EXTENSION", "enum": "TRICEPS_PUSHDOWN" },
       "sequencing": {"primary": "triceps", "muscles": ["triceps"], "kind": "isolation"}
     },
     "STANDING_CALF_RAISE": {
       "name": "Standing Calf Raise",
       "technique": [
-        "Keep the knees straight but not aggressively locked.",
-        "Lower into a deep, pain-free dorsiflexion stretch with control.",
-        "Rise by pressing through the big toe and pause briefly at the top."
+        "Keep your knees comfortably straight. Lower to a gentle stretch.",
+        "Pause, then rise through the whole ball of each foot."
       ],
       "mistakes": [
-        "Bouncing from the stretched position.",
-        "Using a short range or bending the knees into a seated-calf pattern."
+        "Bouncing or bending your knees to start."
       ],
-      "visualization": "Reach Tall: Push the floor away through the big toe and grow tall at the top.",
-      "proTip": "Standing work is the one calf exercise because it is the best single choice for gastrocnemius and whole-calf growth; your calves are maintained, not prioritized.",
+      "visualization": "Calves · gastrocnemius: Lift your heels straight up like an elevator.",
+      "proTip": "If your ankles roll out, keep the base of each big toe planted as you rise.",
       "garmin": { "cat": "CALF_RAISE", "enum": "STANDING_CALF_RAISE" },
       "sequencing": {"primary": "calves", "muscles": ["calves"], "kind": "isolation"}
     }
