@@ -1295,21 +1295,6 @@
             opacity: 1;
         }
 
-        .nav-item.completed.completed--just-finished::before {
-            animation: completion-rail-reveal 420ms var(--ease) both;
-        }
-
-        @keyframes completion-rail-reveal {
-            from {
-                opacity: 0;
-                transform: scaleX(0.2);
-            }
-            to {
-                opacity: 0.72;
-                transform: scaleX(1);
-            }
-        }
-
         .nav-wrap {
             bottom: var(--visual-viewport-bottom);
             padding: 0 16px calc(16px + env(safe-area-inset-bottom));

@@ -10,6 +10,7 @@
 <script type="module">
 import { ExerciseCards } from './src/ui/ExerciseCards.js';
 import { Kai } from './src/ui/Kai.js';
+import { SetEditor } from './src/ui/SetEditor.js';
 import { TrainingAgenda } from './src/ui/TrainingAgenda.js';
 
 // Real form controls and delegated events. No persistence, sync or user history.
@@ -24,7 +25,7 @@ let reads = 0;
 const engine = {
     protocolData:[day], state:{day:0,done:{}}, storage:{getLightState(){}}, exerciseLibrary:{press:{paired:true}},
     currentSession:{day_id:'a',session_id:'sample:0'}, cycleId:'sample',
-    getExerciseOrder:()=>[0], isSkipped:()=>false, isDaySealed:()=>false, resumeSlot:()=>0,
+    getExerciseOrder:()=>[0], isSkipped:()=>false, isDaySealed:()=>false, resumeSlot:()=>0, exerciseTarget:ex=>ex,
     getExerciseLogs:()=>sets, getPreviousLog:()=>previous, getScheduleView(){reads++;return {};},
     async logExercise(name, weight, reps, rpe, phase) {
         await Promise.resolve();
@@ -43,11 +44,17 @@ const ui = Object.assign(Object.create(Kai.prototype), {
 ui.renderedKey = ui.cardKey();
 ui.setupEventDelegation();
 const sheet = cards.querySelector('.card-details');
-sheet.classList.add('restored');
+sheet.closest('.card-wrapper').classList.add('active');
 sheet.showModal();
 const form = sheet.querySelector('.set-form');
 const {weight,reps,phase,rir} = form.elements;
 const save = form.querySelector('.save-set-btn');
+const feedback = form.querySelector('.set-feedback');
+const hit = el => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+};
+check(hit(weight) && hit(save), 'Opening motion blocked the first input or Log');
 const toggle = name => form.querySelector('[data-set-toggle="' + name + '"]').click();
 const visiblePanels = () => [...sheet.querySelectorAll('[data-set-panel]:not([hidden])')].map(p=>p.dataset.setPanel).join(',');
 check(!visiblePanels() && form.querySelector('.phase-line').textContent.includes('3m rest'), 'Start with the current set and prescribed rest');
@@ -79,10 +86,14 @@ check(visiblePanels() === 'effort', 'Optional effort should open inline');
 form.querySelector('[name=rir][value="0"]').click();
 save.focus();
 const before = reads;
+const label = save.textContent;
 save.click();
+check(save.textContent === label && !feedback.textContent && save.getAttribute('aria-disabled') === 'true',
+    'Guard immediately without flashing Saving');
 save.click();
 await new Promise(resolve => setTimeout(resolve,0));
 check(document.activeElement === save, 'Keyboard focus lost on Save');
+check(feedback.textContent.includes('on this device'), 'Missing local receipt');
 check(sets.length === 1 && sets[0].rpe === 10 && rir.value === '', 'Zero RIR lost or carried into the next set');
 check(!visiblePanels(), 'A save should leave the next set clear');
 toggle('sets');
@@ -93,11 +104,37 @@ document.body.dataset.view = 'agenda';
 window.dispatchEvent(new CustomEvent('engine:state_updated',{detail:{type:'set_saved'}}));
 check(reads === before + 1, 'Visible Calendar missed a save');
 document.body.dataset.view = 'workout';
-for (let i=0; i<2; i++) {
-    delete form.dataset.savedAt;
-    save.click();
-    await new Promise(resolve => setTimeout(resolve,0));
-}
+const log = engine.logExercise;
+const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+let release, writes = 0;
+engine.logExercise = (...args) => new Promise(resolve => {
+    writes++;
+    release = ok => resolve(ok && log(...args));
+});
+delete form.dataset.savedAt;
+save.click();
+save.click();
+await wait(250);
+check(writes === 1 && feedback.textContent.includes('Saving'), 'Slow write needs a single pending status');
+reps.focus();
+reps.value = '9';
+reps.dispatchEvent(new Event('input',{bubbles:true}));
+check(feedback.textContent.includes('Saving'), 'Typing erased pending state');
+release(false);
+await wait(0);
+check(sets.length === 1 && feedback.classList.contains('is-error') && reps.value === '9' &&
+    document.activeElement === reps && !save.hasAttribute('aria-disabled'), 'Failed write lost focus, draft or retry');
+save.click();
+reps.value = '10';
+reps.dispatchEvent(new Event('input',{bubbles:true}));
+release(true);
+await wait(240);
+check(writes === 2 && sets[1]?.reps === 9 && reps.value === '10' && feedback.textContent.includes('on this device'),
+    'Retry must preserve the newer draft and cancel its pending label');
+engine.logExercise = log;
+delete form.dataset.savedAt;
+save.click();
+await wait(0);
 check(sets.length === 3 && !form.querySelector('.set-target').hidden, 'Show completion without advancing');
 delete form.dataset.savedAt;
 let dropped = false;
@@ -111,7 +148,31 @@ form.querySelector('[name=rir][value="0"]').click();
 form.querySelector('[data-cancel-extra]').click();
 form.querySelector('[data-extra-set]').click();
 check(dropped && weight.value !== '103' && reps.value !== '11' && !rir.value && sets.length === 3, 'Cancel must discard only the extra draft');
-document.title = 'PASS mobile logging, focus, effort and Calendar';
+// Back during a slow correction must not let that response close a later edit.
+sheet.close();
+engine.editSet = () => new Promise(resolve => { release = resolve; });
+const editor = new SetEditor(engine, () => {});
+editor.open('press', 1);
+const submit = editor.form.querySelector('[type=submit]');
+submit.click();
+check(editor.form.elements.weight.readOnly, 'A submitted correction must stay intact');
+await wait(250);
+check(editor.form.querySelector('[role=status]')?.textContent.includes('Saving'), 'Missing edit progress');
+const back = new Promise(resolve => window.addEventListener('popstate',resolve,{once:true}));
+history.back();
+await back;
+editor.open('press', 2);
+release(true);
+await wait(0);
+check(!editor.panel.hidden && editor.form.elements.reps.value === '9' && !editor.form.elements.weight.readOnly,
+    'Stale completion closed or locked another edit');
+submit.focus();
+submit.click();
+release(false);
+await wait(0);
+check(editor.form.querySelector('[role=alert]').textContent && document.activeElement === submit &&
+    !editor.form.elements.weight.readOnly, 'Edit failure must restore controls and preserve focus');
+document.title = 'PASS mobile logging, focus, effort, edits and Calendar';
 </script>
 </body>
 </html>

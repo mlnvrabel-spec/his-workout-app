@@ -6,21 +6,14 @@ export function bindTouchFeedback(app, cards) {
 
     function release(tapped = false) {
         if (!held) return;
-        const { target, animation, origin, compressed } = held;
+        const { target, animation, tint } = held;
         held = null;
-        const quick = tapped && animation.currentTime < 45;
-        const scale = getComputedStyle(target).scale;
+        // A very quick tap can end before the first painted frame.
+        const opacity = tapped && animation.currentTime < 45 ? tint : getComputedStyle(target).opacity;
         animation.cancel();
         if (reduced.matches || !target.isConnected) return;
-
-        // Finish a very short tap even if down and up arrived in the same frame.
-        const spring = 'cubic-bezier(.22,1.58,.36,1)';
-        const frames = [{ scale, easing: quick ? 'ease-out' : spring }];
-        if (quick) frames.push({ scale: compressed, offset: .13, easing: spring });
-        // Return to the underlying scale, including the raised state during reorder.
-        frames.push({});
-        target.animate(frames.map(frame => ({ ...frame, transformOrigin: origin })), {
-            id: 'control-press', duration: tapped ? 340 : 140
+        target.animate([{ opacity }, {}], {
+            id: 'control-press', duration: tapped ? 150 : 80, easing: 'ease-out'
         });
     }
 
@@ -29,19 +22,14 @@ export function bindTouchFeedback(app, cards) {
         if (reduced.matches || event.button !== 0 || !event.isPrimary) return;
         const control = event.target.closest('button, summary, .card-head');
         if (!control || control.matches(':disabled, [aria-disabled=true]')) return;
-        // The title presses the entire exercise. Small nested controls keep their own hit areas.
-        const target = control.matches('.ex-info, .card-head') ? control.closest('.card')
-            : control.querySelector('.check-box, .ex-number') || control;
-        const { width, height, left, top } = target.getBoundingClientRect();
-        const origin = target === control || target.matches('.card')
-            ? `${event.clientX - left}px ${event.clientY - top}px` : 'center';
-        const compressed = `${1 - Math.min(.09, 8 / width)} ${1 - Math.min(.13, 5 / height)}`;
-        const scale = getComputedStyle(target).scale;
+        // Keep the entire hit area, neighboring numbers and expanded form still.
+        const target = control.querySelector('.check-box, .ex-number') || control;
+        const opacity = getComputedStyle(target).opacity;
         for (const effect of target.getAnimations()) if (effect.id === 'control-press') effect.cancel();
-        const animation = target.animate([
-            { scale, transformOrigin: origin }, { scale: compressed, transformOrigin: origin }
-        ], { id: 'control-press', duration: 120, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
-        held = { target, animation, origin, compressed, id: event.pointerId, x: event.clientX, y: event.clientY };
+        const tint = Number(getComputedStyle(target).opacity) * .74;
+        const animation = target.animate([{ opacity }, { opacity: tint }],
+            { id: 'control-press', duration: 75, easing: 'ease-out', fill: 'forwards' });
+        held = { target, animation, tint, id: event.pointerId, x: event.clientX, y: event.clientY };
     }, passive);
     document.addEventListener('pointermove', event => {
         if (held?.id === event.pointerId && Math.hypot(event.clientX - held.x, event.clientY - held.y) > 10) release();
@@ -67,7 +55,9 @@ export function bindTouchFeedback(app, cards) {
     reduced.addEventListener('change', () => {
         reset();
         if (reduced.matches) {
-            for (const effect of document.getAnimations()) if (effect.id === 'control-press') effect.cancel();
+            for (const effect of document.getAnimations()) {
+                if (['control-press', 'view-entry', 'exercise-move', 'workout-confirmation'].includes(effect.id)) effect.cancel();
+            }
         }
     });
 }

@@ -11,14 +11,14 @@ function capturePositions(cards) {
     const hold = swiped?.animate?.([{transform:swiped.style.transform}], {duration:0, fill:'forwards'});
     return (saved = true) => {
         hold?.cancel();
-        if (!saved) return;
+        if (!saved || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
         const offsets = Array.from(cards.querySelectorAll('.card-wrapper'), card => {
             const from = positions.get(card.id), to = card.getBoundingClientRect();
             return [card, from?.left - to.left, from?.top - to.top];
         });
         for (const [card, x, y] of offsets) if (x || y) card.animate?.([
             { transform: `translate(${x}px,${y}px)` }, { transform: 'none' }
-        ], {duration:300, easing:'cubic-bezier(.18,.8,.24,1)'});
+        ], {id:'exercise-move', duration:240, easing:'cubic-bezier(.18,.8,.24,1)'});
     };
 }
 

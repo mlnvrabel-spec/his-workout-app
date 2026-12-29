@@ -64,7 +64,7 @@ console.log('Dialogs: Back, Forward, close, focus, inert background and rapid re
 let frame, reduced = false, dismissed = 0, onSlider = false;
 globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
 globalThis.cancelAnimationFrame = () => { frame = null; };
-globalThis.matchMedia = query => ({ matches: query.includes('max-width') || reduced });
+globalThis.matchMedia = query => ({ get matches() { return query.includes('max-width') || reduced; } });
 const sheet = Object.assign(new EventTarget(), {
     isConnected: true, scrollTop: 0,
     closest: selector => selector.startsWith('.') ? sheet : selector.includes('[type="range"]') && onSlider ? sheet : null,
@@ -153,6 +153,30 @@ document.querySelectorAll = selector => {
     return background;
 };
 const reveal = () => background.map(node => node.style['--dock-reveal']);
+const position = () => parseFloat(sheet.style.translate.split(' ')[1]);
+for (const distance of [72, -80]) {
+    touch('start',120,0);
+    touch('move',120+distance,250);
+    touch('end',120+distance,380);
+    frame(performance.now()+24);
+    const offset = position();
+    touch('start',120,400);
+    assert.equal(frame,null,'Catching a returning sheet stops its old clock');
+    assert.equal(position(),offset);
+    touch('move',115,450);
+    assert.ok(Math.abs(position() - (offset - (distance < 0 ? .6 : 5))) < .01,
+        'An interrupted pull continues from the painted offset, including upward resistance');
+    touch('cancel',115,490);
+}
+touch('start',120,0);
+touch('move',180,200);
+touch('end',180,300);
+reduced = true;
+frame(performance.now()+16);
+assert.equal(frame,null,'A change to reduced motion ends an ongoing return');
+assert.equal(sheet.style.translate,'');
+assert.deepEqual(reveal(),[undefined,undefined]);
+reduced = false;
 touch('start',120,0);
 touch('move',390,100);
 assert.ok(pulling.has('sheet-pulling'));

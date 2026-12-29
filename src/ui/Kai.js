@@ -27,7 +27,7 @@ function fitNumbers(form) {
 function clearCorrectedError(form) {
     fitNumbers(form);
     const message = form.querySelector('.set-feedback');
-    if (!message.classList.contains('is-error')) message.textContent = '';
+    if (!form.dataset.saving && !message.classList.contains('is-error')) message.textContent = '';
     const field = form.querySelector('input[aria-invalid="true"]');
     if (!field?.validity.valid) return;
     field.removeAttribute('aria-invalid');
@@ -200,7 +200,7 @@ export class Kai {
                     Number.isInteger(previousDay) && previousDay !== state.day) {
                     this.cancelDayMotion?.();
                     this.cancelDayMotion = animateSelection(
-                        this.els.navDock?.querySelector('.nav-item.active'), this.els.cards,
+                        this.els.cards,
                         Math.sign(state.day - previousDay), window.matchMedia('(prefers-reduced-motion: reduce)').matches
                     );
                 }
@@ -250,11 +250,13 @@ export class Kai {
     }
 
     appendSavedSet() {
-        const form = this.els.cards.querySelector('.set-form[data-saving]');
+        // A second exercise can be open before the first transaction finishes.
+        const form = [...this.els.cards.querySelectorAll('.set-form[data-saving]')].find(item =>
+            this.engine.getExerciseLogs(item.dataset.exercise).length === Number(item.dataset.next) + 1);
         if (!form) return false;
         const id = form.dataset.exercise;
         const sets = this.engine.getExerciseLogs(id);
-        if (sets.length !== Number(form.dataset.next) + 1 || this.cardKey(id) !== this.renderedKey) return false;
+        if (this.cardKey(id) !== this.renderedKey) return false;
         const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === id);
         const list = form.closest('.set-logging').querySelector('.logged-sets');
         if (sets.length === 1) list.replaceChildren();
@@ -287,7 +289,6 @@ export class Kai {
     sealCompletedWorkout(session) {
         this.finishedId = session?.id;
         dismissNotice();
-        this.justCompletedDay = Number.isInteger(session?.day) ? session.day : null;
         const app = document.getElementById('app');
         if (app && document.body.dataset.view === 'workout') app.scrollTo({top:0,behavior:'instant'});
 
@@ -645,11 +646,16 @@ export class Kai {
             if (edit) {
                 const card = edit.closest('.card-wrapper');
                 this.toggleCard(card);
-                this.setEditor.onReturn = () => {
+                this.setEditor.onReturn = message => {
                     const current = document.getElementById(card.id);
                     if (current?.dataset.exname !== card.dataset.exname) return;
                     this.toggleCard(current);
                     showPanel(current,'sets');
+                    if (message) {
+                        const status = current.querySelector('.set-feedback');
+                        status.classList.remove('is-error');
+                        status.textContent = message;
+                    }
                     const row = current.querySelector(`[data-edit-set="${edit.dataset.editSet}"]`);
                     (row || current.querySelector('[data-set-toggle="sets"]'))?.focus();
                 };
@@ -689,17 +695,30 @@ export class Kai {
             }
             const finishBtn = e.target.closest('#finish-workout-btn');
             if (finishBtn) {
-                const finished = await this.engine?.finishSession?.();
+                const hadFocus = document.activeElement === finishBtn;
+                const session = this.engine.currentSession.session_id;
+                const started = this.engine.getCompletionSummary().completed ||
+                    this.engine.logs.some(log => log.session_id === session && log.sets.length);
+                const pending = setTimeout(() => {
+                    const action = this.els.cards.querySelector('#finish-workout-btn:disabled');
+                    if (action && this.engine.currentSession.session_id === session) action.firstChild.textContent = 'Saving workout…';
+                }, 200);
+                const finished = await this.engine.finishSession().finally(() => clearTimeout(pending));
                 if (finished) {
                     triggerHaptic('success');
                     const receipt = this.els.cards.querySelector('.workout-receipt');
                     if (receipt && document.body.dataset.view === 'workout') {
                         receipt.querySelector('[data-continue]').focus({preventScroll:true});
-                        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                            receipt.animate([{opacity:.55,transform:'translateY(6px)'},{opacity:1,transform:'none'}],
-                                {duration:420,easing:'cubic-bezier(.2,.8,.2,1)'});
+                        // Only the check celebrates a recorded visit. The numbers and actions stay put.
+                        if (started && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                            receipt.querySelector('h2 .ui-icon')?.animate([
+                                {opacity:.35, scale:'.75'}, {opacity:1, scale:'1'}
+                            ], {id:'workout-confirmation', duration:280, easing:'cubic-bezier(.2,.8,.2,1)'});
                         }
                     }
+                } else if (hadFocus && document.activeElement === document.body &&
+                    document.body.dataset.view === 'workout' && session === this.engine.currentSession.session_id) {
+                    this.els.cards.querySelector('#finish-workout-btn')?.focus({preventScroll:true});
                 }
                 return;
             }
@@ -772,7 +791,9 @@ export class Kai {
             inputs.forEach(input => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
             const invalid = inputs.find(input => !input.checkValidity());
             const error = form.querySelector('.set-field-error');
-            form.querySelector('.set-feedback').textContent = '';
+            const feedback = form.querySelector('.set-feedback');
+            feedback.textContent = '';
+            feedback.classList.remove('is-error');
             if (invalid) {
                 invalid.setAttribute('aria-invalid', 'true');
                 error.id = `set-error-${form.dataset.exercise}`;
@@ -785,22 +806,38 @@ export class Kai {
             form.dataset.saving = 'true';
             const session = this.engine.currentSession.session_id;
             const button = form.querySelector('button[type="submit"]');
-            const previousAction = button.textContent;
             const keepFocus = form.contains(document.activeElement);
             // The submission guard blocks repeats while the keyboard stays on Save.
             button.setAttribute('aria-disabled', 'true');
-            button.textContent = 'Saving…';
-            form.setAttribute('aria-busy', 'true');
+            button.setAttribute('aria-busy', 'true');
+            const pending = setTimeout(() => {
+                if (form.isConnected && this.engine.currentSession.session_id === session) feedback.textContent = 'Saving…';
+            }, 200);
             const exercise = this.engine.protocolData[this.engine.state.day].exercises.find(ex => ex._exerciseId === form.dataset.exercise);
             const working = form.elements.phase.value === 'work';
-            const saved = await this.engine.logExercise(exercise.name, form.elements.weight.value, form.elements.reps.value, form.elements.rir.value === '' ? null : 10 - Number(form.elements.rir.value), form.elements.phase.value);
+            const { weight, reps, rir, phase } = form.elements;
+            const result = `${weight.value} kg × ${reps.value}`;
+            let saved = false;
+            try {
+                saved = await this.engine.logExercise(exercise.name, weight.value, reps.value,
+                    rir.value === '' ? null : 10 - Number(rir.value), phase.value);
+            } catch {
+                // Rejected writes use the same persistent error and retry path as a failed commit.
+            } finally {
+                clearTimeout(pending);
+                button.removeAttribute('aria-busy');
+                button.removeAttribute('aria-disabled');
+                delete form.dataset.saving;
+                delete form.dataset.editedWhileSaving;
+                delete form.dataset.editedEffort;
+            }
             const currentForm = this.engine.currentSession.session_id === session
                 ? [...this.els.cards.querySelectorAll('.set-form')].find(item => item.dataset.exercise === form.dataset.exercise) : null;
             const currentFeedback = currentForm?.querySelector('.set-feedback');
             if (currentFeedback) {
                 currentFeedback.hidden = false;
                 currentFeedback.classList.toggle('is-error', !saved);
-                currentFeedback.textContent = saved ? 'Set saved on this device' : 'Set not saved. Your previous sets are preserved. Try again.';
+                currentFeedback.textContent = saved ? `${result} · Saved on this device` : 'Set not saved. Your previous sets are preserved. Try again.';
             }
             if (saved) {
                 triggerHaptic('confirmation');
@@ -810,33 +847,15 @@ export class Kai {
                         this.showRestClock(currentForm.closest('.exercise-sheet[open]'));
                     }
                 }
-                const row = currentForm?.closest('.exercise-sheet[open]')?.querySelector('.logged-sets li:last-child');
-                if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    row.classList.add('just-saved');
-                    Promise.allSettled(row.getAnimations().map(animation => animation.finished))
-                        .then(() => row.classList.remove('just-saved'));
+            }
+            if (saved && currentForm) {
+                currentForm.dataset.savedAt = String(performance.now());
+                const target = currentForm.querySelector('.set-target');
+                if (!target.hidden && keepFocus && currentForm.closest('dialog[open]')) {
+                    const next = target.querySelector('[data-next-lift]');
+                    (next.getClientRects().length ? next : target.querySelector('.sheet-complete')).focus();
                 }
             }
-            if (currentForm) {
-                currentForm.removeAttribute('aria-busy');
-                delete currentForm.dataset.saving;
-                const currentButton = currentForm.querySelector('button[type="submit"]');
-                currentButton.removeAttribute('aria-disabled');
-                if (!saved && currentForm === form) currentButton.textContent = previousAction;
-                if (saved) {
-                    currentForm.dataset.savedAt = String(performance.now());
-                    const target = currentForm.querySelector('.set-target');
-                    if (!target.hidden && keepFocus && currentForm.closest('dialog[open]')) {
-                        const next = target.querySelector('[data-next-lift]');
-                        (next.getClientRects().length ? next : target.querySelector('.sheet-complete')).focus();
-                    }
-                }
-            }
-            form.removeAttribute('aria-busy');
-            button.removeAttribute('aria-disabled');
-            delete form.dataset.saving;
-            delete form.dataset.editedWhileSaving;
-            delete form.dataset.editedEffort;
         });
 
         // Share the menu's guarded actions with touch and mouse gestures.
@@ -999,14 +1018,7 @@ export class Kai {
             n.setAttribute('aria-current', day === activeDay ? 'page' : 'false');
             n.setAttribute('aria-label', `Day ${day + 1}, ${this.engine.protocolData[day].title}${completed ? `, ${this.engine.getSessionStatus?.(day) || 'Recorded'}` : ''}`);
             n.classList.toggle('completed', completed);
-            n.classList.toggle('completed--just-finished', completed && day === this.justCompletedDay);
         });
-
-        if (this.justCompletedDay !== null && this.justCompletedDay !== undefined) {
-            const completedDay = this.justCompletedDay;
-            this.justCompletedDay = null;
-            setTimeout(() => this.els.navDock?.querySelector(`[data-day="${completedDay}"]`)?.classList.remove('completed--just-finished'), 460);
-        }
     }
 
     toggleTheme() {

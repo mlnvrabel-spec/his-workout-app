@@ -1,15 +1,13 @@
 import { triggerHaptic } from './Haptics.js';
-// Both docks use the same rebound and short directional entrance.
-export function animateSelection(active, content, direction, reduced) {
-    if (reduced) return;
-    const pressed = active?.getAnimations?.().some(effect => effect.id === 'control-press');
-    const press = pressed ? null : active?.animate?.([{scale:'1'}, {scale:'.84',offset:.2}, {scale:'1.09',offset:.59}, {scale:'1'}],
-        { id: 'control-press', duration: 385, easing: 'ease-out' });
+// The dock tracks selection with CSS, including a change of destination mid-flight.
+export function animateSelection(content, direction, reduced) {
+    if (reduced || !direction) return;
+    for (const effect of content?.getAnimations?.() || []) if (effect.id === 'view-entry') effect.cancel();
     const entrance = content?.animate?.([
         { opacity: .85, transform: `translateX(${direction * 6}px)` },
         { opacity: 1, transform: 'translateX(0)' }
-    ], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    return () => { press?.cancel(); entrance?.cancel(); };
+    ], { id: 'view-entry', duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    return () => entrance?.cancel();
 }
 
 /** Presentation-only navigation: engine state stays in WorkoutEngine. */
@@ -40,6 +38,6 @@ export class ViewNavigation {
         // Animate the entering content only; the dock and page header stay anchored.
         const content = this.app.querySelector(view === 'home' ? '#overview' : view === 'agenda' ? '#training-agenda' : '#cards');
         const direction = Math.sign(order.indexOf(view) - order.indexOf(previous));
-        this.cancelMotion = animateSelection(this.buttons[view], content, direction, this.reducedMotion());
+        this.cancelMotion = animateSelection(content, direction, reset || this.reducedMotion());
     }
 }

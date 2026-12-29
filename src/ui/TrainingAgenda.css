@@ -313,7 +313,6 @@ button { -webkit-tap-highlight-color: transparent; }
     transition: transform var(--ui-fast) var(--ui-ease), opacity var(--ui-fast) ease, background-color var(--ui-state) ease;
     touch-action: manipulation;
 }
-:where(button):active:not(:disabled) { opacity: .85; }
 :where(button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* One status surface for Workout and Calendar. Updates stay in the page until acted on. */
 .notice {
@@ -384,11 +383,7 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
 .set-form .set-feedback.is-error:not(:empty) {color:var(--text1);background:var(--red-dim)}
 .set-field-error{grid-column:1/-1;color:var(--red);font:500 13px/1.45 var(--font)}
 .set-field-error:empty{display:none}
-.set-form[aria-busy="true"] .save-set-btn { opacity: .65; }
 .save-set-btn { min-width: 94px; font-variant-numeric: tabular-nums; }
-.logged-sets .just-saved { animation: saved-row var(--ui-panel) var(--ui-ease), saved-tint var(--ui-panel) ease-out; }
-@keyframes saved-tint { from { background-color: var(--teal-dim); } to { background-color: transparent; } }
-.cards .check-wrap:active:not(:disabled) { opacity: 1; }
 .cards .check-box { transition: transform 160ms var(--ui-ease), background-color 140ms ease, border-color 140ms ease; }
 .workout-receipt {
     background:linear-gradient(125deg,var(--accent-dim),transparent 90%),var(--surface);
@@ -405,9 +400,7 @@ body[data-view=workout] #session-notice {bottom:max(var(--dock-clearance),100dvh
 .workout-receipt [data-undo-completion] { display:block; font-size:13px; font-weight:500; color:var(--text1); }
 #cards:has(.workout-receipt) #workout-actions .finish-btn--undo{display:none}
 .workout-receipt button span { display:block; margin-top:2px; font-size:12px; }
-.card-wrapper.active .details-inner { animation: content-arrive var(--ui-state) var(--ui-ease); }
 @keyframes content-arrive { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes saved-row { from { opacity: .35; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Overlays share materials, spacing and entry motion, while retaining task-appropriate sizes. */
 #settings-backdrop, .agenda-dialog, .set-editor, .chat-ov {
@@ -444,10 +437,9 @@ body:has(.history-panel:not([hidden])) #app { filter: blur(5px); }
     .session-lens, .check-box svg, :where(button) { transition: none !important; }
     /* Even a tiny transition defers the keyboard inset and scroll limit by a frame. */
     .set-editor, .set-editor-form, .exercise-sheet, .exercise-sheet * { transition-property: none; }
-    .logged-sets .just-saved, .card-wrapper.active .details-inner,
     .agenda-dialog:not([hidden]) .agenda-dialog-panel, .set-editor:not([hidden]) .set-editor-form,
     .history-panel:not([hidden]), #settings-panel.open { animation: none; }
-    .cards .check-wrap:active:not(:disabled) { opacity: .7; }
+    :where(button):active:not(:disabled) { opacity: .76; }
 }
 
 .agenda-form [data-run-option] { min-height: 48px; color: var(--text1); white-space: normal; }
@@ -462,20 +454,7 @@ body[data-view="home"] :is(.workout-identity,.agenda-identity,#cards,#training-a
 .app-nav .app-nav-item{position:relative;padding:0}
 .app-nav .app-nav-item[aria-current]{background:transparent;box-shadow:none}
 @media(prefers-reduced-motion:no-preference){
- .nav-lens,.session-lens{transition:transform .38s cubic-bezier(.22,.82,.22,1)}
- .nav-lens::after,.session-lens::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--rim);opacity:0}
- /* Distinct names restart the rim on every switch, including jumps across tabs. */
- .session-lens:has(~ .active[data-day="0"])::after{animation:squashHome .36s}
- .session-lens:has(~ .active[data-day="1"])::after{animation:squashCalendar .36s}
- .session-lens:has(~ .active[data-day="2"])::after{animation:squashWorkout .36s}
- .session-lens:has(~ .active[data-day="3"])::after{animation:squashFourth .36s}
- @keyframes squashFourth{42%{opacity:1;transform:scale(1.09,.86)}}
- [data-view=home] .nav-lens::after{animation:squashHome .36s}
- [data-view=agenda] .nav-lens::after{animation:squashCalendar .36s}
- [data-view=workout] .nav-lens::after{animation:squashWorkout .36s}
- @keyframes squashHome{42%{opacity:1;transform:scale(1.09,.86)}}
- @keyframes squashCalendar{42%{opacity:1;transform:scale(1.09,.86)}}
- @keyframes squashWorkout{42%{opacity:1;transform:scale(1.09,.86)}}
+ .nav-lens,.session-lens{transition:transform var(--ui-panel) var(--ui-ease)}
 }
 .card-head{gap:4px;padding-inline:6px}
 #overview{max-width:744px;padding:8px 16px 128px;margin:auto;display:grid;gap:12px;grid-template-columns:minmax(0,1fr);color:var(--text1);font-variant-numeric:tabular-nums}
@@ -775,10 +754,11 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
     .set-editor-form .set-editor-context{margin:4px 0 10px}
     .set-editor-form .set-phase{gap:6px;margin-top:8px}
     .set-editor-form .set-phase:last-of-type select{flex-basis:0}
-    .set-editor-form .set-editor-actions{margin-top:12px}
-    .set-editor-form .set-editor-error:empty{display:none}
 }
 .prior-sets button{overflow-wrap:anywhere}
+.set-editor-status{min-height:20px;margin-top:8px;color:var(--text2);font:500 13px/20px var(--font)}
+.set-editor-error:empty{display:none}
+.set-editor-form .set-editor-actions{margin-top:4px}
 .set-target{grid-column:1/-1}
 .set-target p{color:var(--split-ink);font:500 14px/1.5 var(--font)}
 .set-target :is(.sheet-complete,.next-lift){width:100%;margin-top:8px;min-height:52px;padding:10px 12px;border:0;border-radius:26px;background:var(--text1);color:var(--bg);font:550 16px var(--font);cursor:pointer}
@@ -803,33 +783,15 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
         opacity:var(--dock-reveal,0);
         translate:0 calc(105% - 105% * var(--dock-reveal,0));
     }
-    .exercise-sheet[open]:not(.restored){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
-    @supports (overlay:auto) and (transition-behavior:allow-discrete){
-        /* Let close() restore focus immediately while the top layer slides out. */
-        .cards .card-wrapper dialog.card-details.exercise-sheet,
-        .cards dialog.card-details.exercise-sheet::backdrop{
-            animation:none;
-            transition:translate var(--ui-panel) var(--ui-ease), opacity var(--ui-panel) var(--ui-ease),
-                       display var(--ui-panel) allow-discrete, overlay var(--ui-panel) allow-discrete;
-        }
-        .cards .card-wrapper dialog.card-details.exercise-sheet:not([open]){
-            translate:0 100%;pointer-events:none;
-        }
-        .cards dialog.card-details.exercise-sheet:not([open])::backdrop{opacity:0;pointer-events:none}
-        @starting-style{
-            .cards .card-wrapper dialog.card-details.exercise-sheet[open]:not(.restored){translate:0 100%}
-            .cards dialog.card-details.exercise-sheet[open]:not(.restored)::backdrop{opacity:0}
-        }
-        /* A new dialog takes over immediately. Don't leave an outgoing
-           sheet in the top layer in front of Edit set or Coach. */
-        .cards .card-wrapper dialog.card-details.exercise-sheet.sheet-pulling,
-        .cards dialog.card-details.exercise-sheet.sheet-pulling::backdrop,
-        body:has(.card-details[open],.set-editor:not([hidden]),.chat-ov.show) .cards dialog.card-details.exercise-sheet:not([open]){
-            transition:none;
-        }
+    /* Focus and hit testing use final coordinates from the first frame.
+       Closing releases the top layer immediately, including a handoff to Edit. */
+    .cards dialog.card-details.exercise-sheet[open]:not(.restored)::backdrop {
+        transition:opacity var(--ui-state) var(--ui-ease);
+    }
+    @starting-style {
+        .cards dialog.card-details.exercise-sheet[open]:not(.restored)::backdrop{opacity:.55}
     }
 }
-@keyframes sheet-rise{from{transform:translateY(60px);opacity:.2}}
 
 #overview .ov-period{color:var(--text2);font-size:13px}
 .card-wrapper.done .sheet-complete{display:none}
@@ -932,7 +894,12 @@ body[data-view="home"] #app{padding-bottom:calc(96px + env(safe-area-inset-botto
    content:"";display:block;width:42px;height:4px;flex:none;margin:0 auto 13px;background:var(--text3);border-radius:8px
  }
  @media(prefers-reduced-motion:no-preference){
-  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){animation:sheet-rise .3s cubic-bezier(.2,.8,.2,1)}
+  body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){
+   animation:none;transition:opacity var(--ui-state) var(--ui-ease)
+  }
+  @starting-style{
+   body :is(.agenda-dialog-panel,.set-editor-form,.history-panel,#settings-panel.open,.auth-card){opacity:.96}
+  }
  }
 }
 

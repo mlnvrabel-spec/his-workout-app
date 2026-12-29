@@ -21,6 +21,7 @@ export class SetEditor {
                 ${[0,1,2,3,4,5].map(n => `<option>${n}</option>`).join('')}
             </select></label>
             <p class="set-editor-effort"></p>
+            <p class="set-editor-status" role="status"></p>
             <p class="set-editor-error" role="alert"></p>
             <div class="set-editor-actions"><button type="button" data-delete>Delete</button><button type="button" data-cancel>Cancel</button><button type="submit">Save changes</button></div>
         </form>`;
@@ -28,42 +29,66 @@ export class SetEditor {
         this.form = this.panel.querySelector('form');
         this.modal = new Modal(this.panel, () => this.close(), 'Edit set');
         this.panel.querySelector('[aria-label="Close set editor"]').onclick = () => this.close();
-        this.panel.querySelector('[data-cancel]').onclick = () => this.close();
+        this.panel.querySelector('[data-cancel]').onclick = () => { if (!this.saving) this.close(); };
         this.panel.querySelector('[data-delete]').onclick = async () => {
             if (this.saving || !this.edit) return;
-            const { exerciseId, original, sessionId } = this.edit;
+            const { original } = this.edit;
             const label = this.panel.querySelector('.set-editor-context').textContent;
             if (!window.confirm(`Delete ${label} (${original.weight_kg} kg × ${original.reps}) from this device?`)) return;
-            this.saving = true;
-            const deleted = await this.engine.deleteSet(exerciseId, original, sessionId);
-            this.saving = false;
-            if (deleted) {
-                this.close();
-                this.feedback('Set deleted on this device');
-            } else this.panel.querySelector('.set-editor-error').textContent = 'Could not delete this set. Reopen Edit and check the saved values.';
+            await this.commit(true);
         };
-        this.form.addEventListener('submit', async event => {
+        this.form.addEventListener('submit', event => {
             event.preventDefault();
-            if (this.saving || !this.edit) return;
-            this.saving = true;
-            const button = this.form.querySelector('[type="submit"]');
-            button.disabled = true;
-            this.panel.querySelector('.set-editor-error').textContent = '';
-            const { exerciseId, original, sessionId, effort } = this.edit;
-            const value = this.form.elements.rir.value;
-            const rir = value === effort || value === 'keep' ? undefined : value === '' ? null : Number(value);
-            const saved = await this.engine.editSet(exerciseId, original.set_number,
-                Number(this.form.elements.weight.value), Number(this.form.elements.reps.value), original, sessionId, this.form.elements.phase.value, rir);
-            this.saving = false;
-            button.disabled = false;
-            if (saved) {
-                triggerHaptic('confirmation');
-                this.close();
-                this.feedback('Set corrected on this device');
-            } else {
-                this.panel.querySelector('.set-editor-error').textContent = 'Changes were not saved. If this set changed elsewhere, cancel and open Edit again.';
-            }
+            if (!this.saving && this.edit) this.commit(false);
         });
+    }
+
+    setSaving(operation) {
+        clearTimeout(this.saving?.timer);
+        this.saving = operation;
+        const busy = Boolean(operation);
+        const {weight, reps, phase, rir} = this.form.elements;
+        weight.readOnly = reps.readOnly = busy;
+        phase.disabled = rir.disabled = busy;
+        for (const action of this.form.querySelectorAll('.set-editor-actions button')) {
+            if (busy) action.setAttribute('aria-disabled','true');
+            else action.removeAttribute('aria-disabled');
+        }
+        const status = this.form.querySelector('.set-editor-status');
+        status.textContent = '';
+        if (busy) operation.timer = setTimeout(() => {
+            status.textContent = operation.deleting ? 'Deleting…' : 'Saving…';
+        }, 200);
+    }
+
+    async commit(deleting) {
+        const {exerciseId, original, sessionId, effort} = this.edit;
+        const {weight, reps, phase, rir} = this.form.elements;
+        const value = rir.value;
+        const rating = value === effort || value === 'keep' ? undefined : value === '' ? null : Number(value);
+        const error = this.form.querySelector('.set-editor-error');
+        error.textContent = '';
+        const operation = {deleting};
+        this.setSaving(operation);
+        let saved = false;
+        try {
+            saved = deleting ? await this.engine.deleteSet(exerciseId, original, sessionId)
+                : await this.engine.editSet(exerciseId, original.set_number, Number(weight.value), Number(reps.value),
+                    original, sessionId, phase.value, rating);
+        } catch {
+            // Rejected writes leave the submitted values available for retry.
+        }
+        // Back can dismiss this editor and the same panel can be editing another set.
+        if (this.saving !== operation) return;
+        this.setSaving(null);
+        if (saved) {
+            if (!deleting) triggerHaptic('confirmation');
+            this.close(deleting ? 'Set deleted on this device' : 'Set corrected on this device');
+        } else {
+            error.textContent = deleting ? 'Could not delete this set. Reopen Edit and check the saved values.'
+                : 'Changes were not saved. If this set changed elsewhere, cancel and open Edit again.';
+            error.scrollIntoView({block:'nearest'});
+        }
     }
 
     open(exerciseId, setNumber) {
@@ -102,13 +127,15 @@ export class SetEditor {
         this.form.elements.weight.focus();
     }
 
-    close() {
+    close(message) {
+        if (this.saving) this.setSaving(null);
         this.modal.close();
         const editButton = [...document.querySelectorAll('[data-edit-set]')]
             .find(button => button.dataset.exercise === this.edit?.exerciseId && Number(button.dataset.editSet) === this.edit?.original.set_number);
         editButton?.focus({ preventScroll: true });
         const restore = this.onReturn;
         this.onReturn = null;
-        restore?.();
+        if (restore) restore(message);
+        else if (message) this.feedback?.(message);
     }
 }

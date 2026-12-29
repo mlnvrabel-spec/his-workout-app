@@ -8,6 +8,7 @@ function atTop(target, sheet) {
 
 export function bindSheetDismiss(element, close) {
     let drag, frame;
+    const resistance = .12;
     function reset() {
         if (!drag) return;
         cancelAnimationFrame(frame);
@@ -28,20 +29,20 @@ export function bindSheetDismiss(element, close) {
         drag.dock?.forEach(node => node.style.setProperty('--dock-reveal', Math.max(0, 1 - dim / .65)));
     }
     function settle(dismiss) {
-        const { sheet, y, height, reduced } = drag;
+        const { sheet, y, height, motion } = drag;
         drag.settling = true;
         const finish = () => {
             reset();
             if (dismiss && sheet.isConnected && !element.hidden && sheet.open !== false) close();
         };
-        if (reduced || (!dismiss && !y)) return finish();
+        if (motion.matches || (!dismiss && !y)) return finish();
         const target = dismiss ? height + 12 : 0;
         const duration = dismiss ? Math.max(95, 220 * (1 - y / height)) : 240;
         const start = performance.now();
         function step(now) {
             if (!sheet.isConnected || element.hidden) return reset();
             const progress = Math.max(0, Math.min(1, (now - start) / duration));
-            if (progress === 1) return finish();
+            if (motion.matches || progress === 1) return finish();
             paint(target + (y - target) * (1 - progress) ** 3);
             frame = requestAnimationFrame(step);
         }
@@ -60,7 +61,7 @@ export function bindSheetDismiss(element, close) {
         if (drag) cancelAnimationFrame(frame);
         const backdrop = sheet.id === 'settings-panel' ? document.getElementById('settings-backdrop') : element;
         drag = {sheet, backdrop, dock:drag?.dock, handle, x, start:y, offset, y:offset, height:rect.height,
-            lastY:y, lastTime:event.timeStamp, velocity:0, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};
+            lastY:y, lastTime:event.timeStamp, velocity:0, motion:matchMedia('(prefers-reduced-motion: reduce)')};
     }, {passive:true});
     element.addEventListener('touchmove', event => {
         if (!drag || drag.settling) return;
@@ -71,7 +72,7 @@ export function bindSheetDismiss(element, close) {
             const dx = Math.abs(x - drag.x);
             if (Math.max(dx, Math.abs(delta)) < 4) return;
             if (!atTop(event.target,drag.sheet) || dx >= Math.abs(delta) || (!drag.handle && delta < 0)) return reset();
-            if (!drag.reduced && drag.sheet.matches?.('.card-details.exercise-sheet')) {
+            if (!drag.motion.matches && drag.sheet.matches?.('.card-details.exercise-sheet')) {
                 drag.dock = document.querySelectorAll('.nav-wrap, .dock-veil');
                 drag.sheet.classList.add('sheet-pulling');
             }
@@ -82,8 +83,10 @@ export function bindSheetDismiss(element, close) {
         if (elapsed > 0) drag.velocity = (y - drag.lastY) / elapsed;
         drag.lastY = y;
         drag.lastTime = event.timeStamp;
-        const distance = delta + drag.offset;
-        if (!drag.reduced) paint(distance < 0 ? Math.max(-12, distance * .12) : distance);
+        // A caught sheet already includes resistance. Apply it only to new travel.
+        const distance = delta + (drag.offset < 0 ? drag.offset / resistance : drag.offset);
+        if (!drag.motion.matches) paint(distance < 0 ? Math.max(-12, distance * resistance) : distance);
+        else if (drag.y) paint(0);
     }, {passive:false});
     element.addEventListener('touchcancel', reset);
     element.addEventListener('close', reset);

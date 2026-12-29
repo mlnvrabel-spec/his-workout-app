@@ -46,19 +46,15 @@ const target = { animate(frames, options) {
     effects.push(effect);
     return { cancel() { effect.canceled = true; } };
 } };
-const cancel = animateSelection(target, target, -1, false);
-assert.deepEqual(effects[0].frames.map(frame => frame.scale), ['1','.84','1.09','1']);
-assert.equal(effects[0].options.duration, 385);
-assert.equal(effects[1].frames[0].transform, 'translateX(-6px)');
+const cancel = animateSelection(target, -1, false);
+assert.equal(effects.length, 1, 'Only the entering view moves');
+assert.equal(effects[0].frames[0].transform, 'translateX(-6px)');
 cancel();
 assert.ok(effects.every(effect => effect.canceled));
-animateSelection(target, target, 1, true);
+animateSelection(target, 1, true);
+assert.equal(effects.length, 1);
+animateSelection(target, 1, false);
 assert.equal(effects.length, 2);
-
-// A tap already returning from compression must not replay the selection bounce.
-target.getAnimations = () => [{ id: 'control-press' }];
-animateSelection(target, target, 1, false);
-assert.equal(effects.length, 3);
 assert.equal(effects.at(-1).frames[0].transform, 'translateX(6px)');
 
 // Feed the real passive listeners synthetic gestures and a deterministic frame clock.
@@ -149,7 +145,7 @@ const control = {
 };
 document.closest = () => control;
 document.getAnimations = () => control.getAnimations();
-globalThis.getComputedStyle = () => ({ scale: 'none' });
+globalThis.getComputedStyle = () => ({ opacity: '1' });
 function pointer(type) {
     const event = Object.assign(new Event('pointer' + type, { cancelable: true }),
         { button: 0, isPrimary: true, pointerId: 1, clientX: 48, clientY: 41 });
@@ -160,14 +156,20 @@ assert.equal(buttonEffects.length, 0, 'no press motion when reduced');
 preference.matches = false;
 pointer('down');
 const press = buttonEffects[0];
-assert.equal(press.fill, 'forwards', 'hold the squeeze until release');
-assert.equal(press.frames[0].transformOrigin, '28px 31px');
-assert.ok(parseFloat(press.frames.at(-1).scale) < 1);
+assert.equal(press.fill, 'forwards', 'hold the tint until release');
+assert.ok(press.frames.at(-1).opacity < 1);
 pointer('up');
 assert.ok(press.canceled);
-assert.equal(buttonEffects[1].frames[1].scale, press.frames.at(-1).scale, 'even a same-frame tap compresses');
+assert.equal(buttonEffects[1].frames[0].opacity, press.frames.at(-1).opacity, 'even a same-frame tap gets feedback');
+assert.ok(buttonEffects.every(effect => effect.frames.every(frame => !frame.scale && !frame.transform)), 'hit areas never shrink');
 pointer('down');
-assert.ok(buttonEffects[1].canceled, 'a new press interrupts the previous rebound');
+assert.ok(buttonEffects[1].canceled, 'a new press interrupts the previous release');
+pointer('cancel');
+assert.ok(buttonEffects[2].canceled, 'native scroll cancels contact feedback');
+control.animate([],effects.at(-1).options);
+control.animate([],{id:'workout-confirmation'});
+control.animate([],{id:'exercise-move'});
+pointer('down');
 preference.matches = true;
 preference.dispatchEvent(new Event('change'));
 assert.equal(control.getAnimations().length, 0);

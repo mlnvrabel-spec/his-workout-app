@@ -140,9 +140,8 @@ console.log('Connection status dots retain explicit accessible labels and reject
 const completion = { els: { completionAnnouncement: {} } };
 document.getElementById = () => null;
 Kai.prototype.sealCompletedWorkout.call(completion, { title: 'Push A', day: 0, id:'completed-day' });
-assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete.');
 assert.equal(completion.finishedId, 'completed-day');
-assert.equal(completion.justCompletedDay, 0, 'Completion feedback works without the retired Hero');
+assert.equal(completion.els.completionAnnouncement.textContent, 'Push A complete.', 'Completion feedback survives without motion');
 
 const {savingOrJustSaved} = await import('./src/ui/ExerciseCards.js');
 const {progression} = await import('./src/core/Progression.js');
@@ -301,9 +300,11 @@ const form = {dataset:{exercise:lift._exerciseId,next:'0',saving:'true'},element
 document.addEventListener=()=>{};
 document.activeElement=fields.reps;
 let rebuilds=0, updates=0;
+// DOM order can put a different pending exercise first.
+const queued = {dataset:{exercise:flow.protocolData[0].exercises[1]._exerciseId,next:'0',saving:'true'}};
 const ui = Object.assign(Object.create(Kai.prototype),{
     engine:flow, exerciseCards:new ExerciseCards(null,flow),
-    els:{cards:{querySelector:()=>form}},render(){rebuilds++;},updateCompletionState(){updates++;}
+    els:{cards:{querySelector:()=>queued,querySelectorAll:()=>[queued,form]}},render(){rebuilds++;},updateCompletionState(){updates++;}
 });
 ui.renderedKey=ui.cardKey();
 ui.setupListeners();
@@ -316,6 +317,7 @@ assert.equal(rows.length,1);
 assert.match(rows[0],/2 RIR/);
 assert.equal(fields.rir.value,'');
 assert.equal(form.dataset.next,'1');
+assert.equal(queued.dataset.next,'0','A different pending set keeps its own draft and guard');
 assert.equal(document.activeElement,fields.reps);
 await flow.refresh();
 assert.equal(rebuilds,0,'Saving and unchanged refresh keep all cards mounted');

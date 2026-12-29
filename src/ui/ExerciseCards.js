@@ -542,7 +542,7 @@ export class ExerciseCards {
             const { remaining,completed,total,hint,isFinished } = completion;
             const started = completed || this.engine.logs.some(log => log.session_id === `${this.engine.cycleId}:${day}` && log.sets.length);
             const effect = remaining ? `Marks ${remaining} more exercise${remaining === 1 ? '' : 's'} complete` : 'All unskipped exercises checked';
-            actions.innerHTML = `<button class="finish-btn" id="finish-workout-btn" ${allSkipped ? 'disabled' : disabled}>${this.engine?.pending ? 'Saving workout…' : `Finish ${escapeHTML(title)}`}<span class="action-consequence">${allSkipped ? 'Restore an exercise to finish' : effect}</span></button>`;
+            actions.innerHTML = `<button class="finish-btn" id="finish-workout-btn" ${allSkipped ? 'disabled' : disabled}>Finish ${escapeHTML(title)}<span class="action-consequence">${allSkipped ? 'Restore an exercise to finish' : effect}</span></button>`;
             if (started && completed < total) {
                 const leave = isFinished ? `Leave at ${completed} of ${total}` : 'Pause';
                 actions.innerHTML += `<button type="button" class="leave-session" data-leave-session ${disabled}>${leave}<span class="action-consequence">${isFinished ? 'Counts today · keep editing until tomorrow' : 'Keep saved sets and resume this split'}</span></button>`;
