@@ -530,20 +530,41 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
 {
     environment();
     const { SettingsPanel } = await import('./src/ui/SettingsPanel.js');
-    const syncStatus = {};
+    const control = () => ({ value:'', setAttribute() {}, focus() {},
+        addEventListener(event, listener) { this[event] = listener; } });
+    const controls = new Map();
     const form = {
-        elements: { endpoint: { addEventListener() {} }, code: { setAttribute() {} } },
-        querySelector: selector => selector === '[role=status]' ? syncStatus : { addEventListener() {} },
+        elements: { endpoint:control(), code:control() },
+        closest() { return null; },
+        querySelector(selector) {
+            if (!controls.has(selector)) controls.set(selector, control());
+            return controls.get(selector);
+        },
         addEventListener(event, listener) { if (event === 'submit') this.submit = listener; }
     };
-    const row = { querySelector: () => form };
+    const syncStatus = form.querySelector('[role=status]');
+    const change = form.querySelector('[data-change-phone]');
+    const forget = form.querySelector('[data-forget-phone]');
+    const state = form.querySelector('[data-phone-state]');
+    const row = { querySelector: () => form, append(child) { assert.equal(child, form); } };
+    let dialog;
     const element = () => ({
         innerHTML: '', setAttribute() {}, addEventListener() {},
-        querySelector(selector) { return selector === '#garmin-settings-row' && this.innerHTML.includes('id="garmin-settings-row"') ? row : null; }
+        querySelector(selector) {
+            if (selector === '#garmin-settings-row' && this.innerHTML.includes('id="garmin-settings-row"')) return row;
+            if (selector === 'button') return this.cancel ||= control();
+            if (selector === '.agenda-dialog-panel') return { append: child => {
+                assert.equal(child, form);
+                dialog = this;
+            } };
+            return null;
+        }
     });
     document.createElement = element;
     document.getElementById = id => id === 'garmin-action-btn' ? null : element();
     document.body = { dataset:{ view:'home' }, appendChild() {} };
+    document.querySelector = () => null;
+    document.querySelectorAll = () => [];
     globalThis.location = new URL('https://dashboard.example/');
     const settings = new SettingsPanel(null, null, { StorageManager: { getLightState: () => null } });
     assert.match(settings.els.panel.innerHTML, /Garmin Sync/, 'First visit to the HTTPS dashboard shows Garmin Sync');
@@ -551,6 +572,12 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.match(row.innerHTML, /Phone sync code/);
     assert.equal(form.elements.endpoint.value, '', 'First visit requires the user to enter their relay address');
     assert.match(await settings.refreshActivities(), /Preferences/, 'Pull cannot submit an unconfigured form');
+    assert.equal(state.textContent, 'Not connected');
+    const cancelled = settings.refreshActivities({home:true});
+    form.elements.code.value = 'unfinished';
+    dialog.cancel.onclick();
+    assert.match(await cancelled, /cancelled/);
+    assert.equal(form.elements.code.value, '');
 
     let relayRequest;
     globalThis.fetch = async (url, options) => {
@@ -598,6 +625,9 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.match(await sync([run, lift]), /Imported 2 new/);
     const transfer = settings.watchTransfer;
     assert.equal(transfer.connected, true);
+    assert.equal(state.textContent, 'Connected');
+    assert.equal(form.querySelector('[data-phone-fields]').hidden, true);
+    assert.match(form.querySelector('[data-phone-age]').textContent, /Last sync/);
     assert.equal(transfer.origin, 'https://relay.example');
     const workout = Uint8Array.of(1,2,3);
     globalThis.fetch = async (url, options) => {
@@ -658,8 +688,34 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     assert.equal(cache.activities.length, 3);
     assert.match(await settings.refreshActivities(), /No new activities/);
     globalThis.fetch = async () => ({ status:503, ok:false, json:async () => ({reason:'garmin_unavailable'}) });
-    assert.match(await settings.refreshActivities(), /unavailable/);
+    assert.match(await settings.refreshActivities({home:true}), /unavailable/);
+    assert.ok(dialog.hidden, 'A service failure does not need new credentials');
     assert.equal(cache.activities.length, 3);
+    // Replacing a working connection is transactional, including same-relay code changes.
+    const originalCache = structuredClone(cache);
+    const store = settings.engine.StorageManager;
+    const save = store.setLightState;
+    for (const failure of [401, 403, 503, 'malformed', 'partial', 'storage']) {
+        change.click();
+        form.elements.code.value = 'replacement-for-synthetic-test-only';
+        globalThis.fetch = async () => ({status:failure, ok:typeof failure === 'string',
+            json:async () => ({activities:failure === 'malformed' ? null : [], failed:failure === 'partial' ? ['run'] : []})});
+        if (failure === 'storage') store.setLightState = () => false;
+        await form.submit({preventDefault() {}});
+        store.setLightState = save;
+        assert.deepEqual(cache, originalCache);
+        assert.equal(form.elements.code.value, '');
+        assert.equal(transfer.connected, false, 'An unfinished change cannot authorize uploads');
+        change.click(); // Cancel the replacement.
+        assert.equal(transfer.connected, true, 'Keep the previous connection after ' + failure);
+        globalThis.fetch = async (url, options) => {
+            assert.equal(url.origin, 'https://relay.example');
+            assert.equal(options.headers.Authorization, 'Bearer synthetic-valid-code-for-testing-only');
+            return {ok:true, json:async () => ({activities:[], failed:[]})};
+        };
+        assert.match(await settings.refreshActivities(), /No runs/);
+    }
+    globalThis.fetch = async () => ({status:503, ok:false, json:async () => ({})});
     form.elements.endpoint.value = 'https://other.example';
     form.elements.code.value = 'different-synthetic-code-for-testing';
     await form.submit({ preventDefault() {} });
@@ -669,7 +725,8 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     form.elements.code.value = 'synthetic-valid-code-for-testing-only';
     await sync([run]);
     globalThis.fetch = async () => ({ status:403 });
-    await settings.refreshActivities();
+    assert.match(await settings.refreshActivities({home:true}), /denied/);
+    assert.ok(dialog.hidden, 'A dashboard permission error is not an expired code');
     assert.match(await settings.refreshActivities(), /Preferences/, 'Do not retry denied access on pull');
 
     assert.equal(transfer.connected, false, 'An activity denial also blocks automatic watch uploads');
@@ -699,6 +756,85 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
         assert.equal(transfer.connected, false, 'Export-only input never authorizes activity sync');
         assert.match(await settings.refreshActivities(), /Preferences/);
     }
+
+    // A Home pull gets one reconnect prompt for an expired code and reuses the real form.
+    form.elements.endpoint.value = 'https://RELAY.example/';
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    await sync([run]);
+    globalThis.fetch = async () => ({status:401});
+    const reconnect = settings.refreshActivities({home:true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(dialog.hidden, false);
+    assert.equal(form.elements.endpoint.value, 'https://relay.example');
+    assert.equal(transfer.connected, false);
+    form.elements.code.value = 'replacement-for-synthetic-test-only';
+    await form.submit({preventDefault() {}});
+    assert.equal(dialog.hidden, false, 'Keep a failed attempt open for correction');
+    assert.equal(form.elements.code.value, '');
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    await sync([run]);
+    assert.match(await reconnect, /Connected.*No new activities/);
+    assert.ok(dialog.hidden);
+    assert.equal(transfer.connected, true);
+
+    // A delayed activity response cannot revive a code rejected by watch transfer.
+    let releasePull;
+    globalThis.fetch = async url => url.pathname === '/activities'
+        ? new Promise(resolve => { releasePull = resolve; }) : {status:401};
+    const slow = settings.refreshActivities();
+    await assert.rejects(transfer.send(workout, ''), /phone sync code/);
+    releasePull({ok:true, json:async () => ({activities:[], failed:[]})});
+    await slow;
+    assert.equal(transfer.connected, false);
+    assert.equal(state.textContent, 'Not connected');
+
+    const abandoned = settings.refreshActivities({home:true});
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    const inFlight = form.submit({preventDefault() {}});
+    assert.equal(state.textContent, 'Connecting…');
+    dialog.cancel.onclick();
+    releasePull({ok:true, json:async () => ({activities:[], failed:[]})});
+    await inFlight;
+    assert.match(await abandoned, /cancelled/);
+    assert.equal(transfer.connected, false);
+
+    // Forget removes the address and active authorization, never the imported history.
+    const beforeForget = structuredClone(cache.activities);
+    form.elements.endpoint.value = 'https://new-relay.example';
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    await sync([]);
+    assert.equal(transfer.origin, 'https://new-relay.example');
+    assert.deepEqual(cache.activities, beforeForget, 'Changing the relay keeps older imports');
+    store.setLightState = () => false;
+    forget.click();
+    assert.equal(transfer.connected, true, 'A failed Forget does not claim success');
+    store.setLightState = save;
+    forget.click();
+    assert.deepEqual(cache.activities, beforeForget);
+    assert.deepEqual(settings.engine.garminActivities, beforeForget);
+    assert.equal(cache.origin, undefined);
+    assert.equal(transfer.origin, null);
+    assert.equal(form.elements.endpoint.value, '');
+    assert.equal(forget.hidden, true);
+    store.getLightState = () => cache;
+    const disconnected = new SettingsPanel(null, null, settings.engine);
+    assert.equal(state.textContent, 'Not connected');
+    assert.equal(disconnected.watchTransfer.connected, false);
+    assert.equal(form.elements.endpoint.value, '');
+    assert.deepEqual(settings.engine.garminActivities, beforeForget);
+    form.elements.endpoint.value = 'https://relay.example';
+    form.elements.code.value = 'synthetic-valid-code-for-testing-only';
+    await sync([]);
+    assert.deepEqual(cache.activities, beforeForget, 'A limited pull after Forget keeps old imports');
+    assert.doesNotMatch(JSON.stringify(cache), /synthetic|replacement/);
+    globalThis.fetch = () => new Promise(resolve => { releasePull = resolve; });
+    const anotherTab = disconnected.refreshActivities({home:true});
+    cache = { activities: beforeForget };
+    window.dispatchEvent(Object.assign(new Event('storage'), { key:'hv3_phone_garmin' }));
+    releasePull({ok:true, json:async () => ({activities:[], failed:[]})});
+    assert.match(await anotherTab, /stopped/);
+    assert.equal(disconnected.watchTransfer.connected, false);
+    assert.equal(cache.origin, undefined, 'A late response cannot restore a forgotten relay');
 
     // Exercise the Preferences submission through real workout transactions and
     // the same activity view used by Home and Calendar.

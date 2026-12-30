@@ -149,7 +149,9 @@ Match strength by a known split and a unique occurrence, or by an explicit link.
 
 Cache the installable app as a single asset version and revalidate on install. Offer updates and activate on request.
 
-At the top of Home, Calendar or Workouts, pull down and release to check for an app update and sync Garmin activities. The header status dot also offers **Refresh**. Keep the current view open. Ignore short pulls, scrolling back to the top, sheet gestures and reordering. On phones, reuse only a confirmed in-memory connection with unchanged Preferences. Show a setup or reconnect hint when needed. A failed update check must not block activity imports, and an unavailable relay must not prevent update checks.
+At the top of Home, Calendar or Workouts, pull down and release to check for an app update and sync Garmin activities. The header status dot also offers **Refresh**. Keep the current view open. Ignore short pulls, scrolling back to the top, sheet gestures and reordering. A failed update check must not block activity imports, and an unavailable relay must not prevent update checks.
+
+On phones, reuse only a confirmed in-memory connection with unchanged Preferences. Show the last successful sync separately from current authorization. After a reload, retain the relay address and ask for the code again. A manual Home refresh can open the same **Save & connect** form for setup or a rejected code. Background refreshes, service errors and rate limits must never open it. Keep the previous connection until a replacement sync succeeds and saves locally. **Forget connection** clears authorization and the address while preserving imported activities and workout history.
 
 ### Shared interaction and accessibility
 

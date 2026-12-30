@@ -1,4 +1,6 @@
 import { dateKey } from '../core/TrainingSchedule.js';
+import { Modal } from './Modal.js';
+import { icon } from './Icons.js';
 export const PHONE_GARMIN_CACHE_KEY = 'hv3_phone_garmin';
 
 const syncFailures = {
@@ -8,6 +10,8 @@ const syncFailures = {
     garmin_unavailable: 'Garmin is unavailable. Try again later.'
 };
 const syncFailure = reason => Object.hasOwn(syncFailures, reason) ? syncFailures[reason] : '';
+const accessFailure = status => status === 401 ? 'Check your private sync access code.'
+    : 'The private relay denied access. Check its dashboard address and permissions.';
 
 // Only act on a newly recognized name. Repeated syncs must respect Undo and Unlink.
 export async function recordNamedRuns(engine, previous, activities) {
@@ -69,14 +73,17 @@ function relayURL(value) {
 export function setupPhoneGarmin(row, engine) {
     const storage = engine.StorageManager;
     let saved = storage.getLightState(PHONE_GARMIN_CACHE_KEY);
+    // Only a successful import may replace the active session. Neither code is persisted.
     let accessCode = '';
-    let codeOrigin = '';
-    let confirmed = false;
-    let busy = false;
+    let retryCode;
+    let editing = false;
+    let denied = false;
+    let finishRefresh;
+    let request;
     let lastAttempt = 0;
     let recoveryAttempt = 0;
     let expiry;
-    const ageLabel = () => saved?.syncedAt ? ' Last successful check ' + new Date(saved.syncedAt).toLocaleString(undefined,
+    const ageLabel = () => saved?.syncedAt ? 'Last sync ' + new Date(saved.syncedAt).toLocaleString(undefined,
         { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) + '.' : '';
 
     // Health data lives only in this page. Slow or unsupported endpoints
@@ -104,11 +111,19 @@ export function setupPhoneGarmin(row, engine) {
         status.textContent += snapshot ? ' Updated ' + [snapshot.weeklyAvg && 'HRV', snapshot.sleep && 'sleep'].filter(Boolean).join(' and ') + '.' : ' Recovery data unavailable.';
     }
     row.innerHTML = `
-        <form class="settings-row-info" data-phone-sync>
-            <label>Private relay URL <input name="endpoint" type="url" required></label>
-            <label>Phone sync code <input name="code" type="password" autocomplete="off"></label>
+        <form class="settings-row-info" data-phone-sync novalidate>
+            <div aria-live="polite">
+                <div class="settings-row-label" data-phone-state></div>
+                <div class="settings-row-sub" data-phone-age></div>
+            </div>
+            <div data-phone-fields>
+                <label>Private relay URL <input name="endpoint" type="url" autocomplete="off" required></label>
+                <label>Phone sync code <input name="code" type="password" autocomplete="off"></label>
+                <div class="settings-row-sub">The code stays in memory until you reload or close the app.</div>
+            </div>
             <div class="settings-row-sub" role="status"></div>
-            <button type="submit" class="settings-action-btn">Sync activities</button>
+            <button type="submit" class="settings-action-btn">Save &amp; connect</button>
+            <button type="button" class="settings-action-btn" data-change-phone></button>
             <button type="button" class="settings-action-btn" data-forget-phone>Forget connection</button>
         </form>`;
     const form = row.querySelector('form');
@@ -116,57 +131,142 @@ export function setupPhoneGarmin(row, engine) {
     const code = form.elements.code;
     const submit = form.querySelector('[type=submit]');
     const forget = form.querySelector('[data-forget-phone]');
+    const change = form.querySelector('[data-change-phone]');
+    const fields = form.querySelector('[data-phone-fields]');
+    const state = form.querySelector('[data-phone-state]');
+    const age = form.querySelector('[data-phone-age]');
     const status = form.querySelector('[role=status]');
-    // Keep the reusable secret out of the DOM, including on repeat submissions.
-    function updateCodeHint() {
-        const available = accessCode && relayURL(endpoint.value)?.origin === codeOrigin;
-        code.placeholder = available ? '********' : '';
-        code.setAttribute('aria-description', available ? 'Code available for this session. Type to replace.' : '');
-    }
-    endpoint.addEventListener('input', updateCodeHint);
     const showState = state => window.dispatchEvent(new CustomEvent('network:state_change', {
         detail: { state, personalGarmin: true }
     }));
 
-    endpoint.value = saved?.origin || '';
-    forget.hidden = !saved;
+    function render() {
+        const busy = !!request;
+        const setup = editing || !accessCode;
+        state.textContent = busy ? (setup ? 'Connecting…' : 'Syncing…')
+            : accessCode ? 'Connected' : 'Not connected';
+        age.textContent = [accessCode && 'Code available this session.', ageLabel()].filter(Boolean).join(' ');
+        fields.hidden = !setup;
+        submit.textContent = setup ? 'Save & connect' : 'Sync now';
+        change.hidden = !accessCode;
+        change.textContent = editing ? 'Cancel change' : 'Change connection';
+        forget.hidden = !saved?.origin || editing || !!finishRefresh;
+        code.placeholder = retryCode ? 'Ready to retry' : '';
+        for (const control of [endpoint, code, submit, forget, change]) control.disabled = busy;
+    }
+
+    function resetForm() {
+        editing = false;
+        retryCode = null;
+        code.value = '';
+        endpoint.value = saved?.origin || '';
+        status.textContent = denied ? accessFailure(403)
+            : !accessCode && saved?.origin ? 'Relay address saved. Enter your code to reconnect.' : '';
+        render();
+    }
+    resetForm();
     if (saved) {
         engine.setGarminActivities(saved.activities);
-        status.textContent = 'Saved activities loaded. Enter your phone sync code to refresh.' + ageLabel();
         showState('CACHED');
+    }
+    endpoint.addEventListener('input', () => {
+        retryCode = null;
+        code.placeholder = '';
+    });
+    change.addEventListener('click', () => {
+        if (editing) return resetForm();
+        editing = true;
+        status.textContent = 'Your current connection stays active until the new one works.';
+        render();
+        endpoint.focus();
+    });
+
+    // Move the existing form so Home and Preferences share validation, status and a single request.
+    const dialog = document.createElement('div');
+    dialog.className = 'agenda-dialog phone-connect';
+    dialog.innerHTML = `<div class="agenda-dialog-panel"><div class="agenda-dialog-heading">
+        <h2>Garmin Sync</h2><button type="button" aria-label="Cancel Garmin sync">${icon('close')}</button>
+        </div></div>`;
+    document.body.appendChild(dialog);
+    const cancel = dialog.querySelector('button');
+    let draftAddress;
+    const modal = new Modal(dialog, () => closePrompt(), 'Garmin Sync', () => {
+        if (finishRefresh) modal.open();
+        else if (!accessCode && !request && !denied) {
+            // Forward starts a fresh refresh so the new result replaces the cancellation.
+            document.getElementById('refresh-btn').click();
+            if (finishRefresh && draftAddress) endpoint.value = draftAddress;
+        }
+    });
+    cancel.onclick = () => closePrompt();
+    function reconnect() {
+        return new Promise(resolve => {
+            finishRefresh = resolve;
+            dialog.querySelector('.agenda-dialog-panel').append(form);
+            render();
+            modal.open();
+            (endpoint.value ? code : endpoint).focus();
+        });
+    }
+    function closePrompt(result) {
+        const resolve = finishRefresh;
+        finishRefresh = null;
+        draftAddress = result ? '' : endpoint.value;
+        if (!result) request?.abort();
+        modal.close();
+        row.append(form);
+        if (!result) resetForm();
+        else render();
+        resolve(result || (denied ? accessFailure(403) : 'Garmin sync cancelled. Pull down to retry.'));
+    }
+
+    function rejectAccess(statusCode) {
+        denied = statusCode === 403;
+        accessCode = '';
+        editing = false;
+        recoveryAttempt++;
+        publish(null);
+        status.textContent = accessFailure(statusCode);
+        render();
     }
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        if (busy) return;
+        if (request) return;
         const url = relayURL(endpoint.value);
+        const entered = code.value.trim();
+        code.value = '';
+        if (entered) {
+            retryCode = null;
+            code.placeholder = '';
+        }
         if (!url) {
             status.textContent = 'Enter the HTTPS address of your private Garmin relay.';
+            endpoint.focus();
             return;
         }
-        const candidate = code.value.trim() || (codeOrigin === url.origin ? accessCode : '');
+        const candidate = entered || (retryCode?.origin === url.origin ? retryCode.code : '')
+            || (!editing && url.origin === saved?.origin ? accessCode : '');
         if (candidate.length < 32) {
             status.textContent = 'Enter your full phone sync code (at least 32 characters).';
+            code.focus();
             return;
         }
-        code.value = '';
-        if (codeOrigin !== url.origin || candidate !== accessCode) {
-            confirmed = false;
-            publish(null);
-        }
-        codeOrigin = url.origin;
-        accessCode = candidate;
-        return syncActivities(url, candidate);
+        if (accessCode && (url.origin !== saved.origin || candidate !== accessCode)) editing = true;
+        return syncActivities(url, candidate, true);
     });
 
-    async function syncActivities(url, candidate) {
-        forget.hidden = false;
-        code.placeholder = '********';
+    async function syncActivities(url, candidate, submitted = false) {
+        const current = url.origin === saved?.origin && candidate === accessCode;
+        if (!current) retryCode = { origin:url.origin, code:candidate };
+        request = new AbortController();
+        const { signal } = request;
         lastAttempt = Date.now();
         recoveryAttempt++;
-        busy = true;
-        for (const control of [endpoint, code, submit, forget]) control.disabled = true;
-        status.textContent = 'Checking Garmin…';
+        // Keep Escape and Back available while the form controls are disabled.
+        if (finishRefresh) cancel.focus({ preventScroll:true });
+        render();
+        status.textContent = '';
         showState('SYNCING');
         try {
             const response = await fetch(new URL('/activities', url), {
@@ -174,20 +274,17 @@ export function setupPhoneGarmin(row, engine) {
                 headers: { Authorization: `Bearer ${candidate}`, 'Content-Type': 'application/json' },
                 // Send a nonempty body so Cloud Run receives a length on every client.
                 body: '{}',
-                credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(65_000)
+                credentials: 'omit', cache: 'no-store', redirect: 'error',
+                signal: AbortSignal.any([signal, AbortSignal.timeout(65_000)])
             });
-            if (response.status === 401) {
-                confirmed = false;
-                accessCode = '';
-                forget.hidden = !saved;
-                publish(null);
-                throw new Error('Check your private sync access code.');
-            }
-            if (response.status === 403) {
-                confirmed = false;
-                throw new Error('The private relay denied access. Check its dashboard address and permissions.');
+            signal.throwIfAborted();
+            if (response.status === 401 || response.status === 403) {
+                if (current || !accessCode) rejectAccess(response.status);
+                if (response.status === 401) retryCode = null;
+                throw new Error(accessFailure(response.status));
             }
             const payload = await response.json().catch(() => null);
+            signal.throwIfAborted();
             if (!response.ok) throw new Error(syncFailure(payload?.reason) || 'Garmin sync is unavailable. Try again later.');
             const { activities, failed, reason } = payload || {};
             if (!Array.isArray(activities) || !Array.isArray(failed) || activities.some(item =>
@@ -195,7 +292,11 @@ export function setupPhoneGarmin(row, engine) {
                 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(item.started))) {
                 throw new Error('The relay returned an unreadable activity list.');
             }
-            const previous = saved?.origin === url.origin ? saved.activities : [];
+            if (failed.length && !current && (accessCode || (saved?.origin && saved.origin !== url.origin))) {
+                throw new Error(syncFailure(reason) || 'Incomplete sync. Try again before changing your connection.');
+            }
+            // The single owner's import history outlives a relay change or disconnect.
+            const previous = saved?.activities || [];
             const merged = new Map(previous.map(item => [`${item.kind}:${item.id}`, item]));
             for (const item of activities) {
                 const { id, started, kind, split } = item;
@@ -205,7 +306,7 @@ export function setupPhoneGarmin(row, engine) {
             }
             const count = merged.size - previous.length;
             const previousNamed = new Set(previous.filter(a => a.kind === 'run' && a.norwegian).map(a => a.id));
-            const pendingRuns = new Set(saved?.origin === url.origin ? saved.pendingRuns : []);
+            const pendingRuns = new Set(saved?.pendingRuns);
             for (const activity of merged.values()) {
                 if (activity.kind === 'run' && activity.norwegian && !previousNamed.has(activity.id)) pendingRuns.add(activity.id);
             }
@@ -214,13 +315,18 @@ export function setupPhoneGarmin(row, engine) {
                 activities: [...merged.values()].sort((a, b) => b.started.localeCompare(a.started)),
                 pendingRuns: [...pendingRuns] };
             if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, next)) throw new Error('Could not save your activities on this phone.');
+            if (!current) publish(null);
             saved = next;
-            confirmed = true;
+            endpoint.value = next.origin;
+            accessCode = candidate;
+            retryCode = null;
+            editing = denied = false;
             engine.setGarminActivities(saved.activities);
-            forget.hidden = false;
             const summary = failed.length ? 'Some activities could not sync. Saved activities are still available.'
                 : count ? `Imported ${count} new ${count === 1 ? 'activity' : 'activities'}.`
                 : activities.length ? 'No new activities.' : 'No runs or strength activities returned. Check Garmin Connect.';
+            // Once the import is durable the dialog can no longer offer cancellation.
+            if (finishRefresh) closePrompt('Connected. ' + summary);
             status.textContent = summary;
             if (failed.length && syncFailure(reason)) status.textContent += ' ' + syncFailure(reason);
             if (activities.length || failed.length) {
@@ -229,7 +335,9 @@ export function setupPhoneGarmin(row, engine) {
                 status.textContent += ` Latest from Garmin · Run ${latest('run')} · Strength ${latest('strength')}.`;
             }
             await engine.reconcileGarminStrength?.();
+            signal.throwIfAborted();
             const { recorded, review, retry } = await recordNamedRuns(engine, previous.filter(a => !pendingRuns.has(a.id)), next.activities);
+            signal.throwIfAborted();
             if (retry.length !== pendingRuns.size) {
                 const settled = { ...saved, pendingRuns: retry };
                 if (storage.setLightState(PHONE_GARMIN_CACHE_KEY, settled)) saved = settled;
@@ -237,7 +345,6 @@ export function setupPhoneGarmin(row, engine) {
             if (recorded) status.textContent += ` Auto-recorded 4x4 sessions: ${recorded}. Undo in Calendar.`;
             if (review) status.textContent += ` Review ${review} unmatched 4x4 in Calendar.`;
             if (retry.length) status.textContent += ' Sync again to retry saving the 4×4 to Calendar.';
-            status.textContent += ageLabel();
             showState(failed.length ? 'CACHED' : 'LIVE');
             const recent = engine.garminRecovery;
             if (!failed.length && (!recent || recent.date !== dateKey() || Date.now() - recent.updated >= 30*60000)) {
@@ -245,26 +352,37 @@ export function setupPhoneGarmin(row, engine) {
             }
             return summary;
         } catch (error) {
+            if (signal.aborted) {
+                showState('CACHED');
+                return 'Garmin sync stopped.';
+            }
             const message = error instanceof TypeError || error.name === 'TimeoutError'
                 ? 'Could not reach your private Garmin relay.' : error.message;
-            status.textContent = message + ageLabel();
+            status.textContent = message + (editing ? ' Your previous connection is unchanged.' : '');
             showState('CACHED');
             return message;
         } finally {
-            busy = false;
-            updateCodeHint();
-            for (const control of [endpoint, code, submit, forget]) control.disabled = false;
+            request = null;
+            if (form.closest('#settings-panel[hidden]')) dismissChanges();
+            render();
+            if (submitted && (finishRefresh || document.activeElement === document.body) && !form.closest('[hidden]')) {
+                (fields.hidden || retryCode ? submit : code).focus();
+            }
         }
     }
 
     // A pull or resume must never submit unfinished Preferences or retry denied access.
-    function refreshActivities() {
-        if (busy) return 'Garmin sync in progress.';
-        const url = relayURL(endpoint.value);
-        if (!confirmed || !accessCode || code.value || !url || url.origin !== codeOrigin || url.origin !== saved?.origin) {
-            return saved ? 'Resume Garmin sync in Preferences.' : 'Set up Garmin sync in Preferences.';
-        }
-        return syncActivities(url, accessCode);
+    async function refreshActivities({ home = false } = {}) {
+        if (request) return 'Garmin sync in progress.';
+        const origin = watchTransfer.connected && saved.origin;
+        const result = origin ? await syncActivities(new URL(origin), accessCode)
+            : saved?.origin ? 'Resume Garmin sync in Preferences.' : 'Set up Garmin sync in Preferences.';
+        if (!home || accessCode || (origin && saved?.origin !== origin)) return result;
+        if (denied) return accessFailure(403);
+        // A slow response must not interrupt a new view, an open sheet or unfinished setup.
+        if (finishRefresh || code.value || retryCode || endpoint.value !== (saved?.origin || '') ||
+            document.body.dataset.view !== 'home' || document.querySelector('#app[inert], dialog[open], [role="dialog"]:not([hidden])')) return result;
+        return reconnect();
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -272,24 +390,36 @@ export function setupPhoneGarmin(row, engine) {
             !document.querySelector('.fit-panel:not([hidden])')) refreshActivities();
     });
 
+    function disconnect(history) {
+        request?.abort();
+        draftAddress = '';
+        recoveryAttempt++;
+        publish(null);
+        saved = history;
+        denied = false;
+        accessCode = '';
+        resetForm();
+        showState('CACHED');
+    }
+    // An older tab must not restore a connection forgotten or replaced elsewhere.
+    window.addEventListener('storage', event => {
+        if (event.key !== PHONE_GARMIN_CACHE_KEY && event.key !== null) return;
+        const latest = storage.getLightState(PHONE_GARMIN_CACHE_KEY);
+        if (latest?.origin !== saved?.origin) {
+            if (finishRefresh) closePrompt('Garmin settings changed. Pull down to retry.');
+            disconnect(latest);
+        } else saved = latest;
+        engine.setGarminActivities(saved?.activities || []);
+    });
     forget.addEventListener('click', () => {
-        if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, null)) {
+        const history = { activities:saved.activities, pendingRuns:saved.pendingRuns };
+        if (!storage.setLightState(PHONE_GARMIN_CACHE_KEY, history)) {
             status.textContent = 'Could not clear the saved connection.';
             return;
         }
-        recoveryAttempt++;
-        publish(null);
-        saved = null;
-        confirmed = false;
-        accessCode = '';
-        codeOrigin = '';
-        endpoint.value = '';
-        code.value = '';
-        updateCodeHint();
-        engine.setGarminActivities([]);
-        forget.hidden = true;
-        status.textContent = 'Private connection cleared.';
-        showState('CACHED');
+        disconnect(history);
+        status.textContent = 'Connection forgotten. Imported activities are still on this phone.';
+        endpoint.focus();
     });
 
     // The export sheet may use the current connection but never read its secret.
@@ -300,7 +430,7 @@ export function setupPhoneGarmin(row, engine) {
             return url && url.origin === saved?.origin ? url.origin : null;
         },
         get connected() {
-            return confirmed && !!accessCode && this.origin === codeOrigin && !code.value;
+            return !!accessCode && !!this.origin && !editing && !code.value;
         },
         async send(bytes, input, signal) {
             const origin = this.origin;
@@ -311,10 +441,10 @@ export function setupPhoneGarmin(row, engine) {
                 body:bytes, credentials:'omit', cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal
             });
             if (response.status === 401 || response.status === 403) {
-                if (candidate === accessCode && origin === codeOrigin) {
-                    confirmed = false;
-                    accessCode = '';
-                    updateCodeHint();
+                if (candidate === accessCode && origin === saved?.origin) {
+                    request?.abort();
+                    rejectAccess(response.status);
+                    showState('CACHED');
                 }
                 throw Error(response.status === 401 ? 'Check your private phone sync code.' : 'This dashboard cannot use that relay.');
             }
@@ -326,5 +456,8 @@ export function setupPhoneGarmin(row, engine) {
             return result.code;
         }
     };
-    return { refreshActivities, watchTransfer };
+    function dismissChanges() {
+        if (!request && (editing || code.value || retryCode || endpoint.value !== (saved?.origin || ''))) resetForm();
+    }
+    return { refreshActivities, watchTransfer, dismissChanges };
 }

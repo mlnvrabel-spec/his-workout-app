@@ -23,9 +23,7 @@ export class SettingsPanel {
         this.attachListeners();
         if (this.personalGarmin) this.setupPersonalActivities();
         if (this.phoneGarmin) {
-            const { refreshActivities, watchTransfer } = setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine);
-            this.refreshActivities = refreshActivities;
-            this.watchTransfer = watchTransfer;
+            Object.assign(this, setupPhoneGarmin(this.els.panel.querySelector('#garmin-settings-row'), engine));
         }
     }
 
@@ -251,6 +249,7 @@ export class SettingsPanel {
     }
 
     close() {
+        this.dismissChanges?.();
         this.modal.close();
         this.isOpen = false;
         this.els.backdrop.classList.remove('open');

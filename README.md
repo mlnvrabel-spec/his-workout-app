@@ -103,9 +103,11 @@ account. Keep a minimum of zero instances for occasional personal use.
 
 On the phone, open the HTTPS dashboard and go to
 **Preferences → Garmin Sync**. Enter the relay's HTTPS address and phone sync
-code. The dashboard keeps imported activities and the relay address on the
-phone. The code stays in memory while the page is open. Use **Forget
-connection** to clear the saved connection and activity cache on that phone.
+code, then tap **Save & connect**. The dashboard saves imported activities and
+the relay address on the phone. The code stays in memory while the page is
+open. After a reload, pull down on Home to reconnect with your code.
+**Forget connection** clears the address and current authorization while
+keeping your imported activities and workout history.
 
 ### Garmin workout transfer and offline FIT export
 

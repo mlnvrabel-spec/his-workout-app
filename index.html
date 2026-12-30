@@ -297,7 +297,7 @@
                 }
                 const [app, activities] = await Promise.all([
                     checkUpdates().catch(() => 'Could not check for app updates.'),
-                    settings?.refreshActivities?.()
+                    settings?.refreshActivities?.({ home: document.body.dataset.view === 'home' })
                 ]);
                 return [activities, app].filter(Boolean).join(' ');
             });
