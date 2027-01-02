@@ -12,7 +12,7 @@ export class SetEditor {
             <div class="history-head"><h2>Edit set</h2><button type="button" aria-label="Close set editor">×</button></div>
             <p class="set-editor-context"></p>
             <div class="set-editor-fields">
-                <label><span class="weight-label">Load · kg</span><input name="weight" type="number" inputmode="decimal" min="0" max="2000" step="0.25" required><small class="pair-hint"></small></label>
+                <label><span class="weight-label">Load · kg</span><input name="weight" type="number" inputmode="decimal" min="0" max="2000" step="any" required><small class="pair-hint"></small></label>
                 <label>Reps<input name="reps" type="number" inputmode="numeric" min="1" max="1000" step="1" required></label>
             </div>
             <label class="set-phase">Set type<select name="phase">${Object.entries(setTypes).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>

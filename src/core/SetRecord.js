@@ -16,8 +16,14 @@ export function setProgress(sets, target, type = 'work') {
 // Keep saved identities absolute. Only the displayed position is phase-relative.
 export function phaseLabel(sets, index) {
     const type = typeOfSet(sets[index]);
-    const number = sets.slice(0,index+1).filter(set => typeOfSet(set) === type).length;
+    const number = sets[index].garmin_position ?? sets.slice(0,index+1).filter(set => typeOfSet(set) === type).length;
     return `${type === 'work' ? 'Working' : setTypes[type]} ${number}`;
+}
+
+// A recording can contain sets 1 and 3 without a set 2. Local entries
+// without a recorded position keep their existing phase-relative order.
+export function atPosition(phaseSets, index) {
+    return phaseSets.find((set,i)=>(set.garmin_position ?? i+1)===index+1);
 }
 
 // Match by position within a phase so skipping a warm-up never shifts heavy sets.
@@ -27,9 +33,9 @@ export function nextSet(previous, today, requested) {
         && (!today.length || Object.keys(setTypes).indexOf(key) >= Object.keys(setTypes).indexOf(typeOfSet(today.at(-1))))) || 'work';
     const history = previous.filter(s => typeOfSet(s) === type);
     const current = today.filter(s => typeOfSet(s) === type);
-    const match = history[current.length];
+    const match = atPosition(history,current.length);
     const last = current.at(-1);
-    const prior = history[current.length - 1];
+    const prior = atPosition(history,current.length-1);
     const changed = last && prior && match && prior.weight_kg === match.weight_kg && last.weight_kg !== prior.weight_kg;
     // Carry a load adjustment across equal loads, but keep this position's reps.
     return { type, match, draft: changed ? { ...last, reps: match.reps } : match || last };
@@ -56,7 +62,7 @@ export function setReference(engine, id, today, requested, day = engine.state?.d
     }
     const phase = set => typeOfSet(set) === type;
     const position = today.filter(phase).length;
-    const source = ordered.find(log => log.sets.filter(phase).length > position);
+    const source = ordered.find(log => atPosition(log.sets.filter(phase),position));
     const {match, draft} = nextSet(source?.sets || [], today, type);
     const latestWork = same.find(log => log.sets.some(isWorking));
     const priorPlan = latestWork && engine.summaries?.find(s => s.id === latestWork.session_id)

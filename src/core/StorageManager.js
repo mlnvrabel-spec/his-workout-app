@@ -8,6 +8,9 @@ import { dateKey } from './TrainingSchedule.js';
  * @property {number} reps - Reps completed.
  * @property {number|null} rpe - Actual effort, or null when unreported.
  * @property {"reported"|"unreported"|"unknown"} [rpe_source] - Missing legacy provenance is unknown.
+ * @property {"garmin"} [source] - An imported observation stays out of the outbound queue.
+ * @property {number} [garmin_position] - One-based set position inside its phase, including gaps.
+ * @property {number} [garmin_total] - Working count from the watch prescription, if available.
  * @property {string} timestamp - ISO 8601 string of when set was logged.
  */
 
@@ -241,6 +244,7 @@ export class StorageManager {
                     for (const summary of result.summariesToSave || []) history.put(summary);
                     if (result.deleteSummary) history.delete(result.deleteSummary);
                     if (result.log) tx.objectStore('hv3_sets').put(result.log);
+                    for (const log of result.logsToSave || []) tx.objectStore('hv3_sets').put(log);
                     for (const log of result.deletedLogs || []) {
                         if (log.workout_id) tx.objectStore('hv3_sets').delete([log.session_id, log.day_id, log.exercise_id]);
                         else tx.objectStore('hv3_logs').delete([log.session_id, log.exercise_id]);

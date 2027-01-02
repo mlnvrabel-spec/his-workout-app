@@ -32,7 +32,8 @@ export class GarminSync {
         try {
             // A set may be appended while a prior version is in flight.
             while (Date.now() >= this.retryAfter) {
-                const logs = (await this.storage.getWorkoutLogs()).filter(log => log.sync_status !== 'synced');
+                const logs = (await this.storage.getWorkoutLogs()).filter(log =>
+                    log.sync_status !== 'synced' && log.sets.some(set=>set.source!=='garmin'));
                 if (!logs.length) break;
                 await this.syncOfflineLogs(logs);
                 if (this.retryAfter) break;
@@ -249,6 +250,11 @@ export class GarminSync {
      */
     async syncOfflineLogs(logs) {
         const queuedLogs = structuredClone(logs);
+        // A phone correction can share a log with later watch observations.
+        // Send only local rows, but compare the full snapshot on acknowledgment.
+        const outgoing = queuedLogs.map(log=>({...log,sets:log.sets.filter(set=>set.source!=='garmin')}))
+            .filter(log=>log.sets.length);
+        if (!outgoing.length) return;
         window.dispatchEvent(new CustomEvent('network:state_change', {
             detail: { state: 'SYNCING' }
         }));
@@ -260,7 +266,7 @@ export class GarminSync {
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(queuedLogs)
+                body: JSON.stringify(outgoing)
             });
 
             if (response.ok || response.status === 202) {

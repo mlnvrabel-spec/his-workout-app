@@ -798,7 +798,7 @@ export class Kai {
                 invalid.setAttribute('aria-invalid', 'true');
                 error.id = `set-error-${form.dataset.exercise}`;
                 invalid.setAttribute('aria-describedby', error.id);
-                error.textContent = invalid.name === 'weight' ? 'Enter 0–2000 kg in 0.25 kg steps.' : 'Enter 1–1000 whole reps.';
+                error.textContent = invalid.name === 'weight' ? 'Enter a weight from 0 to 2000 kg.' : 'Enter 1–1000 whole reps.';
                 invalid.focus();
                 return;
             }

@@ -14,6 +14,11 @@ function workingTarget(engine,id) {
     return (kg===undefined ? '' : kg+' kg'+label+' · ')+decision.text;
 }
 
+// Personal Garmin observations and targets derived from them stay on device.
+function watchHistory(engine,id) {
+    return engine?.logs?.some(log=>log.exercise_id===id && log.sets.some(set=>set.source==='garmin'));
+}
+
 export class ChatAssistant {
     constructor(engine) {
         this.engine = engine;
@@ -134,15 +139,17 @@ export class ChatAssistant {
         const previous = exercise && setReference(this.engine,exercise._exerciseId,[],'work').progression.at(-1);
         const target = exercise && (this.engine.exerciseTarget?.(exercise) || exercise);
         const guidance = exercise && workingTarget(this.engine,exercise._exerciseId);
+        const localHistory = exercise && watchHistory(this.engine,exercise._exerciseId);
         const next = this.engine.protocolData[this.engine._nextDay(this.engine.state, this.engine.state.activeDay)];
         const payload = {
             readiness_score: this.currentReadiness, readiness_available: this.hasReadiness, exercise_name: exercise?.name || 'Whole workout',
-            last_session_log: !exercise ? 'No specific exercise selected.' : previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'No comparable working session on this split.',
+            last_session_log: !exercise ? 'No specific exercise selected.' : localHistory ? 'Training history kept on device.' :
+                previous ? describeSet(previous,this.engine.exerciseLibrary?.[exercise._exerciseId]?.paired) : 'No comparable working session on this split.',
             target_rir: target ? String(target.rir) : '', rep_range: target?.reps || '',
             message: message.slice(0, 2000), workout_title: workout.title, next_workout: next.title,
             exercise_names: workout.exercises.map(ex => ex.name), history: this.history.slice(-8)
         };
-        if (guidance) payload.last_session_log += '\nCurrent working target (not a logged set): ' + guidance;
+        if (guidance && !localHistory) payload.last_session_log += '\nCurrent working target (not a logged set): ' + guidance;
         this.sending = true;
         // Disabling a focused Send button drops keyboard events outside the dialog.
         if (this.isOpen && document.activeElement === this.sendBtn) this.input.focus({preventScroll:true});
@@ -150,6 +157,10 @@ export class ChatAssistant {
         this.input.value = '';
         this.addMsg('You', message, 'user');
         try {
+            if (localHistory && guidance && /weight|load|progress|reps?|last (?:time|session)/i.test(message)) {
+                this.addMsg('Coach · local guidance',guidance);
+                return;
+            }
             const data = await this.connection.request('chat', { method: 'POST', body: payload });
             if (typeof data.cue !== 'string' || !data.cue.trim()) throw new Error('Empty response');
             this.addMsg(data.source === 'local' ? 'Coach · local guidance' : 'Coach', data.cue);
@@ -192,7 +203,7 @@ export class ChatAssistant {
                 rep_range: prescription.repRange || ''
             };
 
-            if (prescription.localOnly) return local();
+            if (prescription.localOnly || watchHistory(this.engine,exerciseId)) return local();
             const data = this.connection ? await this.connection.request('coach', { method: 'POST', body: payload }) : {};
             return typeof data.cue === 'string' && data.cue.trim() ? data.cue : local();
         } catch {

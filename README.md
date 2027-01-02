@@ -25,6 +25,9 @@ For relevant backend changes, select the affected checks:
 python backend/test_api.py
 python backend/test_coach.py
 python backend/test_security.py
+python backend/test_phone_import.py
+python backend/test_strength_fit.py
+python backend/test_watch_fit.py
 python -m compileall -q backend
 ```
 
@@ -84,11 +87,11 @@ remain supported. Real-provider and physical-phone tests require the actual setu
 
 The laptop helper remains available at `http://127.0.0.1:8031`. Phone sync
 uses the single-owner FastAPI relay in `backend/phone_garmin.py`. The relay accepts
-authenticated requests from the configured dashboard origin and returns activity
-type, Garmin ID and local start time. It keeps no activity database.
+authenticated requests from the configured dashboard origin. It returns activity
+type, Garmin ID, local start time and recognized workout hints. It keeps no activity database.
 
 For Cloud Run, use the `backend` source directory. Its upload allowlist includes
-only the relay, watch transfer module, shared Garmin client, Dockerfile and pinned direct dependencies.
+only the relay, watch transfer module, shared Garmin client, strength FIT decoder, Dockerfile and pinned direct dependencies.
 Use public HTTPS ingress so the dashboard can reach the endpoint and let the
 relay authenticate requests with the private access code. Set:
 
@@ -108,6 +111,31 @@ the relay address on the phone. The code stays in memory while the page is
 open. After a reload, pull down on Home to reconnect with your code.
 **Forget connection** clears the address and current authorization while
 keeping your imported activities and workout history.
+
+### Recorded strength sets
+
+Update the private relay before the dashboard. The laptop helper uses the same
+decoder. Install the updated Python requirements and restart it. No change to
+the watch companion is needed. Older phone relays can still list activities.
+
+After the watch syncs with Garmin Connect, use **Garmin Sync**. The first pull
+checks up to 30 recent strength recordings, including workouts already in
+History. The authenticated POST to `/strength-sets` requests missing originals
+by activity ID. The relay decodes the activity FIT in memory with Garmin's SDK
+and returns only recorded set results and matching hints. A later sync retries
+unavailable files. Edits made in Connect after the watch saved its file may
+be absent from the original.
+
+Open **Training history** to review results. Link an unnamed workout and
+match uncertain sets to empty positions. Phone entries win at the same
+position. Dumbbell weights are combined pair totals. Pull-ups use added kg.
+Warm-ups are separate. At the rep ceiling, open the lift in **Garmin workout**
+to confirm the previous effort before accepting an increase. Confirmation
+can be undone and never records a measured RIR.
+
+Run `node test_garmin_sets.mjs` and `python backend/test_strength_fit.py`
+from the project root after installing the locked Node dependencies. These use
+disposable storage, generated FIT files and simulated Garmin responses.
 
 ### Garmin workout transfer and offline FIT export
 

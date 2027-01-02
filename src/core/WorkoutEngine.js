@@ -1,5 +1,6 @@
 import { progression, recoveryCheck, targetFor } from './Progression.js';
 import { isWorking, setTypes } from './SetRecord.js';
+import { importWatchSets, matchWatchSets, validWatchSets } from './GarminSets.js';
 /**
  * WorkoutEngine.js
  *
@@ -23,10 +24,27 @@ function selectedExercise(workout, day, slot) {
     return workout.sessionSwaps?.[key] ?? workout.swaps?.[key];
 }
 
+function watchRows(workout, activity) {
+    const pending = workout.garminPending?.[activity.id];
+    return pending?.started === activity.started ? pending.sets : activity.sets;
+}
+
+// Before the watch importer stored substitutions, the only copy of a swap
+// was its resolved exercise in the completed snapshot. Trust that ID only
+// when it belongs to the original slot's group.
+function recoverWatchSwaps(engine, summary) {
+    if (summary.source !== 'garmin' || summary.swaps || summary.sessionSwaps) return;
+    summary.exercises.forEach((ex, slot) => {
+        const raw = engine.rawWorkouts[summary.day].exercises[slot];
+        if (ex._exerciseId !== raw.id && engine.swapGroupMap[raw.swap_group]?.includes(ex._exerciseId))
+            (summary.sessionSwaps ||= {})[summary.day+'_'+slot] = ex._exerciseId;
+    });
+}
+
 // Keep the stored field order stable so existing Undo tokens remain valid.
 function historyForToken(summaries, logs) {
     return [
-        summaries.map(s => [s.id, s.sessionId, s.completedExercises])
+        summaries.map(s => [s.id, s.sessionId, s.completedExercises, ...(s.watchStrength ? [s.watchStrength] : [])])
             .sort((a, b) => a[0].localeCompare(b[0])),
         logs.map(log => [log.session_id, log.exercise_id, log.sets])
             .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
@@ -96,7 +114,17 @@ export class WorkoutEngine {
 
     setGarminActivities(activities) {
         this.garminActivities = activities.slice();
+        this._includePendingRecordings();
         window.dispatchEvent(new Event('garmin:activities_updated'));
+    }
+
+    // A restored backup has no relay connection or localStorage listing.
+    // Pending recordings still need an identity for offline review.
+    _includePendingRecordings() {
+        for (const [id, {started}] of Object.entries(this.state.garminPending || {})) {
+            if (!this.garminActivities.some(a => a.kind === 'strength' && a.id === id))
+                this.garminActivities.push({kind:'strength', id, started});
+        }
     }
 
     get garminWorkoutLinks() {
@@ -114,13 +142,14 @@ export class WorkoutEngine {
             const date = activity.started.slice(0, 10);
             const override = links[activity.id];
             if (override === null) continue;
-            if (override && !override.startsWith('split:')) {
-                if (workouts.some(entry => entry.id === override && entry.date === date)) matches.set(activity.id, override);
-                continue;
-            }
+            if (!override && (activity.conflict || this.state?.garminPending?.[activity.id]?.conflict)) continue;
             const recorded = summaries.find(s => s.watchStrength === activity.id && s.sessionId === date);
             if (recorded) {
                 matches.set(activity.id, recorded.id);
+                continue;
+            }
+            if (override && !override.startsWith('split:')) {
+                if (workouts.some(entry => entry.id === override && entry.date === date)) matches.set(activity.id, override);
                 continue;
             }
             if (!override && strength.filter(recording => recording.started.slice(0, 10) === date).length !== 1) continue;
@@ -142,6 +171,10 @@ export class WorkoutEngine {
         const activity = this.garminActivities.find(item => item.id === activityId && item.kind === 'strength');
         if (!activity || !/^\d+$/.test(activityId)) throw new Error('Refresh your Garmin activities and try again.');
         const links = this.garminWorkoutLinks;
+        const recorded = this.summaries.find(s=>s.watchStrength===activityId);
+        if (recorded && workoutId && workoutId!==recorded.id && workoutId!=='split:'+recorded.day) {
+            throw new Error('This recording already belongs to a saved workout. Its sets cannot be moved.');
+        }
         if (workoutId?.startsWith('split:')) {
             const day = Number(workoutId.slice(6));
             if (workoutId !== `split:${day}` || !Number.isInteger(day) || !this.protocolData?.[day]) {
@@ -165,6 +198,9 @@ export class WorkoutEngine {
         if (!this.storage.setLightState(GARMIN_LINKS_KEY, links)) throw new Error('Could not save your Garmin link.');
         if (workoutId) await this.reconcileGarminStrength([activity]);
         window.dispatchEvent(new Event('garmin:activities_updated'));
+        if (workoutId && this.state.garminPending?.[activityId]) {
+            throw new Error('The sets are still awaiting a match. Review the date and any in-progress workout in Calendar.');
+        }
     }
 
     // A check-only draft may have inherited the date it was restored.
@@ -185,13 +221,13 @@ export class WorkoutEngine {
     }
 
     confirmGarminChecklist(draft, recording) {
-        return this._commit('garmin_strength_reconciled', (workout, summaries) => {
+        return this._commit('garmin_strength_reconciled', (workout, summaries, logs) => {
             const activity = this.garminChecklistMatches(draft, workout, summaries)
                 .find(a => a.id === recording.id && a.started === recording.started);
             if (!activity) throw new Error('The workout or recording changed. Review the dates again.');
             const entry = workout.schedule.entries.find(e => e.id === draft.id);
             if (entry.missedDate >= activity.started.slice(0, 10)) delete entry.missedDate;
-            return this._recordGarminStrength(workout, summaries, entry, activity);
+            return this._recordGarminStrength(workout, summaries, logs, entry, activity);
         });
     }
 
@@ -230,30 +266,95 @@ export class WorkoutEngine {
         return entry.id;
     }
 
+    hasGarminDetails(activity) {
+        return this.summaries.some(s=>s.watchStrength===activity.id && s.watchSetCount!=null) ||
+            this.state.garminPending?.[activity.id]?.started===activity.started;
+    }
+
+    matchWatchSets(expected, choices) {
+        return this._commit('garmin_strength_reconciled', (workout,summaries,logs) => {
+            const summary = summaries.find(s => s.id === expected.id && s.watchStrength === expected.watchStrength);
+            if (!summary?.watchReview || JSON.stringify(summary.watchReview) !== JSON.stringify(expected.watchReview)) return false;
+            return matchWatchSets(this,workout,summary,logs,choices);
+        });
+    }
+
+    _garminResults(workout, summary, logs, activity) {
+        const pending = workout.garminPending?.[activity.id];
+        const rows = watchRows(workout, activity);
+        const result = {summary, automatic:true};
+        if (summary.watchSetCount!=null || !validWatchSets(rows)) return result;
+        const day=summary.day, current=summary.cycleId===workout.cycleId;
+        summary.exercises ||= this._snapshotExercises(day, current ? workout : {});
+        summary.order ||= this.getExerciseOrder(day, current ? workout : {});
+        recoverWatchSwaps(this,summary);
+        result.logsToSave=importWatchSets(this,workout,summary,logs,rows,activity.started);
+        if (pending) {
+            delete workout.garminPending[activity.id];
+            if (!Object.keys(workout.garminPending).length) delete workout.garminPending;
+        }
+        return result;
+    }
+
     async reconcileGarminStrength(activities = this.garminActivities, { startedOnly = false } = {}) {
         if (!this.state.schedule) return;
         const started = entry => entry?.status === 'started' && !entry.archivedByRestart;
-        const cachedMatches = startedOnly && this.getGarminWorkoutMatches(this.state.schedule.entries);
-        const strength = activities.filter(a => a.kind === 'strength').sort((a, b) => a.started.localeCompare(b.started));
+        const initial = this.state.schedule.entries;
+        const matches = this.getGarminWorkoutMatches(initial);
+        // Resolve an exact match to an active phone session first. Until it
+        // is sealed, an older recording of that split could be the same visit.
+        const active = new Set(initial.filter(started).map(e => e.id));
+        const priority = a => active.has(matches.get(a.id)) ? 0 : 1;
+        const strength = activities.filter(a => a.kind === 'strength')
+            .sort((a, b) => priority(a) - priority(b) || a.started.localeCompare(b.started));
         for (const activity of strength) {
-            if (this.summaries.some(s => s.watchStrength === activity.id)) continue;
+            const recorded = this.summaries.find(s=>s.watchStrength===activity.id);
+            if (recorded && (recorded.watchSetCount!=null || !validWatchSets(watchRows(this.state,activity)))) continue;
             const entries = this.state.schedule.entries;
-            const target = this._strengthTarget(activity, cachedMatches || this.getGarminWorkoutMatches(entries), this.state, this.summaries, this.logs);
+            const target = this._strengthTarget(activity, startedOnly ? matches : this.getGarminWorkoutMatches(entries), this.state, this.summaries, this.logs);
             if (!target || (startedOnly && !entries.some(e => e.id === target && started(e)))) continue;
             await this._commit('garmin_strength_reconciled', (workout, summaries, logs) => {
                 const date = activity.started.slice(0, 10);
-                if (date > this.storage.getDateKey() || summaries.some(s => s.watchStrength === activity.id)) return false;
+                if (date > this.storage.getDateKey()) return false;
+                if (workout.garminPending?.[activity.id]?.conflict && !this.garminWorkoutLinks[activity.id]) return false;
                 const entries = workout.schedule.entries;
                 const match = this._strengthTarget(activity, this.getGarminWorkoutMatches(entries, summaries), workout, summaries, logs);
                 if (!match) return false;
+                const recorded = summaries.find(s=>s.watchStrength===activity.id);
+                if (recorded) {
+                    if (recorded.id!==match || recorded.sessionId!==date || recorded.watchSetCount!=null) return false;
+                    return this._garminResults(workout,recorded,logs,activity);
+                }
                 let entry = entries.find(e => e.id === match);
                 if (startedOnly && (match !== target || !started(entry))) return false;
                 let restart;
                 if (match.startsWith('split:')) {
+                    const day=Number(match.slice(6));
+                    const gyms=entries.filter(e=>e.kind==='gym');
+                    const startedElsewhere=gyms.some(e=>started(e) && e.day===day);
+                    if (startedElsewhere) return false;
+                    const explicit = this.garminWorkoutLinks[activity.id] === match;
+                    const sameDate = gyms.some(e=>e.status!=='planned' && e.date===date);
+                    if (date===this.storage.getDateKey() && (!sameDate || explicit)) {
+                        // Today can be an off-plan split or a usual rest day.
+                        const planned=gyms.find(e=>e.cycleId===workout.cycleId && e.day===day && e.status==='planned' && !e.pinnedDate);
+                        if (planned) {
+                            if (!gyms.some(started)) workout.activeDay=day;
+                            return this._recordGarminStrength(workout,summaries,logs,planned,activity);
+                        }
+                    }
+                    const later = gyms.some(e=>e.status!=='planned' && e.date>date);
+                    const pinned = gyms.some(e=>e.status==='planned' && e.pinnedDate);
+                    if ((later && !sameDate) || (explicit && (sameDate || pinned))) {
+                        // Keep a later cycle or fixed appointment, even when a
+                        // second session on this date was explicitly confirmed.
+                        const cycleId='garmin-'+activity.id;
+                        const past={cycleId,day,id:cycleId+':'+day,title:this.protocolData[day].title};
+                        return this._recordGarminStrength(workout,summaries,logs,past,activity,null,true);
+                    }
                     // Reuse the guarded history flow when no same-date occurrence exists.
                     // An import cannot retire an explicitly fixed gym appointment.
-                    if (entries.some(e => e.kind === 'gym' && (e.status === 'planned' && e.pinnedDate
-                        || e.status !== 'planned' && e.date >= date))) return false;
+                    if (pinned || sameDate || later) return false;
                     try {
                         const result = proposeSchedule(workout.schedule, { type: 'recordGym', date, day: Number(match.slice(6)) },
                             this._scheduleContext(workout, summaries, logs));
@@ -272,27 +373,42 @@ export class WorkoutEngine {
                         this._sealGarminDay(workout, entry.day);
                         if (workout.lastCompletedSummaryId === summary.id) workout.lastCompletedSummaryId = null;
                     }
-                    return { summary, automatic: true };
+                    return this._garminResults(workout,summary,logs,activity);
                 } else if (entry.cycleId !== workout.cycleId || entry.archivedByRestart) {
                     return false;
                 }
-                return this._recordGarminStrength(workout, summaries, entry, activity, restart);
+                return this._recordGarminStrength(workout, summaries, logs, entry, activity, restart);
             });
         }
+        // Keep unresolved observations in IndexedDB for an offline Calendar link.
+        const pending=strength.filter(a=>validWatchSets(a.sets) && !this.hasGarminDetails(a) && /^\d+$/.test(a.id));
+        if (pending.length) await this._commit('garmin_sets_cached',(workout,summaries)=>{
+            for (const a of pending) {
+                if (summaries.some(s=>s.watchStrength===a.id && s.watchSetCount!=null)) continue;
+                (workout.garminPending ||= {})[a.id] ||= {started:a.started,sets:a.sets,...(a.conflict && {conflict:true})};
+            }
+            return true;
+        });
     }
 
-    _recordGarminStrength(workout, summaries, entry, activity, restart) {
+    _recordGarminStrength(workout, summaries, logs, entry, activity, restart, historical=false) {
         const { id, day, cycleId, title } = entry;
         const checks = cycleId === workout.cycleId ? workout.done[day] : null;
-        const exercises = this._snapshotExercises(day, workout);
+        const snapshot = historical ? {} : workout;
+        const exercises = this._snapshotExercises(day, snapshot);
         const summary = { id, cycleId, day, title, sessionId: activity.started.slice(0, 10), completedAt: activity.started,
             source: 'garmin', watchStrength: activity.id, completionType: 'recorded', exercises,
+            swaps:structuredClone(snapshot.swaps || {}), sessionSwaps:structuredClone(snapshot.sessionSwaps || {}),
+            order:this.getExerciseOrder(day,snapshot),
+            skippedSlots:exercises.flatMap((_,i)=>snapshot.skipped?.[id]?.[i]===activity.started.slice(0,10) ? [i] : []),
+            ...(checks && {checkSources:{[day]:structuredClone(workout.checkSources?.[day] || {})}}),
             totalExercises: exercises.length, completedExercises: Object.values(checks || {}).filter(Boolean).length,
             ...(checks && { done: { [day]: structuredClone(checks) } }) };
         summaries.push(summary);
+        const result=this._garminResults(workout,summary,logs,activity);
         if (restart) this._restartAfterHistoryEdit(workout, restart);
-        else this._sealGarminDay(workout, day);
-        return { summary, automatic: true };
+        else if (!historical) this._sealGarminDay(workout, day);
+        return result;
     }
 
     garminActivityView(entries, today) {
@@ -762,8 +878,11 @@ export class WorkoutEngine {
                     summaries.splice(index, 1);
                 }
                 if (undo.removedSummary) summaries.push(structuredClone(undo.removedSummary));
+                const pending = workout.garminPending;
                 for (const key of Object.keys(workout)) delete workout[key];
                 Object.assign(workout, structuredClone(undo.beforeWorkout));
+                if (pending) workout.garminPending = pending;
+                else delete workout.garminPending;
             } else workout.schedule = undo.before;
             delete workout.scheduleUndo;
             return undo.addedSummaryId || undo.removedSummary ? { ...(undo.addedSummaryId ? { deleteSummary: undo.addedSummaryId } : {}), ...(undo.removedSummary ? { summariesToSave: [undo.removedSummary] } : {}) } : true;
@@ -910,6 +1029,7 @@ export class WorkoutEngine {
         this.cycleId = workout.cycleId;
         this.lastCompletedSummaryId = workout.lastCompletedSummaryId;
         this.state = workout;
+        this._includePendingRecordings();
         this.summaries = summaries;
         this.logs = logs;
         if (this.defaultProtocol) {
@@ -1094,7 +1214,7 @@ export class WorkoutEngine {
     }
 
     isDayCompleted(day = this.state.day) { return Boolean(this.state.completedDays?.[day]); }
-    getLastCompletion() { return this.summaries.find(s => s.id === this.lastCompletedSummaryId) || null; }
+    getLastCompletion() { return this.summaries.find(s => s.id === this.lastCompletedSummaryId && !s.watchStrength) || null; }
     canUndoLastCompletion() { return Boolean(this.getLastCompletion()); }
     getDaySummary(day = this.state.day) { return this.summaries.find(s => s.cycleId === this.cycleId && s.day === day) || null; }
 
@@ -1163,7 +1283,7 @@ export class WorkoutEngine {
         try {
             return await this._commit('day_reopened', (workout, summaries) => {
                 const index = summaries.findIndex(s => s.id === target);
-                if (index < 0 || workout.lastCompletedSummaryId !== target) return false;
+                if (index < 0 || summaries[index].watchStrength || workout.lastCompletedSummaryId !== target) return false;
                 const summary = summaries[index];
                 if (summary.cycleId !== workout.cycleId) {
                     workout.nextCycleDraft = { cycleId: workout.cycleId, done: workout.done, checkSources: workout.checkSources, swaps: workout.swaps || {}, sessionSwaps: workout.sessionSwaps || {}, orders: workout.orders || {} };
@@ -1440,6 +1560,18 @@ export class WorkoutEngine {
             !Number.isSafeInteger(active.schedule.nextCycleNumber) || active.schedule.nextCycleNumber < 1 ||
             !active.done || !active.completedDays || !Array.isArray(active.legacyDates)) invalid();
         validatePreferences(active.schedule.preferences);
+        const recordingId = value => typeof value === 'string' && /^\d{1,20}$/.test(value);
+        if (active.garminPending !== undefined) {
+            if (!active.garminPending || typeof active.garminPending !== 'object' || Array.isArray(active.garminPending)) invalid();
+            for (const [key,recording] of Object.entries(active.garminPending)) {
+                if (!recordingId(key) || !validWatchSets(recording?.sets) ||
+                    typeof recording.started !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(recording.started) ||
+                    !Number.isFinite(Date.parse(recording.started)) ||
+                    (recording.conflict !== undefined && recording.conflict !== true) ||
+                    Object.keys(recording).some(k => !['started','sets','conflict'].includes(k))) invalid();
+                dateKey(recording.started.slice(0,10));
+            }
+        }
         if (active.training != null) {
             if (typeof active.training!=='object' || Array.isArray(active.training)) invalid();
             for (const [session,mode] of Object.entries(active.training)) {
@@ -1482,15 +1614,26 @@ export class WorkoutEngine {
             dateKey(entry.date);
             if (entry.kind === 'gym' && (!day(entry.day) || !id(entry.cycleId))) invalid();
         }
+        const watchIds = new Set();
         for (const w of workouts) {
             if (!day(w.day) || !id(w.cycleId) || w.id !== w.cycleId + ':' + w.day ||
                 typeof w.completedAt !== 'string' || !Number.isFinite(Date.parse(w.completedAt)) || !w.sessionId) invalid();
             dateKey(w.sessionId);
+            if (w.watchStrength !== undefined) {
+                if (!recordingId(w.watchStrength) || watchIds.has(w.watchStrength)) invalid();
+                watchIds.add(w.watchStrength);
+            }
+            if (w.watchSetCount !== undefined && (!w.watchStrength || !Number.isInteger(w.watchSetCount) ||
+                w.watchSetCount < 0 || w.watchSetCount > 150 || active.garminPending?.[w.watchStrength])) invalid();
+            if (w.watchReview !== undefined && (w.watchSetCount === undefined || !w.exercises || !w.order ||
+                typeof w.watchStarted !== 'string' || w.watchStarted.slice(0,10) !== w.sessionId || !Number.isFinite(Date.parse(w.watchStarted)) ||
+                !validWatchSets(w.watchReview) || w.watchReview.length > w.watchSetCount)) invalid();
             if (w.order && (!Array.isArray(w.order) || !w.order.every(i => Number.isInteger(i) && w.exercises?.[i]))) invalid();
             if (w.exercises) {
                 if (!Array.isArray(w.exercises) || w.exercises.length !== day(w.day).exercises.length ||
                     w.exercises.some(ex => !Object.hasOwn(this.exerciseLibrary, ex._exerciseId))) invalid();
                 // Recreate renderable descriptions from trusted local protocol data.
+                recoverWatchSwaps(this,w);
                 preserveLateralSnapshot(w, this.rawWorkouts);
                 const rebuilt = this._snapshotExercises(w.day, w);
                 if (rebuilt.some((ex, i) => ex._exerciseId !== w.exercises[i]._exerciseId ||
@@ -1502,6 +1645,14 @@ export class WorkoutEngine {
             if (!id(log.session_id) || !id(log.day_id) || !id(log.exercise_id) || !Array.isArray(log.sets)
                 || (log.workout_id && log.workout_id !== log.session_id)) invalid();
             for (const set of log.sets) {
+                if (set.source === 'garmin') {
+                    if (!log.workout_id || !['work','warmup'].includes(set.set_type) ||
+                        set.rpe !== null || set.rpe_source !== 'unreported' ||
+                        !Number.isInteger(set.garmin_position) || set.garmin_position < 1 || set.garmin_position > 99 ||
+                        (set.set_type === 'warmup' && (set.garmin_position !== 1 || set.garmin_total !== undefined)) ||
+                        (set.garmin_total !== undefined && (!Number.isInteger(set.garmin_total) ||
+                            set.garmin_total < set.garmin_position || set.garmin_total > 99))) invalid();
+                } else if (set.garmin_position !== undefined || set.garmin_total !== undefined) invalid();
                 if (!Number.isInteger(set.set_number) || set.set_number < 1 || !Number.isFinite(set.weight_kg) ||
                     set.weight_kg < 0 || set.weight_kg > 2000 || !Number.isInteger(set.reps) || set.reps < 1 || set.reps > 1000 ||
                     (set.rpe != null && (!Number.isFinite(set.rpe) || set.rpe < 0 || set.rpe > 10)) ||
@@ -1516,7 +1667,7 @@ export class WorkoutEngine {
             const result = await this.storage.mutateWorkout((saved, existing, records) => {
                 const defaults = saved && reconcileSchedule(null, this._scheduleContext(saved, [], []));
                 if (existing.length || records.length || saved && (saved.legacyDates?.length ||
-                    ['done','completedDays','orders','swaps','sessionSwaps','skipped','training'].some(k => Object.keys(saved[k] || {}).length) ||
+                    ['done','completedDays','orders','swaps','sessionSwaps','skipped','training','garminPending'].some(k => Object.keys(saved[k] || {}).length) ||
                     saved.scheduleUndo || JSON.stringify(saved.schedule) !== JSON.stringify(defaults))) {
                     throw new Error('Restore requires an empty training history and an unchanged calendar.');
                 }

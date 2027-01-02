@@ -1,5 +1,6 @@
 import { isWorking, knownLoad } from './SetRecord.js';
 import { dateKey, addDays } from './TrainingSchedule.js';
+import { watchCandidates } from './GarminFit.js';
 
 // Weights in the log are totals. The saved equipment step for a pair is per hand.
 export function loadStep(paired, custom) {
@@ -53,7 +54,15 @@ function visitsFor(engine,day,slot,plan,history,byId,returning=false) {
     for(const s of engine.summaries) {
         if(s.day!==day || s.exercises?.[slot]?._exerciseId!==id || !(s.sessionId>cutoff)) continue;
         const mode=engine.state.training?.[s.id];
-        if(s.skippedSlots?.includes(slot) || mode?.practice?.includes(id) || (!returning && mode?.easy))
+        // A more recent incomplete recording cannot justify repeating an
+        // increase earned on an older visit. Keep those values for reference.
+        const unresolved = s.watchReview?.some(row => {
+            if (row.phase === 'warmup') return false;
+            const candidates = watchCandidates(row);
+            return candidates.length ? candidates.includes(id) :
+                !history.some(log => log.session_id === s.id && log.sets.some(isWorking));
+        });
+        if(unresolved || s.skippedSlots?.includes(slot) || mode?.practice?.includes(id) || (!returning && mode?.easy))
             cutoff=s.sessionId;
     }
     for (const log of history) {
@@ -66,7 +75,8 @@ function visitsFor(engine,day,slot,plan,history,byId,returning=false) {
         if(!previous || summary.day!==day || summary.skippedSlots?.includes(slot) ||
             !['_exerciseId','reps','sets','rir'].every(k=>previous[k]===plan[k]) ||
             mode?.easy || mode?.practice?.includes(id) ||
-            sets.some(s=>s.set_type!=='work' || !knownLoad(s,entry) || !Number.isFinite(Date.parse(s.timestamp)))) break;
+            sets.some((s,i)=>s.set_type!=='work' || !knownLoad(s,entry) || !Number.isFinite(Date.parse(s.timestamp)) ||
+                s.garmin_position && s.garmin_position!==i+1 || s.garmin_total && s.garmin_total!==plan.sets)) break;
         const date=dateKey(new Date(sets[0].timestamp));
         if(date<=cutoff || date>newer || date<addDays(newer,-21) || sets.some(s=>dateKey(new Date(s.timestamp))!==date)) break;
         if(visits.length && newer===date) break;

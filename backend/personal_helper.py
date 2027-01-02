@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from time import monotonic
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
+from strength_fit import strength_split, read_activity
 
 HOST = "127.0.0.1:8031"
 BASE = "https://personal.connectapi.garmin.com"
@@ -71,12 +73,10 @@ def fetch_activities(key, *, strength=False, phone=False):
                 if not identifier.isdecimal():
                     raise ValueError()
                 record = (identifier, datetime.fromisoformat(item["startTimeLocal"]).isoformat())
-                if phone:
+                if phone or strength:
                     # Only the match hint leaves the relay. The title may contain a location.
-                    name = str(item.get("activityName") or "").strip().casefold()
                     if strength:
-                        match = re.fullmatch(r"((?:push|pull) [ab])(?: v[23])?(?: kg)?", name)
-                        record += (match[1].title() if match else None,)
+                        record += (strength_split(item.get("workoutName"), item.get("activityName")),)
                     else:
                         record += (norwegian_workout(item),)
                 records.append(record)
@@ -92,7 +92,49 @@ def fetch_activities(key, *, strength=False, phone=False):
         raise HTTPException(502, f"The helper could not read Garmin's {stage} response.") from None
 
 
-def create_app(fetch_run, database, fetch_strength=None):
+def strength_details(key, ids):
+    """Fetch originals once per requested activity, within one bounded sync."""
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 30 or not all(
+            isinstance(i, str) and re.fullmatch(r"[0-9]{1,20}", i) for i in ids):
+        raise HTTPException(422, "Choose recent Garmin activities.")
+    results = []
+    reason = None
+    missing = 0
+    deadline = monotonic() + 35
+
+    def chunks(response):
+        for chunk in response.iter_bytes():
+            if monotonic() >= deadline:
+                raise TimeoutError()
+            yield chunk
+
+    try:
+        with httpx.Client(base_url=BASE, timeout=8, trust_env=False) as client:
+            headers = {"Authorization": f"Bearer {personal_token(client, key)}", "Accept": "*/*"}
+            for identifier in dict.fromkeys(ids):
+                if monotonic() >= deadline:
+                    reason = "garmin_unavailable"
+                    break
+                with client.stream("GET", f"/download-service/files/activity/{identifier}", headers=headers) as response:
+                    if response.status_code == 404:
+                        missing += 1
+                        continue
+                    response.raise_for_status()
+                    try:
+                        detail = read_activity(chunks(response))
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        # A damaged file must not discard the other workouts.
+                        missing += 1
+                        continue
+                    results.append({"id": identifier, **detail})
+    except httpx.HTTPStatusError as error:
+        reason = GarminRequestError(error.response.status_code, "").reason
+    except (httpx.RequestError, HTTPException, ValueError, AttributeError, TimeoutError):
+        reason = "garmin_unavailable"
+    return {"details": results, **({"missing": missing} if missing else {}), **({"reason": reason} if reason else {})}
+
+
+def create_app(fetch_run, database, fetch_strength=None, fetch_sets=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.middleware("http")
@@ -110,6 +152,7 @@ def create_app(fetch_run, database, fetch_strength=None):
         db = sqlite3.connect(database)
         db.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, started TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS strength (id TEXT PRIMARY KEY, started TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS strength_splits (id TEXT PRIMARY KEY, split TEXT NOT NULL)")
         return db
 
     @app.get("/personal/runs")
@@ -127,8 +170,11 @@ def create_app(fetch_run, database, fetch_strength=None):
     @app.get("/personal/activities")
     def list_activities():
         with closing(connect()) as db:
-            rows = db.execute("SELECT id, started, 'run' FROM runs UNION ALL SELECT id, started, 'strength' FROM strength ORDER BY started DESC")
-            return [{"id": identifier, "started": started, "kind": kind} for identifier, started, kind in rows]
+            rows = db.execute("SELECT id, started, 'run', NULL FROM runs UNION ALL "
+                              "SELECT id, started, 'strength', split FROM strength LEFT JOIN strength_splits USING(id) "
+                              "ORDER BY started DESC")
+            return [{"id": identifier, "started": started, "kind": kind, **({"split": split} if split else {})}
+                    for identifier, started, kind, split in rows]
 
     @app.post("/personal/strength")
     def sync_strength():
@@ -136,8 +182,16 @@ def create_app(fetch_run, database, fetch_strength=None):
             raise HTTPException(503, "Strength import unavailable.")
         records = fetch_strength()
         with closing(connect()) as db, db:
-            inserted = db.executemany("INSERT OR IGNORE INTO strength VALUES (?, ?)", records).rowcount
+            inserted = db.executemany("INSERT OR IGNORE INTO strength VALUES (?, ?)", [r[:2] for r in records]).rowcount
+            db.executemany("INSERT OR REPLACE INTO strength_splits VALUES (?, ?)",
+                           [(r[0], r[2]) for r in records if len(r) > 2 and r[2]])
         return {"added": inserted}
+
+    @app.post("/personal/strength-sets")
+    def sets(ids: list[str] = Body(embed=True)):
+        if fetch_sets is None:
+            raise HTTPException(503, "Strength details unavailable.")
+        return fetch_sets(ids)
 
     app.mount("/", StaticFiles(directory=DIST, html=True))
     return app
@@ -157,5 +211,5 @@ if __name__ == "__main__":
         return started, identifier
 
     uvicorn.run(create_app(latest_run, directory / "garmin-runs.sqlite3",
-                           lambda: fetch_activities(key, strength=True)),
+                           lambda: fetch_activities(key, strength=True), lambda ids: strength_details(key, ids)),
                 host="127.0.0.1", port=8031, access_log=False, proxy_headers=False)

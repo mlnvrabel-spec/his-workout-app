@@ -1,6 +1,6 @@
 import { triggerHaptic, hapticsEnabled, setHapticsEnabled } from './Haptics.js';
 import { Modal } from './Modal.js';
-import { setupPhoneGarmin } from './PhoneGarmin.js';
+import { setupPhoneGarmin, fetchStrengthSets, saveStrengthSets } from './PhoneGarmin.js';
 /**
  * SettingsPanel.js
  *
@@ -42,12 +42,16 @@ export class SettingsPanel {
             row.querySelector('[data-activities]').textContent = activities.length
                 ? `${activities.length} imported · Latest ${activities[0].started.replace('T', ' ')}`
                 : 'No imports yet';
+            return activities;
         };
         const showSyncState = state => window.dispatchEvent(new CustomEvent('network:state_change', {
             detail: { state, personalGarmin: true }
         }));
         const syncActivities = async () => {
             if (button.disabled) return 'Garmin sync in progress.';
+            // Disabling the focused button sends Escape to the page behind
+            // Preferences. Keep keyboard focus in the modal during downloads.
+            if (document.activeElement === button) this.els.close.focus({preventScroll:true});
             button.disabled = true;
             showSyncState('SYNCING');
             status.textContent = 'Checking Garmin…';
@@ -67,9 +71,18 @@ export class SettingsPanel {
                 failure = error.message;
             }
             try {
-                await loadActivities();
+                const activities=await loadActivities();
+                let message='';
+                if (!failure && this.engine.state.schedule) {
+                    status.textContent='Checking recorded sets…';
+                    const strength=await fetchStrengthSets(this.engine,activities,'/personal/strength-sets',null,AbortSignal.timeout(50_000));
+                    this.engine.setGarminActivities(activities);
+                    const saved=await saveStrengthSets(this.engine,activities,strength);
+                    message=saved.message;
+                    failure=saved.problem;
+                }
                 const summary = added ? `Imported ${added} new ${added === 1 ? 'activity' : 'activities'}.` : '';
-                status.textContent = [summary, failure].filter(Boolean).join(' ')
+                status.textContent = [summary, message || failure].filter(Boolean).join(' ')
                     || (found ? 'Already up to date.' : 'No recent runs or strength sessions found.');
                 showSyncState(failure ? 'CACHED' : 'LIVE');
             } catch (error) {
@@ -85,7 +98,7 @@ export class SettingsPanel {
         button.addEventListener('click', syncActivities);
         // Show saved activities while Garmin is syncing on startup.
         button.disabled = true;
-        loadActivities().then(() => {
+        const start = () => loadActivities().then(() => {
             button.disabled = false;
             return syncActivities();
         }).catch(error => {
@@ -93,6 +106,8 @@ export class SettingsPanel {
             showSyncState('CACHED');
             button.disabled = false;
         });
+        if (this.engine.state.schedule) start();
+        else window.addEventListener('engine:ready',start,{once:true});
     }
 
     render() {

@@ -86,6 +86,9 @@ check(sheet.scrollWidth <= sheet.clientWidth && hit(guide.lastElementChild.query
 sheet.querySelector('[data-close-guide]').click();
 check(!visiblePanels() && document.activeElement === guideButton, 'Return focus from the guide');
 check(weight.value === '40' && reps.value === '8' && !sets.length, 'Technique help changed the draft');
+weight.value = '20.0625';
+check(weight.checkValidity(), 'A Garmin load in 1/16 kg units should be reusable');
+weight.value = '40';
 reps.value = '2.5';
 save.click();
 check(!sets.length && document.activeElement === reps && document.getElementById(reps.getAttribute('aria-describedby'))?.textContent, 'Missing field error');
@@ -164,6 +167,8 @@ sheet.close();
 engine.editSet = () => new Promise(resolve => { release = resolve; });
 const editor = new SetEditor(engine, () => {});
 editor.open('press', 1);
+editor.form.elements.weight.value = '20.0625';
+check(editor.form.elements.weight.checkValidity(), 'A correction must accept a recorded Garmin load');
 const submit = editor.form.querySelector('[type=submit]');
 submit.click();
 check(editor.form.elements.weight.readOnly, 'A submitted correction must stay intact');

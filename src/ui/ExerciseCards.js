@@ -3,7 +3,7 @@ import { exerciseGuide } from '../core/ProtocolData.js';
 import { bindSheetDismiss } from './Modal.js';
 import { moveDestination } from './ExerciseReorder.js';
 import { icon } from './Icons.js';
-import { setReference, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking, actualRir, knownLoad } from '../core/SetRecord.js';
+import { atPosition, setReference, setTypes, phaseLabel, pairHint, setResult, setProgress, isWorking, actualRir, knownLoad } from '../core/SetRecord.js';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // A second tap can land on Complete when it replaces the previous save action.
@@ -16,7 +16,7 @@ export function matchText(engine, previous, match, paired) {
     const split = engine.protocolData?.find(day => day.id === previous.day_id)?.title;
     const date = new Date(match.timestamp);
     const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
-    return ['Last time', split, when].filter(Boolean).join(' · ') + '\n' + setResult(match,paired);
+    return ['Last time', split, when, match.source==='garmin' && 'Garmin'].filter(Boolean).join(' · ') + '\n' + setResult(match,paired);
 }
 
 export function guidanceFor(reference) {
@@ -368,7 +368,7 @@ export class ExerciseCards {
 
     logRow(exercise, set, finished, label) {
         const entry = this.engine.exerciseLibrary?.[exercise._exerciseId];
-        const effort = actualRir(set);
+        const effort = [set.source==='garmin' && 'Garmin',actualRir(set)].filter(Boolean).join(' · ');
         return `<li><span>${label}${effort ? `<small>${escapeHTML(effort)}</small>` : ''}</span><strong>${escapeHTML(setResult(set,entry?.paired,entry?.addedLoad))}</strong>${finished ? '' : `<button type="button" class="edit-set-btn" data-edit-set="${set.set_number}" data-exercise="${escapeHTML(exercise._exerciseId)}" aria-label="Edit ${escapeHTML(exercise.name)} ${label}">Edit</button>`}</li>`;
     }
 
@@ -386,8 +386,8 @@ export class ExerciseCards {
         const result = set => setResult(set,this.engine.exerciseLibrary?.[id]?.paired)
             + (set.rpe_source === 'reported' && Number.isFinite(set.rpe) ? ` · ${10-set.rpe} RIR` : '');
         const latest = history[0];
-        const position = latest.length - 1;
-        const set = latest[position], prior = history[1]?.[position];
+        const set = latest.at(-1), position = (set.garmin_position ?? latest.length) - 1;
+        const prior = atPosition(history[1],position);
         let title = 'Recent working sets';
         if (prior) {
             const delta = set.reps - prior.reps;
@@ -397,7 +397,7 @@ export class ExerciseCards {
         const rows = history.map(sets => {
             const date = new Date(sets.at(-1).timestamp);
             const when = Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined,{month:'short',day:'numeric'}) : 'Date unknown';
-            return `<p>${escapeHTML(when)} · ${sets.map((s,i)=>escapeHTML((i+1)+'. '+result(s))).join('<br>')}</p>`;
+            return `<p>${escapeHTML(when)} · ${sets.map((s,i)=>escapeHTML((s.garmin_position ?? i+1)+'. '+result(s))).join('<br>')}</p>`;
         });
         return `<details class="lift-history"><summary>${escapeHTML(title)}</summary>${rows.join('')}</details>`;
     }
@@ -450,7 +450,7 @@ export class ExerciseCards {
                         <label for="load-${id}">${loadLabel} (kg)</label>
                         <div class="set-step">
                             ${adjustButton('load',-step,' kg')}
-                            <input id="load-${id}" name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="0.25" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">
+                            <input id="load-${id}" name="weight" type="number" inputmode="decimal" enterkeyhint="next" min="0" max="2000" step="any" required value="${last?.weight_kg ?? ''}" aria-label="${escapeHTML(exercise.name)} ${added ? 'added weight' : dumbbells ? 'combined pair' : 'load'} in kilograms">
                             ${adjustButton('load',step,' kg')}
                         </div>
                         ${added || dumbbells ? `<small class="pair-hint${added ? ' added-hint' : ''}">${hint}</small>` : ''}

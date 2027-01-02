@@ -6,12 +6,12 @@ from secrets import compare_digest
 
 import httpx
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from watch_fit import add_watch_transfer
-from personal_helper import BASE, GarminRequestError, fetch_activities, personal_token
+from personal_helper import BASE, GarminRequestError, fetch_activities, personal_token, strength_details
 
 
 def phone_activities(key, *, strength):
@@ -115,7 +115,13 @@ def create_app(origin, key, access_code, fetch=phone_activities):
 
         if len(failed) == 2:
             return JSONResponse({"reason": reason}, status_code=503)
-        return {"activities": items, "failed": failed, **({"reason": reason} if failed else {})}
+        return {"activities": items, "failed": failed, "strengthSets": True, **({"reason": reason} if failed else {})}
+
+    @app.post("/strength-sets")
+    def sets(request: Request, payload: object = Body(default=None)):
+        if error := denied(request):
+            return error
+        return strength_details(key, payload.get("ids") if isinstance(payload, dict) else None)
 
     return app
 

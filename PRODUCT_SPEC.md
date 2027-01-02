@@ -141,6 +141,11 @@ Recognize an unambiguous Norwegian 4×4 from Garmin workout metadata or a normal
 
 Match strength by a known split and a unique occurrence, or by an explicit link. A same-day match completes an in-progress workout using the existing occurrence and preserves its sets and checks. Advance the split when the active workout completes. Home and Calendar use the same recorded activity identities. Unlink preserves recorded training. Keep ambiguous matches available for review. Garmin Connect write-back is deferred. Garmin credentials stay transient and tokens stay on the backend. See the [security boundaries](SECURITY.md). The header uses a compact status dot with touch and keyboard-accessible descriptions.
 
+- Read recorded reps and kg from active sets in the original Garmin activity file. Ignore rest, empty intervals and prescribed values. Use the workout steps to match the exercise, warm-up and working position. Preserve gaps, substitutions, combined dumbbell loads and zero added weight. Never infer effort.
+- Fill missing positions on the same saved workout, including older matches. Keep phone entries, effort and manual check overrides. Save the workout and its sets together in IndexedDB. A repeat sync, delayed download or competing tab must not count training twice. An independent Garmin completion protects the workout from a stale Finish Undo.
+- In **Training history**, show the source and working set count. Retain uncertain results locally for offline review. Conflicting split names require a choice. Assign only observed loads and reps to empty positions. Keep unassigned sets out of volume and progression. Hold an increase when more recent work for that lift is unresolved.
+- Use matched results for muscle volume, previous sets, working targets and Garmin workout files. Offer the same optional effort confirmation and Undo in the Garmin preview. Preserve file edits. Keep personal Garmin sets and derived guidance out of the outbound sync queue and cloud Coach context.
+
 | State | Meaning |
 | --- | --- |
 | `LIVE` | The Garmin bridge is connected. |

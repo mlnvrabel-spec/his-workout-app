@@ -1,7 +1,7 @@
-import { isWorking, knownLoad } from './SetRecord.js';
+import { atPosition, isWorking, knownLoad } from './SetRecord.js';
 
 // FIT profile category and exercise number. Keep the dashboard title for machine variants.
-const exercises = {
+export const fitExercises = {
     LOW_INC_DB_PRESS:[0,9], INC_MACH_PR:[0,8], REVERSE_HACK_SQUAT:[28,62],
     PENDULUM_SQUAT:[28,61], HACK_SQUAT:[28,9], LEG_PRESS:[28,0],
     CABLE_FLY:[9,0], MACH_LATERAL:[14,24], CABLE_LATERAL:[14,14], DB_LATERAL:[14,34],
@@ -11,6 +11,19 @@ const exercises = {
     INC_DB_CURL:[7,22], PREACHER_CURL:[7,19], HIGH_INC_SMITH:[0,10],
     SEATED_DB_OHP:[24,17], TRI_PUSHDOWN:[30,39], STANDING_CALF_RAISE:[1,19]
 };
+
+export function watchCandidates(row) {
+    if (!row.pair) return [];
+    const matches = Object.keys(fitExercises).filter(id => fitExercises[id].every((n,i) => n === row.pair[i]));
+    // Both RDL variations have the same Garmin exercise number.
+    if (matches.includes('SMITH_RDL') && row.smith !== undefined) return [row.smith ? 'SMITH_RDL' : 'RDL_BARBELL'];
+    return matches;
+}
+
+export function watchExercise(row) {
+    const matches = watchCandidates(row);
+    if (matches.length === 1) return matches[0];
+}
 
 export function fitPlan(engine) {
     const day = engine.state.day;
@@ -28,14 +41,14 @@ export function fitPlan(engine) {
         const decision = engine.progression(id,today,day,history);
         const references = history.filter(l=>l.sets.every(s=>knownLoad(s,entry)));
         const priorWork = references.map(l=>l.sets.filter(isWorking));
-        const previous = i=>priorWork.find(sets=>sets[i])?.[i];
+        const previous = i=>priorWork.map(sets=>atPosition(sets,i)).find(Boolean);
         const work = today.filter(isWorking);
         const last = work.at(-1);
         const warmup = sets=>sets.find(s=>s.set_type==='warmup');
         const [low, high] = ex.reps.split('-').map(Number);
         const sets = Array.from({length: ex.sets + 1}, (_, n) => {
             const i = n-1, label = n ? n + '/' + ex.sets : 'WU';
-            const actual = n ? work[i] : warmup(today);
+            const actual = n ? atPosition(work,i) : warmup(today);
             if (actual) return {label, kg:knownLoad(actual,entry) ? actual.weight_kg : null,
                 reps:actual.reps, saved:true, source:'saved'};
             const match = n ? previous(i) : references.map(l=>warmup(l.sets)).find(Boolean);
@@ -60,7 +73,13 @@ export function fitPlan(engine) {
                 ? 'target' : match ? 'history' : 'suggested';
             return {label,kg:kg??match?.weight_kg??null,reps,saved:false,source};
         });
+        const confirm=decision?.confirm, confirmed=decision?.confirmed;
+        const session=confirm || confirmed;
+        const effort=session && (session===engine.currentSession?.session_id ? work :
+            history.find(log=>log.session_id===session)?.sets.filter(isWorking));
         return {id,name:ex.name,range:ex.reps,rir:ex.rir,rest:engine.rawWorkouts[day].exercises[slot].rest_sec,sets,
+            confirm,confirmed,effortDate:effort?.[0]?.timestamp,
+            effortSets:effort?.slice(0,ex.sets).map(s=>s.weight_kg+' × '+s.reps).join(' · '),
             addedLoad:!!entry.addedLoad,paired:!!entry.paired,kind:decision?.kind,guidance:decision?.text};
     });
     return {title:workout.title, lifts};
@@ -92,7 +111,7 @@ export function encodeFit({title, lifts}) {
         for (const [, ,value] of fields) data.push(...value);
     }
     for (const lift of lifts) {
-        const [category, variant] = exercises[lift.id];
+        const [category, variant] = fitExercises[lift.id];
         titles.push([[254,132,u16(titles.length)], [0,132,u16(category)], [1,132,u16(variant)], [2,7,string(lift.name)]]);
         lift.sets.forEach(({kg,reps,label}, i) => {
             if (!Number.isInteger(reps) || reps < 1 || reps > 1000 ||

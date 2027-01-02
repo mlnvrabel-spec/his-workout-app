@@ -137,6 +137,8 @@ reset();
 visit(7,100,[12,12,12],'CS_ROW',1,null);
 assert.deepEqual(weights(preview()),[100,100,100],'Missing effort cannot authorize a load increase');
 assert.equal(preview().kind,'confirm');
+assert.equal(preview().confirm,'visit7:1');
+assert.equal(preview().effortSets,'100 × 12 · 100 × 12 · 100 × 12');
 for (const [kg,reps,expected] of [
     [60,[7,7,6],[55,55,55]], [60,[10,9,7],[60,60,55]],
     [30,[7,7,6],[30,30,30]], [30,[12,12,12],[30,30,30]]

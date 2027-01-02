@@ -62,6 +62,10 @@ export class TrainingAgenda {
         this.attachDrag();
         window.addEventListener('engine:ready', () => this.render());
         window.addEventListener('garmin:activities_updated', () => this.render());
+        window.addEventListener('garmin:review_strength', ({detail})=>{
+            const recording=this.engine.garminActivities.find(a=>a.kind==='strength' && a.id===detail);
+            if (recording) this.garminLinkDialog(recording);
+        });
         window.addEventListener('engine:state_updated', ({detail}) => {
             this.cancelDrag();
             // The Calendar entry point renders the latest schedule before restoring its scroll.

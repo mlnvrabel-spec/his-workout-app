@@ -1,7 +1,9 @@
 import { addDays } from '../core/TrainingSchedule.js';
 import { muscleSummary, checkedByMuscle, loggingCoverage } from '../core/TrainingStats.js';
 import { Modal } from './Modal.js';
-import { actualRir, phaseLabel, setResult } from '../core/SetRecord.js';
+import { actualRir, phaseLabel, setResult, isWorking } from '../core/SetRecord.js';
+import { watchCandidates } from '../core/GarminFit.js';
+import { watchChoices } from '../core/GarminSets.js';
 
 export class HistoryPanel {
     constructor(engine) {
@@ -183,6 +185,8 @@ export class HistoryPanel {
             const mode = data.active?.training?.[log.session_id];
             const label = mode?.practice?.includes(log.exercise_id) ? ' · Technique only' :
                 mode?.clean?.includes(log.exercise_id) ? ' · Effort confirmed' : '';
+            const watchOnly=log.sets.every(set=>set.source==='garmin');
+            row.className='history-exercise';
             row.textContent = prefix + (entry?.name || log.exercise_id) + label;
             const sets = document.createElement('ol');
             sets.className = 'logged-sets';
@@ -191,8 +195,8 @@ export class HistoryPanel {
                 const label = document.createElement('span');
                 label.textContent = phaseLabel(log.sets,index);
                 const rir = document.createElement('small');
-                rir.textContent = actualRir(set) || 'RIR unreported';
-                label.append(rir);
+                rir.textContent = (!watchOnly && set.source==='garmin' ? 'Garmin · ' : '') + (actualRir(set) || 'RIR unreported');
+                if (!watchOnly || actualRir(set)) label.append(rir);
                 const result = document.createElement('strong');
                 result.textContent = setResult(set,entry?.paired,entry?.addedLoad);
                 line.append(label,result);
@@ -200,6 +204,87 @@ export class HistoryPanel {
             });
             details.append(row,sets);
         };
+
+        const appendReview = (details,rows,message,workout) => {
+            const note=document.createElement('p');
+            note.textContent=message;
+            details.append(note);
+            const form=document.createElement('form');
+            form.className='watch-review';
+            const controls=[];
+            rows.forEach((row,index) => {
+                const options=workout && watchChoices(this.engine,data.active,workout,data.logs,row);
+                const line=document.createElement(options?.size ? 'label' : 'p');
+                const candidates=watchCandidates(row);
+                const name=candidates.length===1 ? this.engine.exerciseLibrary[candidates[0]]?.name :
+                    candidates.length ? 'Check variation' : 'Unmatched exercise';
+                const result=row.kg==null ? row.reps+' reps · load unavailable' : row.kg+' kg × '+row.reps;
+                const phase = row.phase==='warmup' ? 'Warm-up' : row.position && 'Working '+row.position;
+                line.textContent=[name,phase].filter(Boolean).join(' · ')+' · ';
+                const value=document.createElement('span');
+                value.textContent=result;
+                line.append(value);
+                if (options?.size) {
+                    const select=document.createElement('select');
+                    select.name=String(index);
+                    select.append(new Option('Keep unassigned',''));
+                    for (const [key,item] of options) {
+                        const slot=item.phase==='warmup' ? 'Warm-up' : 'Working '+item.position;
+                        select.append(new Option(this.engine.exerciseLibrary[item.id].name+' · '+slot,key));
+                    }
+                    controls.push(select);
+                    line.append(select);
+                }
+                form.append(line);
+            });
+            if (controls.length) {
+                const save=document.createElement('button'), status=document.createElement('p');
+                status.setAttribute('role','status');
+                save.className='watch-action';
+                save.type='submit';
+                save.textContent='Save matches';
+                save.disabled=true;
+                form.onchange=()=>{
+                    const values=controls.map(c=>c.value).filter(Boolean);
+                    const repeated=values.length!==new Set(values).size;
+                    save.disabled=!values.length || repeated;
+                    status.textContent=repeated ? 'Choose a different position for each set.' : '';
+                };
+                form.onsubmit=async event=>{
+                    event.preventDefault();
+                    if (save.disabled) return;
+                    save.disabled=true;
+                    const choices=Object.fromEntries(controls.filter(c=>c.value).map(c=>[c.name,c.value]));
+                    const saved=await this.engine.matchWatchSets(workout,choices);
+                    if (!form.isConnected || this.panel.hidden) return;
+                    if (saved) return this.open(null,workout.id);
+                    status.textContent='Check your choices or reopen History to see the latest sets.';
+                    save.disabled=false;
+                };
+                form.append(save,status);
+            }
+            details.append(form);
+        };
+        const pending=Object.entries(data.active?.garminPending || {}).filter(([,a])=>a.sets.length)
+            .sort(([,a],[,b])=>b.started.localeCompare(a.started));
+        for (const [id,activity] of pending) {
+            const details=document.createElement('details'), summary=document.createElement('summary');
+            const when=new Date(activity.started).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+            summary.textContent='Garmin strength · '+when+' · Review match';
+            details.append(summary);
+            const recording=this.engine.garminActivities.find(a=>a.kind==='strength' && a.id===id);
+            if (recording) {
+                const link=document.createElement('button');
+                link.type='button';
+                link.className='watch-action';
+                link.textContent='Link to a workout';
+                link.onclick=()=>window.dispatchEvent(new CustomEvent('garmin:review_strength',{detail:id}));
+                details.append(link);
+            }
+            appendReview(details,activity.sets,'These sets stay out of working targets until linked to a workout.'+
+                (recording ? '' : ' Sync Garmin to review the match.'));
+            list.append(details);
+        }
 
         // A saved set can precede qualification, survive Undo or belong to a retired cycle.
         const recorded = new Set(data.workouts.map(w => w.id || `${w.cycleId}:${w.day}`));
@@ -214,7 +299,7 @@ export class HistoryPanel {
             unfinished.push({title, active, date, logs});
         }
         unfinished.sort((a,b) => Number(b.active) - Number(a.active) || b.date - a.date);
-        if (!data.workouts.length && !unfinished.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
+        if (!data.workouts.length && !unfinished.length && !pending.length) list.textContent = 'No sessions recorded yet. Check at least half a workout’s exercises, select Finish, or record a past gym session from Calendar.';
         for (const {title, active, date, logs} of unfinished) {
             const details = document.createElement('details');
             const summary = document.createElement('summary');
@@ -230,10 +315,27 @@ export class HistoryPanel {
             const details = document.createElement('details');
             if (selectedSession === id) details.open = true;
             const summary = document.createElement('summary');
-            summary.textContent = `${workout.title} · ${new Date(workout.completedAt).toLocaleDateString()} · ${workout.source === 'manual_backfill' ? 'Recorded retrospectively · Sets not supplied' : `${workout.completedExercises}/${workout.totalExercises} checked · ${this.engine.getSessionStatus(workout.day, workout.cycleId)}`}`;
-            if (data.active?.training?.[id]?.easy) summary.textContent += ' · Lighter workout';
+            const when=new Date(workout.sessionId ? workout.sessionId+'T12:00:00' : workout.completedAt)
+                .toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+            const manual=workout.source==='manual_backfill';
+            const checked=workout.completedExercises+'/'+workout.totalExercises+' checked';
+            const work=session.reduce((n,log)=>n+log.sets.filter(isWorking).length,0);
+            const status=workout.watchStrength ? ['Garmin',work+' working '+(work===1?'set':'sets'),checked,
+                workout.watchReview?.length && 'Review sets'].filter(Boolean).join(' · ') :
+                manual ? 'Recorded retrospectively · Sets not supplied' : checked+' · '+this.engine.getSessionStatus(workout.day,workout.cycleId);
+            summary.textContent=workout.title+' · '+when;
+            const info=document.createElement('small');
+            info.textContent=status+(data.active?.training?.[id]?.easy ? ' · Lighter workout' : '');
+            summary.append(info);
             details.append(summary);
-            if (!workout.exercises) {
+            if (workout.watchStrength) {
+                const note=document.createElement('p');
+                note.textContent=[manual && 'Recorded retrospectively.',
+                    workout.watchSetCount==null ? 'Garmin set details unavailable. Sync again to check the original watch file.' :
+                    !workout.watchSetCount ? 'No recorded reps in the Garmin file.' :
+                    'Garmin sets have no reported RIR. Saved phone entries take priority.'].filter(Boolean).join(' ');
+                details.append(note);
+            } else if (!workout.exercises) {
                 const note = document.createElement('p');
                 note.textContent = workout.source === 'manual_backfill' ? 'You recorded this session as performed. No sets or exercise checks were added.' : 'This older session has a completion count only.';
                 details.append(note);
@@ -251,6 +353,12 @@ export class HistoryPanel {
                 }
             }
             for (const log of session) appendLog(details, log, 'Also performed · ');
+            if (workout.watchReview?.length) {
+                const review=()=>appendReview(details,workout.watchReview,
+                    'Review Garmin sets. Only match sets you recognize. Unassigned sets stay out of volume and targets.',workout);
+                if (details.open) review();
+                else details.addEventListener('toggle',review,{once:true});
+            }
             list.append(details);
         }
     }

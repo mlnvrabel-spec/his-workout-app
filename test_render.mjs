@@ -910,6 +910,53 @@ assert.equal(recoveryHint(fresh,new Date(2026,11,16,1)),'');
     // while the dashboard still had only a partial checklist in IndexedDB.
     const { WorkoutEngine } = await import('./src/core/WorkoutEngine.js');
     const { protocol } = await import('./test_helpers.mjs');
+    {
+        const storage=environment();
+        const phone=await engine();
+        const date=phone.storage.getDateKey();
+        new SettingsPanel(null,null,phone);
+        form.elements.endpoint.value='https://relay.example';
+        form.elements.code.value='synthetic-valid-code-for-testing-only';
+        const activity={id:'448',kind:'strength',started:date+'T12:06:00',split:'Push A'};
+        await sync([activity]);
+        assert.equal(phone.summaries.length,1);
+        assert.equal(phone.logs.length,0);
+        let detailCalls=0, recoveries=0;
+        const states=[];
+        window.addEventListener('network:state_change',e=>states.push(e.detail.state));
+        globalThis.fetch=async (url,options)=>{
+            if (url.pathname==='/activities') return {ok:true,json:async()=>({activities:[activity,run],failed:[],strengthSets:true})};
+            if (url.pathname==='/recovery') { recoveries++; return {ok:false}; }
+            assert.equal(url.href,'https://relay.example/strength-sets');
+            assert.equal(options.headers.Authorization,'Bearer synthetic-valid-code-for-testing-only');
+            assert.deepEqual(JSON.parse(options.body),{ids:['448']});
+            assert.equal(options.cache,'no-store');
+            assert.equal(options.redirect,'error');
+            assert.equal(options.credentials,'omit');
+            detailCalls++;
+            if (detailCalls===1) return {ok:true,json:async()=>({details:[],reason:'garmin_rate_limited'})};
+            if (detailCalls===2) return {ok:true,json:async()=>({details:[],missing:1})};
+            const sets=[{pair:[0,9],step:0,reps:12,kg:25},{pair:[0,9],step:2,reps:8,kg:56.5}];
+            return {ok:true,json:async()=>({details:[{id:'448',sets}]})};
+        };
+        await form.submit({preventDefault(){}});
+        assert.match(syncStatus.textContent,/limiting requests/);
+        assert.equal(states.at(-1),'CACHED');
+        assert.equal(recoveries,0);
+        assert.equal(phone.logs.length,0);
+        await form.submit({preventDefault(){}});
+        assert.match(syncStatus.textContent,/watch files were unavailable/);
+        assert.equal(recoveries,1,'An isolated missing original must not block other Garmin data');
+        await form.submit({preventDefault(){}});
+        assert.match(syncStatus.textContent,/2 Garmin sets/);
+        assert.equal(states.at(-1),'LIVE');
+        assert.deepEqual(phone.logs[0].sets.map(s=>s.weight_kg),[25,56.5]);
+        assert.equal(phone.summaries.length,1);
+        assert.doesNotMatch(storage.get('hv3_phone_garmin'),/56\.5|synthetic-valid/);
+        await form.submit({preventDefault(){}});
+        assert.equal(detailCalls,3,'Already saved details must not cause another download');
+        assert.equal((await phone.exportHistory()).logs[0].sets.length,2);
+    }
     const bootPhone = async () => {
         globalThis.fetch = async () => ({ ok:true, json:async () => structuredClone(protocol) });
         const phone = new WorkoutEngine();

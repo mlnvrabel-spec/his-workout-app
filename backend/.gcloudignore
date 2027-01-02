@@ -2,5 +2,6 @@
 !Dockerfile
 !phone_garmin.py
 !watch_fit.py
+!strength_fit.py
 !personal_helper.py
 !requirements-phone.txt
