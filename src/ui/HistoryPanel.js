@@ -4,6 +4,7 @@ import { Modal } from './Modal.js';
 import { actualRir, phaseLabel, setResult, isWorking } from '../core/SetRecord.js';
 import { watchCandidates } from '../core/GarminFit.js';
 import { watchChoices } from '../core/GarminSets.js';
+import { HISTORY_FILE_LIMIT } from '../core/WorkoutEngine.js';
 
 export class HistoryPanel {
     constructor(engine) {
@@ -40,13 +41,13 @@ export class HistoryPanel {
             input.disabled = true;
             status.textContent = '';
             try {
-                if (file.size > 10_000_000) throw new Error('Choose a backup under 10 MB.');
+                if (file.size > HISTORY_FILE_LIMIT) throw new Error('Choose a backup under 10 MB.');
                 if (!window.confirm('Restore your training history, active workout and calendar on this device?')) return;
                 await engine.restoreHistory(await file.text());
                 await this.open();
                 status.textContent = 'Training history restored.';
             } catch (error) {
-                status.textContent = error.message.startsWith('Restore requires') ? error.message :
+                status.textContent = file.size > HISTORY_FILE_LIMIT || error.message.startsWith('Restore requires') ? error.message :
                     'Could not restore this file. Choose an unmodified backup from this app.';
             } finally {
                 input.value = '';
@@ -65,16 +66,24 @@ export class HistoryPanel {
         });
         window.addEventListener('history:session', event => this.open(null,event.detail));
         window.addEventListener('history:volume', event => this.open(event.detail));
+        const exportStatus = document.createElement('p');
+        exportStatus.className = 'history-intro';
+        exportStatus.setAttribute('role','status');
+        privacy.after(exportStatus);
         this.panel.querySelector('.export-history').onclick = async () => {
+            exportStatus.textContent = '';
             try {
-                const data = await engine.exportHistory();
-                const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+                const {file,omittedUndo} = await engine.historyFile();
+                const url = URL.createObjectURL(file);
                 const link = document.createElement('a');
                 link.href = url;
                 link.download = `training-history-${engine.storage.getDateKey()}.json`;
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 10000);
-            } catch (error) { this.panel.querySelector('.history-intro').textContent = `Export failed: ${error.message}`; }
+                if (omittedUndo) exportStatus.textContent =
+                    'All training and your current calendar are included. Some Calendar Undo history was omitted to fit the 10 MB restore limit.';
+            } catch (error) { exportStatus.textContent = 'Export failed. ' + error.message; }
+            if (exportStatus.textContent && !this.panel.hidden) exportStatus.scrollIntoView({block:'nearest'});
         };
     }
 

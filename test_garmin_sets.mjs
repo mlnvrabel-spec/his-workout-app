@@ -463,4 +463,63 @@ for (const existing of [false,true]) {
     assert.equal(app.logs.length,0,'A later partial group without an anchor may start with a warm-up from a different order');
     assert.equal(app.summaries[0].watchReview.length,2);
 }
+{
+    // Thirty recent watch workouts are enough to push a backup past the
+    // restore limit when Calendar Undo repeats all the logs on every edit.
+    const app = await fresh();
+    const plans = [];
+    for (let d=0;d<4;d++) {
+        await app.setDay(d);
+        const {title,lifts}=fitPlan(app);
+        const sets=lifts.flatMap(lift=>lift.sets.map((_,n)=>({
+            kg:n?100:20,reps:n?10:12,pair:fitExercises[lift.id],
+            ...(lift.id==='RDL_BARBELL' && {smith:false})
+        }))).map((row,i)=>({...row,step:i*2,offset:i*130}));
+        plans.push({title,sets});
+    }
+    const listings=Array.from({length:30},(_,i)=>{
+        const {title,sets}=plans[i%4];
+        return strength(day(app,59-i*2),sets,title,String(9000+i));
+    });
+    await sync(app,...listings.reverse());
+    assert.equal(app.summaries.length,30);
+    assert.equal(app.logs.flatMap(l=>l.sets).length,637);
+    const activeId=app.protocolData[app.state.day].exercises[0]._exerciseId;
+    assert.ok(await app.logSet(activeId,52.5,9));
+    for (let i=0;i<24;i++) {
+        const preferences={runTargetDays:7,runLatestDays:10,gymTargetPerWeek:3+i%2};
+        assert.ok(await app.applySchedule(app.previewSchedule({type:'preferences',preferences})));
+        if (i===0) {
+            const normal=await app.historyFile();
+            assert.equal(normal.omittedUndo,false);
+            assert.ok(JSON.parse(await normal.file.text()).active.scheduleUndo);
+        }
+    }
+    const expected=await app.exportHistory();
+    assert.ok(new Blob([JSON.stringify(expected,null,2)]).size>10_000_000);
+    const {file,omittedUndo}=await app.historyFile();
+    assert.ok(omittedUndo && file.size<=10_000_000);
+    assert.equal((await app.exportHistory()).active.schedule.editHistory.length,24);
+    const restored=await fresh();
+    await restored.restoreHistory(await file.text());
+    const actual=await restored.exportHistory();
+    assert.deepEqual(actual.logs,expected.logs);
+    assert.deepEqual(actual.workouts,expected.workouts);
+    assert.deepEqual(actual.active.schedule.entries,expected.active.schedule.entries);
+    assert.deepEqual(actual.active.schedule.preferences,expected.active.schedule.preferences);
+    assert.deepEqual(restored.getExerciseLogs(activeId),app.getExerciseLogs(activeId));
+    assert.equal(restored.getExerciseLogs(activeId)[0].weight_kg,52.5);
+    assert.deepEqual(fitPlan(restored),fitPlan(app));
+}
+{
+    // Measure UTF-8 bytes like the file picker. An oversized history without
+    // any disposable undo metadata must never be silently truncated.
+    const app=await fresh(), oversized='×'.repeat(5_000_001);
+    app.exportHistory=async()=>({active:{schedule:{editHistory:[oversized]}},logs:[{reps:9}]});
+    const {file,omittedUndo}=await app.historyFile();
+    assert.ok(omittedUndo);
+    assert.deepEqual(JSON.parse(await file.text()).logs,[{reps:9}]);
+    app.exportHistory=async()=>({active:{schedule:{}},logs:[oversized]});
+    await assert.rejects(app.historyFile(),/10 MB restore limit/);
+}
 console.log('Watch sets, delayed details, manual overlap, progression, retries and recovery passed');

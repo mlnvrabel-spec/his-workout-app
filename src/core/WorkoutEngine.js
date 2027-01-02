@@ -18,6 +18,7 @@ import {
 } from './TrainingSchedule.js';
 
 const GARMIN_LINKS_KEY = 'hv3_garmin_workout_links';
+export const HISTORY_FILE_LIMIT = 10_000_000;
 
 function selectedExercise(workout, day, slot) {
     const key = `${day}_${slot}`;
@@ -1544,7 +1545,7 @@ export class WorkoutEngine {
     async restoreHistory(json) {
         if (this.pending) throw new Error('Wait for the current save to finish.');
         const invalid = () => { throw new Error('Invalid or incompatible training backup.'); };
-        if (typeof json !== 'string' || json.length > 10_000_000) invalid();
+        if (typeof json !== 'string' || json.length > HISTORY_FILE_LIMIT) invalid();
         const data = JSON.parse(json, (key, value) => {
             if (['__proto__','constructor','prototype'].includes(key) || /[<>"]/.test(key) ||
                 typeof value === 'string' && /[<>]/.test(value)) invalid();
@@ -1689,5 +1690,27 @@ export class WorkoutEngine {
         const snapshot = await this.storage.exportSnapshot();
         if (snapshot.active?.scheduleUndo?.discardedLogs) delete snapshot.active.scheduleUndo;
         return snapshot;
+    }
+
+    async historyFile() {
+        const snapshot = await this.exportHistory();
+        const encode = space => new Blob([JSON.stringify(snapshot,null,space)], {type:'application/json'});
+        let file = encode(2);
+        if (file.size > HISTORY_FILE_LIMIT) file = encode();
+        if (file.size <= HISTORY_FILE_LIMIT) return {file,omittedUndo:false};
+
+        // Calendar undo snapshots can repeat the entire set history dozens
+        // of times. Trim only the detached download, never live training.
+        const {active} = snapshot;
+        if (active?.scheduleUndo) {
+            delete active.scheduleUndo;
+            file = encode();
+        }
+        if (file.size > HISTORY_FILE_LIMIT && active?.schedule?.editHistory) {
+            delete active.schedule.editHistory;
+            file = encode();
+        }
+        if (file.size > HISTORY_FILE_LIMIT) throw new Error('Training history exceeds the 10 MB restore limit.');
+        return {file,omittedUndo:true};
     }
 }
